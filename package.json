@@ -47,7 +47,8 @@
       "deepmerge-ts@<8.0.0": ">=8.0.0 <9",
       "adm-zip@<0.6.1": ">=0.6.1 <0.7",
       "qs@<6.16.0": ">=6.16.0 <7",
-      "mysql2@<3.22.0": ">=3.22.0 <4"
+      "mysql2@<3.22.0": ">=3.22.0 <4",
+      "tldts@6": "7.4.24"
     }
   },
   "overrideReasons": {
@@ -114,7 +115,7 @@
     "lint-staged": "^17.5.1",
     "prettier": "^3.9.8",
     "secretlint": "^13.0.5",
-    "sonarqube-scanner": "^5.0.0",
+    "sonarqube-scanner": "^5.1.0",
     "turbo": "^2.10.13",
     "typescript-eslint": "^8.70.0"
   }
