@@ -47,7 +47,9 @@
       "deepmerge-ts@<8.0.0": ">=8.0.0 <9",
       "adm-zip@<0.6.1": ">=0.6.1 <0.7",
       "qs@<6.16.0": ">=6.16.0 <7",
-      "mysql2@<3.22.0": ">=3.22.0 <4"
+      "mysql2@<3.22.0": ">=3.22.0 <4",
+      "supertokens-node>tldts": "7.4.24",
+      "tough-cookie>tldts": "7.4.24"
     }
   },
   "overrideReasons": {
