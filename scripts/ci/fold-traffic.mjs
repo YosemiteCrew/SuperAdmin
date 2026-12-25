@@ -139,8 +139,8 @@ const viewsHistory = readHistory(() => readFileSync('traffic-data/history/views.
 const clonesChanged = fold(clonesHistory, parseEnv('CLONES_JSON'));
 const viewsChanged = fold(viewsHistory, parseEnv('VIEWS_JSON'));
 
-writeJson(path.join(historyDir, 'clones.json'), clonesHistory);
-writeJson(path.join(historyDir, 'views.json'), viewsHistory);
+writeFileSync(path.join(historyDir, 'clones.json'), orderedJson(clonesHistory));
+writeFileSync(path.join(historyDir, 'views.json'), orderedJson(viewsHistory));
 
 const clones = totals(clonesHistory);
 const views = totals(viewsHistory);
@@ -183,7 +183,7 @@ process.stdout.write(
 );
 
 /**
- * Writes the history with its dates in order.
+ * Serialises the history with its dates in order.
  *
  * Rebuilt into a new object rather than passed to JSON.stringify's second
  * argument: that parameter is an allowlist, not a sort, and handing it the
@@ -191,8 +191,8 @@ process.stdout.write(
  * nested value and written a file full of empty objects. Ordering matters only
  * so the daily commit diff reads as one added line.
  */
-function writeJson(file, value) {
+function orderedJson(value) {
   const ordered = {};
   for (const key of Object.keys(value).sort()) ordered[key] = value[key];
-  writeFileSync(file, `${JSON.stringify(ordered, null, 2)}\n`);
+  return `${JSON.stringify(ordered, null, 2)}\n`;
 }
