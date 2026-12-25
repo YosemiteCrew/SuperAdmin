@@ -64,6 +64,25 @@ describe('AuditLogPage', () => {
     expect(screen.getByText('Every privileged action, newest first')).toBeInTheDocument();
   });
 
+  it('treats repeated query parameters as invalid input', async () => {
+    render(
+      await AuditLogPage({
+        searchParams: Promise.resolve({
+          action: ['org.verify', 'all'],
+          q: ['first', 'second'],
+          from: ['2026-01-01', '2026-02-01'],
+          to: ['2026-03-01', '2026-04-01'],
+          page: ['2', '3'],
+        }),
+      })
+    );
+
+    expect(getAuditEventPageMock).toHaveBeenCalledWith(
+      { action: 'all', search: '', from: undefined, to: undefined },
+      1
+    );
+  });
+
   it('does not read data when the page guard rejects', async () => {
     const redirected = Symbol('redirected');
     requireSuperAdminMock.mockRejectedValueOnce(redirected);

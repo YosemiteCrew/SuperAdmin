@@ -12,6 +12,8 @@ const MOVED_SHA = 'b'.repeat(40);
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const WORKFLOW = path.join(REPO_ROOT, '.github/workflows/deployed-commit.yml');
 const SCRIPT = 'scripts/ci/wait-for-deployed-main.sh';
+const ADMIN_ORIGIN = 'https://example.test';
+const HEALTH_URL = `${ADMIN_ORIGIN}/api/health`;
 
 function workflowScript(): string {
   const lines = readFileSync(WORKFLOW, 'utf8').split('\n');
@@ -32,7 +34,7 @@ describe('wait-for-deployed-main', () => {
     const ghStub = path.join(stubDirectory, 'gh');
     const curlStub = path.join(stubDirectory, 'curl');
     // Stands in for assert-deployed.js, and refuses to answer unless it was
-    // asked about the expected commit through the real script path.
+    // asked about the expected commit and health URL through the real script path.
     writeFileSync(
       nodeStub,
       `#!${process.execPath}\n` +
@@ -40,6 +42,7 @@ describe('wait-for-deployed-main', () => {
         `const [script, ...args] = process.argv.slice(2);\n` +
         `if (script.endsWith('/apps/admin/src/ci/assert-deployed.js')) {\n` +
         `  if (args[args.indexOf('--sha') + 1] !== process.env.STUB_SHA) process.exit(9);\n` +
+        `  if (args[args.indexOf('--url') + 1] !== process.env.STUB_URL) process.exit(8);\n` +
         `  process.exit(Number(process.env.DEPLOY_CHECK_EXIT));\n` +
         `}\n` +
         `if (script.endsWith('scripts/ci/intake-readiness.mjs')) {\n` +
@@ -66,7 +69,7 @@ describe('wait-for-deployed-main', () => {
         `const code = Number(process.env.CURL_EXIT);\n` +
         `if (code) process.exit(code);\n` +
         `const output = args[args.indexOf('--output') + 1];\n` +
-        `if (!output || args.at(-1) !== process.env.HEALTH_URL) process.exit(9);\n` +
+        `if (!output || args.at(-1) !== process.env.STUB_URL) process.exit(9);\n` +
         `writeFileSync(output, JSON.stringify({ buildSha: process.env.STUB_SHA, intake: {} }));\n`
     );
     chmodSync(nodeStub, 0o755);
@@ -84,7 +87,8 @@ describe('wait-for-deployed-main', () => {
     tipOutput = EXPECTED_SHA,
     tipExit = 0,
     intakeCheckExit = 0,
-    curlExit = 0
+    curlExit = 0,
+    adminOrigin = ADMIN_ORIGIN
   ): { status: number | null; stdout: string } {
     const result = spawnSync('/bin/bash', args, {
       encoding: 'utf8',
@@ -92,9 +96,10 @@ describe('wait-for-deployed-main', () => {
       env: {
         ...process.env,
         PATH: `${stubDirectory}:${process.env.PATH ?? ''}`,
-        HEALTH_URL: 'https://example.test/health',
+        ADMIN_ORIGIN: adminOrigin,
         EXPECTED_SHA,
         STUB_SHA: EXPECTED_SHA,
+        STUB_URL: HEALTH_URL,
         TIMEOUT_SECONDS: '1',
         INTERVAL_SECONDS: '1',
         GITHUB_REPOSITORY: 'example/repository',
@@ -109,7 +114,7 @@ describe('wait-for-deployed-main', () => {
   }
 
   const runScript = (deployCheckExit: number, tipOutput?: string, tipExit?: number) =>
-    run([SCRIPT, 'https://example.test/health', EXPECTED_SHA], deployCheckExit, tipOutput, tipExit);
+    run([SCRIPT, HEALTH_URL, EXPECTED_SHA], deployCheckExit, tipOutput, tipExit);
 
   const runWorkflowStep = (
     deployCheckExit: number,
@@ -159,7 +164,7 @@ describe('wait-for-deployed-main', () => {
     });
 
     it('refuses to run without both a health URL and a sha', () => {
-      expect(run([SCRIPT, 'https://example.test/health'], 0).status).toBe(1);
+      expect(run([SCRIPT, HEALTH_URL], 0).status).toBe(1);
     });
   });
 
@@ -201,10 +206,28 @@ describe('wait-for-deployed-main', () => {
       expect(result.stdout).not.toContain('INTAKE_CALLED');
     });
 
+    it('polls the same health URL when the origin ends with a slash', () => {
+      expect(run(['-c', workflowScript()], 0, '', 99, 0, 0, `${ADMIN_ORIGIN}/`).status).toBe(0);
+    });
+
+    it('fails before polling when the deployed origin secret is missing', () => {
+      const result = run(['-c', workflowScript()], 0, EXPECTED_SHA, 0, 0, 0, '');
+
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('Missing repository secret: ADMIN_ORIGIN');
+    });
+
+    it('reads the deployed origin from a repository secret, never a literal', () => {
+      const workflow = readFileSync(WORKFLOW, 'utf8');
+
+      expect(workflow).toContain('          ADMIN_ORIGIN: ${{ secrets.ADMIN_ORIGIN }}\n');
+      expect(workflow).not.toMatch(/https?:\/\//);
+    });
+
     it('delegates to the script instead of carrying its own copy of the poll', () => {
       const step = workflowScript();
 
-      expect(step).toContain(`bash ${SCRIPT} "$HEALTH_URL" "$EXPECTED_SHA"`);
+      expect(step).toContain(`bash ${SCRIPT} "\${ADMIN_ORIGIN%/}/api/health" "$EXPECTED_SHA"`);
       expect(step).toContain('node scripts/ci/intake-readiness.mjs');
       expect(step).toContain('"$health_file" "$EXPECTED_SHA" --require contact');
       expect(step).not.toContain('assert-deployed.js');

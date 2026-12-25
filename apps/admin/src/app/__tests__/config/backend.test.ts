@@ -70,6 +70,17 @@ jest.mock('supertokens-node/recipe/multifactorauth', () => ({
   },
 }));
 
+const PANEL_ISSUER = 'https://admin.test/api/auth';
+jest.mock('supertokens-node/recipe/openid', () => ({
+  __esModule: true,
+  default: {
+    getOpenIdDiscoveryConfiguration: jest.fn(async () => ({
+      status: 'OK',
+      issuer: PANEL_ISSUER,
+    })),
+  },
+}));
+
 jest.mock('next/headers', () => ({
   cookies: jest.fn(async () => ({ getAll: () => [] })),
 }));
@@ -101,6 +112,7 @@ import {
   getAuthenticatedSession,
   requireSuperAdmin,
   isDisabledOrUnknown,
+  isPanelSession,
 } from '@/app/config/backend';
 
 const redirectMock = redirect as unknown as jest.Mock;
@@ -111,12 +123,15 @@ beforeEach(() => {
     throw new Error(`NEXT_REDIRECT:${path}`);
   });
   getSSRSessionMock.mockResolvedValue({
-    accessTokenPayload: { sub: 'admin-1', 'st-mfa': { v: true } },
+    accessTokenPayload: { sub: 'admin-1', iss: PANEL_ISSUER, 'st-mfa': { v: true } },
     hasToken: true,
     error: null,
   });
   getRolesForUserMock.mockResolvedValue({ roles: ['superadmin'] });
-  getUserMock.mockResolvedValue({ emails: ['admin@example.com'] });
+  getUserMock.mockResolvedValue({
+    emails: ['admin@example.com'],
+    loginMethods: [{ email: 'admin@example.com', verified: true }],
+  });
   createRoleMock.mockResolvedValue(undefined);
   addRoleToUserMock.mockResolvedValue(undefined);
   updateUserMetadataMock.mockResolvedValue(undefined);
@@ -172,16 +187,75 @@ describe('requireSuperAdmin', () => {
     expect(addRoleToUserMock).toHaveBeenCalledWith('public', 'admin-1', 'superadmin');
   });
 
+  it('does not grant the role to a bootstrap email that is not confirmed', async () => {
+    getRolesForUserMock.mockResolvedValueOnce({ roles: [] });
+    getUserMock.mockResolvedValueOnce({
+      emails: ['admin@example.com'],
+      loginMethods: [{ email: 'admin@example.com', verified: false }],
+    });
+    await expect(requireSuperAdmin()).rejects.toThrow('NEXT_REDIRECT:/forbidden');
+    expect(createRoleMock).not.toHaveBeenCalled();
+    expect(addRoleToUserMock).not.toHaveBeenCalled();
+  });
+
+  it('does not grant the role when no sign-in method carries the bootstrap email', async () => {
+    getRolesForUserMock.mockResolvedValueOnce({ roles: [] });
+    getUserMock.mockResolvedValueOnce({ emails: ['admin@example.com'], loginMethods: [] });
+    await expect(requireSuperAdmin()).rejects.toThrow('NEXT_REDIRECT:/forbidden');
+    expect(addRoleToUserMock).not.toHaveBeenCalled();
+  });
+
+  it('treats a session started elsewhere as signed out, before any role lookup', async () => {
+    getSSRSessionMock.mockResolvedValueOnce({
+      accessTokenPayload: {
+        sub: 'admin-1',
+        iss: 'https://api.other.test/auth',
+        'st-mfa': { v: true },
+      },
+      hasToken: true,
+      error: null,
+    });
+    getRolesForUserMock.mockResolvedValueOnce({ roles: [] });
+    await expect(requireSuperAdmin()).rejects.toThrow('NEXT_REDIRECT:/auth');
+    expect(getRolesForUserMock).not.toHaveBeenCalled();
+    expect(addRoleToUserMock).not.toHaveBeenCalled();
+  });
+
+  it('treats a session with no issuer as signed out', async () => {
+    getSSRSessionMock.mockResolvedValueOnce({
+      accessTokenPayload: { sub: 'admin-1', 'st-mfa': { v: true } },
+      hasToken: true,
+      error: null,
+    });
+    await expect(requireSuperAdmin()).rejects.toThrow('NEXT_REDIRECT:/auth');
+    expect(getRolesForUserMock).not.toHaveBeenCalled();
+  });
+
+  it('neither checks nor grants the role before the second step is complete', async () => {
+    getSSRSessionMock.mockResolvedValueOnce({
+      accessTokenPayload: { sub: 'admin-1', iss: PANEL_ISSUER, 'st-mfa': { v: false } },
+      hasToken: true,
+      error: null,
+    });
+    getRolesForUserMock.mockResolvedValueOnce({ roles: [] });
+    await expect(requireSuperAdmin()).rejects.toThrow('NEXT_REDIRECT:/auth/mfa/totp');
+    expect(getRolesForUserMock).not.toHaveBeenCalled();
+    expect(addRoleToUserMock).not.toHaveBeenCalled();
+  });
+
   it('matches bootstrap emails case-insensitively', async () => {
     getRolesForUserMock.mockResolvedValueOnce({ roles: [] });
-    getUserMock.mockResolvedValueOnce({ emails: ['Admin@Example.com'] });
+    getUserMock.mockResolvedValueOnce({
+      emails: ['Admin@Example.com'],
+      loginMethods: [{ email: 'Admin@Example.com', verified: true }],
+    });
     await expect(requireSuperAdmin()).resolves.toEqual({ userId: 'admin-1' });
     expect(addRoleToUserMock).toHaveBeenCalled();
   });
 
   it('redirects to the TOTP screen when MFA is not complete', async () => {
     getSSRSessionMock.mockResolvedValueOnce({
-      accessTokenPayload: { sub: 'admin-1', 'st-mfa': { v: false } },
+      accessTokenPayload: { sub: 'admin-1', iss: PANEL_ISSUER, 'st-mfa': { v: false } },
       hasToken: true,
       error: null,
     });
@@ -190,7 +264,7 @@ describe('requireSuperAdmin', () => {
 
   it('redirects to the TOTP screen when the MFA claim is absent', async () => {
     getSSRSessionMock.mockResolvedValueOnce({
-      accessTokenPayload: { sub: 'admin-1' },
+      accessTokenPayload: { sub: 'admin-1', iss: PANEL_ISSUER },
       hasToken: true,
       error: null,
     });
@@ -282,6 +356,24 @@ describe('getAuthenticatedSession', () => {
     });
   });
 
+  it('sends a session started elsewhere back to sign-in, keeping the invitation', async () => {
+    getSSRSessionMock.mockResolvedValueOnce({
+      accessTokenPayload: { sub: 'user-2', iss: 'https://api.other.test/auth' },
+      hasToken: true,
+      error: null,
+    });
+    await expect(getAuthenticatedSession('/accept-invite?token=tok-1')).rejects.toThrow(
+      'NEXT_REDIRECT:/auth?returnTo=%2Faccept-invite%3Ftoken%3Dtok-1'
+    );
+  });
+
+  it('returns the user and second-step state for a session started here', async () => {
+    await expect(getAuthenticatedSession()).resolves.toEqual({
+      userId: 'admin-1',
+      mfaComplete: true,
+    });
+  });
+
   it('reconstructs the invitation destination without unrelated parameters', async () => {
     getSSRSessionMock.mockResolvedValueOnce({
       accessTokenPayload: null,
@@ -293,6 +385,20 @@ describe('getAuthenticatedSession', () => {
     ).rejects.toMatchObject({
       message: 'NEXT_REDIRECT:/auth?returnTo=%2Faccept-invite%3Ftoken%3Dtok-1',
     });
+  });
+});
+
+describe('isPanelSession', () => {
+  it('accepts a session issued by this panel', async () => {
+    await expect(isPanelSession({ iss: PANEL_ISSUER })).resolves.toBe(true);
+  });
+
+  it('rejects a session issued elsewhere', async () => {
+    await expect(isPanelSession({ iss: 'https://api.other.test/auth' })).resolves.toBe(false);
+  });
+
+  it('rejects a session with no issuer', async () => {
+    await expect(isPanelSession({})).resolves.toBe(false);
   });
 });
 
@@ -343,6 +449,21 @@ describe('backendConfig sign-in/sign-up overrides', () => {
   it('disables public sign-up by removing the signUpPOST endpoint', () => {
     const apis = getApis({ signUpPOST: jest.fn() });
     expect(apis.signUpPOST).toBeUndefined();
+  });
+
+  it('turns off the email-exists endpoint', () => {
+    const apis = getApis({ emailExistsGET: jest.fn() });
+    expect(apis.emailExistsGET).toBeUndefined();
+  });
+
+  it('turns off the password-reset email endpoint', () => {
+    const apis = getApis({ generatePasswordResetTokenPOST: jest.fn() });
+    expect(apis.generatePasswordResetTokenPOST).toBeUndefined();
+  });
+
+  it('turns off the new-password endpoint', () => {
+    const apis = getApis({ passwordResetPOST: jest.fn() });
+    expect(apis.passwordResetPOST).toBeUndefined();
   });
 
   it('does not record metadata when sign-in is not OK', async () => {

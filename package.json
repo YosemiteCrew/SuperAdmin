@@ -83,7 +83,7 @@
     "postcss@<8.5.23": "Security floor added in 78b1752.",
     "fast-uri@>=3.0.0 <3.1.9": "Floor raised in the December 2026 dependency update.",
     "deepmerge-ts@<8.0.0": "Security floor added in 6fe3907.",
-    "adm-zip@<0.6.1": "GHSA-7q85-xj36-vmfc and GHSA-vwc7-r8mq-g2x9: adm-zip is transitive under sonarqube-scanner; 0.6.1 is the first release outside both advisories. Raises the >=0.6.0 floor (GHSA-xcpc-8h2w-3j85) added in 698d6d9.",
+    "adm-zip@<0.6.1": "adm-zip is transitive under sonarqube-scanner, which pins it to exactly 0.6.0; this floor is the only thing that lifts it. Raises the >=0.6.0 floor added in 698d6d9.",
     "qs@<6.16.0": "Security floor added in 698d6d9.",
     "mysql2@<3.25.0": "Floor raised in the December 2026 dependency update.",
     "cross-spawn@>=7.0.0 <7.1.1": "Floor added in the December 2026 dependency update.",
@@ -96,7 +96,7 @@
     "minimatch@>=7.4.0 <11.0.8": "Floor added in the December 2026 dependency update.",
     "tldts@6": "Floor added in the December 2026 dependency update.",
     "set-cookie-parser@<2.7.3": "Floor added in the December 2026 dependency update.",
-    "twilio>axios": "Floor added in the December 2026 dependency update; the version-range selector above does not reach this consumer."
+    "twilio>axios": "Floor added in the December 2026 dependency update. The version-range selector above does not reach this consumer."
   },
   "overrideResolutionEffects": {
     "axios@>=1.0.0 <1.16.0": false,
@@ -136,19 +136,19 @@
     "twilio>axios": false
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.2",
-    "@commitlint/config-conventional": "^21.2.2",
+    "@commitlint/cli": "^21.2.3",
+    "@commitlint/config-conventional": "^21.2.3",
     "@eslint/js": "^9.33.0",
-    "@secretlint/secretlint-rule-no-dotenv": "^13.0.5",
-    "@secretlint/secretlint-rule-preset-recommend": "^13.0.5",
+    "@secretlint/secretlint-rule-no-dotenv": "^13.0.6",
+    "@secretlint/secretlint-rule-preset-recommend": "^13.0.6",
     "eslint": "^9.33.0",
     "globals": "^16.4.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.5.1",
-    "prettier": "^3.9.8",
-    "secretlint": "^13.0.5",
-    "sonarqube-scanner": "^5.0.0",
-    "turbo": "^2.10.13",
+    "lint-staged": "^17.6.0",
+    "prettier": "^3.9.9",
+    "secretlint": "^13.0.6",
+    "sonarqube-scanner": "^5.0.1",
+    "turbo": "^2.11.4",
     "typescript-eslint": "^8.70.0"
   }
 }

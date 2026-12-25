@@ -59,16 +59,13 @@ pnpm --filter admin run test:coverage  # coverage report
 
 The contact mirror is best effort. Submissions made while either deployment was
 unconfigured remain only in the product database. They are recovered by a
-sender-side backfill (YosemiteCrew/Yosemite-Crew#3330) that queues historic web
-submissions and drains them through the **same authenticated intake** as live
+one-off command in the Yosemite-Crew repository (YosemiteCrew/Yosemite-Crew#3330).
+Run `pnpm --filter backend run backfill:superadmin-contact` there for a dry-run,
+review the per-day counts, then add `--apply` to queue the rows. The normal
+forward drain delivers them through the **same authenticated intake** as live
 traffic. Each submission keeps its original timestamp as `submittedAt` and its
 product submission id as `sourceRequestId`, so the receiver is idempotent and
 claims rows the current intake already wrote (those with `sourceRequestId: null`).
-
-The offline stdin importer has been removed. The backfill no longer requires a
-direct database connection on the operator's machine; it runs as a scheduled
-job on the product backend, throttled under the intake's rate limit (15/min,
-below the 20/60s ceiling).
 
 ## Verify
 
@@ -156,7 +153,7 @@ src/
 │  │  ├─ health/                   # deployment and service health dashboard
 │  │  ├─ ap/                       # ActivityPub federation instances
 │  │  └─ settings/                 # profile, session and appearance settings
-│  ├─ auth/                        # custom sign-in / sign-up / reset password
+│  ├─ auth/                        # custom sign-in screen
 │  ├─ api/
 │  │  ├─ auth/[[...path]]/         # SuperTokens-managed
 │  │  ├─ profile/                  # save first/last name to user metadata
@@ -243,9 +240,9 @@ pnpm --filter admin run test:coverage
 
 Static analysis, code smells, security hotspots, coverage tracking.
 
-- Project key: `YosemiteCrew_SuperAdmin`
+- Project key: `YosemiteCrew_Super-Admin`
 - Organization: `yosemitecrew`
-- Dashboard: <https://sonarcloud.io/project/overview?id=YosemiteCrew_SuperAdmin>
+- Dashboard: <https://sonarcloud.io/project/overview?id=YosemiteCrew_Super-Admin>
 
 Configuration lives in [`apps/admin/sonar-project.properties`](sonar-project.properties).
 
@@ -272,7 +269,7 @@ The runner ([`scripts/sonar.mjs`](scripts/sonar.mjs)) fails fast with a clear me
 
 ### Generating a token
 
-Visit <https://sonarcloud.io/account/security>, generate a project analysis token scoped to `YosemiteCrew_SuperAdmin`, and add it as `SONAR_TOKEN` in your local shell (or `~/.zshrc` / `~/.bashrc` for persistence — but never check the dotfile change into a public repo).
+Visit <https://sonarcloud.io/account/security>, generate a project analysis token scoped to `YosemiteCrew_Super-Admin`, and add it as `SONAR_TOKEN` in your local shell (or `~/.zshrc` / `~/.bashrc` for persistence — but never check the dotfile change into a public repo).
 
 ## Contributing
 
