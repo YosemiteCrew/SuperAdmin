@@ -208,6 +208,24 @@ export async function markInviteUsed(params: {
   return result.count > 0;
 }
 
+/**
+ * Returns an invite to pending when the account that marked it used did not
+ * receive the role, so the same link can be tried again.
+ */
+export async function releaseInvite(params: { token: string; usedBy: string }): Promise<boolean> {
+  await importLegacyInvites();
+  const result = await prisma.invite.updateMany({
+    where: {
+      token: { equals: params.token },
+      usedBy: { equals: params.usedBy },
+      usedAt: { not: null },
+      revokedAt: null,
+    },
+    data: { usedAt: null, usedBy: null, usedByEmail: null },
+  });
+  return result.count > 0;
+}
+
 export async function revokeInvite(params: {
   inviteId: string;
   revokedBy: string;
