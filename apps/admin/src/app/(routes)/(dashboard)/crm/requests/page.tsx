@@ -22,16 +22,22 @@ export const metadata: Metadata = { title: 'Contact requests' };
 
 type Filter = RequestStatus | 'all';
 
-const FILTERS: { key: Filter; label: string }[] = [
-  ...REQUEST_STATUSES.map((key) => ({ key, label: CONTACT_REQUEST_STATUS_LABELS[key] })),
-  { key: 'all' as const, label: 'All' },
-];
+// Spam sits after All: it is a place to check, not a queue to work.
+const FILTERS: { key: Filter; label: string }[] = [];
+for (const key of REQUEST_STATUSES) {
+  if (key !== 'spam') FILTERS.push({ key, label: CONTACT_REQUEST_STATUS_LABELS[key] });
+}
+FILTERS.push(
+  { key: 'all', label: 'All' },
+  { key: 'spam', label: CONTACT_REQUEST_STATUS_LABELS.spam }
+);
 
 const STATUS_STYLE: Record<RequestStatus, string> = {
   new: 'border-[color:var(--warn-border)] bg-[var(--warn-bg)] text-[color:var(--warn-text)]',
   in_progress:
     'border-[color:var(--blue-soft)] bg-[var(--blue-soft)] text-[color:var(--blue-text)]',
   closed: 'border-[color:var(--hairline)] bg-[var(--inset)] text-[color:var(--ink-faint)]',
+  spam: 'border-[color:var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]',
 };
 
 const CARD =
@@ -191,7 +197,8 @@ export default async function ContactRequestsPage({
         </h1>
         <p className="text-[13.5px] text-[color:var(--ink-muted)]">
           Every submission from the yosemitecrew.com contact form. Each person becomes a contact
-          card; requests from the same email are grouped.
+          card; requests from the same email are grouped. Set a request to Spam to move it out of
+          the other views.
         </p>
       </header>
 

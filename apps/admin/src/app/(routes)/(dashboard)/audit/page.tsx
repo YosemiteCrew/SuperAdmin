@@ -13,6 +13,7 @@ import {
   parsePage,
 } from '@/app/features/audit/filter';
 import { getAuditEventPage, verifyAuditChain } from '@/app/features/audit/store';
+import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
 
 import { ExportAuditButton } from './ExportAuditButton';
 
@@ -20,7 +21,13 @@ export const metadata: Metadata = {
   title: 'Audit log',
 };
 
-type SearchParams = { action?: string; q?: string; from?: string; to?: string; page?: string };
+type SearchParams = {
+  action?: SearchParam;
+  q?: SearchParam;
+  from?: SearchParam;
+  to?: SearchParam;
+  page?: SearchParam;
+};
 
 const ACTION_OPTIONS = Object.entries(AUDIT_META).map(([value, meta]) => ({
   value,
@@ -88,10 +95,10 @@ export default async function AuditLogPage({
 }: Readonly<{ searchParams: Promise<SearchParams> }>) {
   await requireSuperAdmin('page');
   const { action, q, from, to, page } = await searchParams;
-  const activeAction = parseAuditActionFilter(action);
-  const searchTerm = (q ?? '').trim();
-  const fromRaw = (from ?? '').trim();
-  const toRaw = (to ?? '').trim();
+  const activeAction = parseAuditActionFilter(scalarSearchParam(action));
+  const searchTerm = (scalarSearchParam(q) ?? '').trim();
+  const fromRaw = (scalarSearchParam(from) ?? '').trim();
+  const toRaw = (scalarSearchParam(to) ?? '').trim();
 
   // verifyAuditChain reads the raw stored log (with chain fields); the public
   // reader returns projected events. Run both reads concurrently.
@@ -102,7 +109,7 @@ export default async function AuditLogPage({
     to: parseAuditDate(toRaw, 'end'),
   };
   const [auditPage, integrity] = await Promise.all([
-    getAuditEventPage(filters, parsePage(page)),
+    getAuditEventPage(filters, parsePage(scalarSearchParam(page))),
     verifyAuditChain(),
   ]);
   const hrefBase = { action: activeAction, search: searchTerm, from: fromRaw, to: toRaw };

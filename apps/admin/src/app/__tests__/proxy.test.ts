@@ -70,7 +70,6 @@ describe('proxy', () => {
     ['GET', '/api/health'],
     ['POST', '/api/contact'],
     ['POST', '/api/consent'],
-    ['POST', '/api/approvals/reconcile'],
     ['POST', '/api/social/tiktok/scheduled'],
     ['POST', '/api/social/instagram/scheduled'],
   ])('exempts the machine route %s %s from Basic Auth', (method, path) => {
@@ -91,7 +90,7 @@ describe('proxy', () => {
 
     expect(proxy(makeRequest('/api/directory/listing')).status).toBe(401);
     expect(proxy(makeRequest('/api/health/private')).status).toBe(401);
-    expect(proxy(makeRequest('/api/approvals/reconcile')).status).toBe(401);
+    expect(proxy(makeRequest('/api/contact')).status).toBe(401);
   });
 
   it.each([undefined, '', 'operator', ':password', 'operator:', 'operator:pass\nword'])(
@@ -146,10 +145,10 @@ describe('proxy', () => {
     expect(res.headers.get('Location')).toBeNull();
   });
 
-  it('lets an authenticated admin reach /auth/reset-password (linked from Settings)', () => {
+  it('sends an authenticated admin at /auth/reset-password to /dashboard', () => {
     const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
     const res = proxy(makeRequest('/auth/reset-password', validToken));
-    expect(res.headers.get('Location')).toBeNull();
+    expect(res.headers.get('Location')).toContain('/dashboard');
   });
 
   it('redirects authenticated visitor at / to /dashboard', () => {

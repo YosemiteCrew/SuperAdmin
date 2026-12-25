@@ -18,7 +18,7 @@ jest.mock('supertokens-node/recipe/usermetadata', () => ({
 }));
 
 jest.mock('@/app/features/users/bootstrap', () => ({
-  canOfferUserDeletion: jest.fn(async () => false),
+  canOfferUserDeletion: jest.fn(() => false),
 }));
 
 // The export button and the table each import a server-action module, and those
@@ -35,13 +35,17 @@ jest.mock('@/app/(routes)/(dashboard)/users/bulkActions', () => ({
   bulkDeleteUsersAction: jest.fn(),
 }));
 
-async function page(searchParams: Record<string, string> = {}) {
+import { canOfferUserDeletion } from '@/app/features/users/bootstrap';
+
+type PageSearchParams = Record<string, string | string[] | undefined>;
+
+async function page(searchParams: PageSearchParams = {}) {
   const mod = await import('@/app/(routes)/(dashboard)/users/page');
   return mod.default({ searchParams: Promise.resolve(searchParams) });
 }
 
-async function renderPage() {
-  render(await page());
+async function renderPage(searchParams: PageSearchParams = {}) {
+  render(await page(searchParams));
 }
 
 function user(recipeIds: string[], id = 'u-1') {
@@ -105,5 +109,41 @@ describe('UsersPage', () => {
     view.rerender(await page({ cursor: 'next-page' }));
 
     expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
+  });
+
+  it('normalizes repeated query parameters before requesting users', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({ users: [], nextPaginationToken: undefined });
+
+    await renderPage({
+      search: ['first', 'second'],
+      cursor: ['one', 'two'],
+      type: ['business', 'mobile'],
+    });
+
+    expect(getUsersNewestFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paginationToken: undefined,
+        includeRecipeIds: undefined,
+        query: undefined,
+      })
+    );
+    expect(screen.queryByRole('link', { name: '← First page' })).not.toBeInTheDocument();
+  });
+
+  it('checks each listed account before offering deletion', async () => {
+    const listed = user(['emailpassword']);
+    getUsersNewestFirstMock.mockResolvedValue({ users: [listed], nextPaginationToken: undefined });
+
+    await renderPage();
+
+    expect(canOfferUserDeletion).toHaveBeenCalledWith(listed, 'admin-1');
+  });
+
+  it('does not show first-page navigation for an empty cursor', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({ users: [], nextPaginationToken: undefined });
+
+    await renderPage({ cursor: '' });
+
+    expect(screen.queryByRole('link', { name: '← First page' })).not.toBeInTheDocument();
   });
 });
