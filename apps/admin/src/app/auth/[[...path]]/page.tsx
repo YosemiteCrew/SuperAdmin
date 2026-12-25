@@ -238,7 +238,7 @@ function stripTrailingSlashes(path: string): string {
   return path.slice(0, end);
 }
 
-function inviteReturnTo(value: string | null): string {
+function safeInviteReturnTo(value: string | null): string {
   if (!value) return DEFAULT_AUTH_DESTINATION;
   try {
     const parsed = new URL(value, 'https://internal.invalid');
@@ -271,7 +271,7 @@ function AuthContent() {
 
   // Sign-in is the only screen here; any other /auth path goes back to it.
   if (normalizedPath !== '/auth') redirect('/auth');
-  return <SignInForm returnTo={inviteReturnTo(searchParams.get('returnTo'))} />;
+  return <SignInForm returnTo={safeInviteReturnTo(searchParams.get('returnTo'))} />;
 }
 
 export default function Auth() {

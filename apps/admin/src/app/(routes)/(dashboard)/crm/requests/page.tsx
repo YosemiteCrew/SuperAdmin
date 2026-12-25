@@ -23,14 +23,14 @@ export const metadata: Metadata = { title: 'Contact requests' };
 type Filter = RequestStatus | 'all';
 
 // Spam sits after All: it is a place to check, not a queue to work.
-const FILTERS: { key: Filter; label: string }[] = [
-  ...REQUEST_STATUSES.filter((key) => key !== 'spam').map((key) => ({
-    key,
-    label: CONTACT_REQUEST_STATUS_LABELS[key],
-  })),
-  { key: 'all' as const, label: 'All' },
-  { key: 'spam' as const, label: CONTACT_REQUEST_STATUS_LABELS.spam },
-];
+const FILTERS: { key: Filter; label: string }[] = [];
+for (const key of REQUEST_STATUSES) {
+  if (key !== 'spam') FILTERS.push({ key, label: CONTACT_REQUEST_STATUS_LABELS[key] });
+}
+FILTERS.push(
+  { key: 'all', label: 'All' },
+  { key: 'spam', label: CONTACT_REQUEST_STATUS_LABELS.spam }
+);
 
 const STATUS_STYLE: Record<RequestStatus, string> = {
   new: 'border-[color:var(--warn-border)] bg-[var(--warn-bg)] text-[color:var(--warn-text)]',
