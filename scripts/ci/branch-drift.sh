@@ -5,8 +5,10 @@
 #
 # Changes reach `main` through `dev`, so `dev` should always contain everything
 # on `main`. This prints each commit on <ahead-ref> that <base-ref> does not
-# have and fails when there is one. Merge commits are skipped: merging `dev`
-# into `main` leaves a merge commit on `main` that carries no change of its own.
+# have and fails when there is one. A merge commit is skipped only when it
+# carries no change of its own: merging `dev` into `main` leaves such a commit
+# on `main`. A merge whose content differs from what merging its two parents
+# gives, because a conflict was resolved or a file was edited in it, is listed.
 #
 # Exit codes:
 #   0  <base-ref> has every change that is on <ahead-ref>
@@ -32,6 +34,21 @@ if ! missing="$(git log --no-merges --format='%h %s' "${BASE_REF}..${AHEAD_REF}"
   echo "could not compare ${AHEAD_REF} with ${BASE_REF}" >&2
   exit 2
 fi
+
+if ! merges="$(git rev-list --merges "${BASE_REF}..${AHEAD_REF}")"; then
+  echo "could not compare ${AHEAD_REF} with ${BASE_REF}" >&2
+  exit 2
+fi
+for merge in $merges; do
+  # More than two parents, a conflict, or a different result all count as a change.
+  if [ "$(git rev-list --parents -n 1 "$merge" | wc -w | tr -d ' ')" -eq 3 ] &&
+    clean="$(git merge-tree --write-tree "${merge}^1" "${merge}^2" 2>/dev/null)" &&
+    [ "$clean" = "$(git rev-parse "${merge}^{tree}")" ]; then
+    continue
+  fi
+  missing="${missing:+${missing}
+}$(git log -1 --format='%h %s' "$merge")"
+done
 
 if [ -z "$missing" ]; then
   echo "${BASE_REF} has every change that is on ${AHEAD_REF}."

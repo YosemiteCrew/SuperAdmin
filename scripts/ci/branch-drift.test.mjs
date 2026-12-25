@@ -1,7 +1,7 @@
 // Tests for scripts/ci/branch-drift.sh. Every case runs the real script inside
 // a throwaway git repository, so nothing here reads this repository's history.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -38,7 +38,7 @@ function repository(t) {
   commit('base.txt', 'chore: start');
   git('branch', 'dev');
   const drift = (...args) => spawnSync('bash', [SCRIPT, ...args], { cwd: root, encoding: 'utf8' });
-  return { git, commit, drift };
+  return { root, git, commit, drift };
 }
 
 test('passes when dev has everything that is on main', (t) => {
@@ -75,6 +75,36 @@ test('passes after dev is merged into main, ignoring the merge commit', (t) => {
   const result = drift('main', 'dev');
 
   assert.equal(result.status, 0);
+});
+
+test('fails when a merge commit on main carries a change of its own', (t) => {
+  const { root, git, commit, drift } = repository(t);
+  git('checkout', '--quiet', 'dev');
+  commit('feature.txt', 'feat: ready to release');
+  git('checkout', '--quiet', 'main');
+  git('merge', '--quiet', '--no-ff', '--no-commit', 'dev');
+  writeFileSync(path.join(root, 'feature.txt'), 'edited while merging\n');
+  git('add', 'feature.txt');
+  git('commit', '--quiet', '-m', 'chore: promote dev to main');
+  const result = drift('main', 'dev');
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /main has 1 commit\(s\) that dev lacks/);
+  assert.match(result.stdout, /chore: promote dev to main/);
+});
+
+test('reruns the pull request check when the target branch changes', () => {
+  const workflow = readFileSync(
+    path.join(import.meta.dirname, '../../.github/workflows/branch-drift.yml'),
+    'utf8'
+  );
+  const types = /pull_request:\n\s+types: \[([^\]]+)\]/.exec(workflow);
+  assert.ok(types, 'pull_request types are listed');
+  assert.ok(
+    types[1]
+      .split(',')
+      .map((type) => type.trim())
+      .includes('edited')
+  );
 });
 
 test('passes again once main is merged back into dev', (t) => {
