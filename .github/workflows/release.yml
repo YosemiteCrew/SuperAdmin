@@ -1,0 +1,84 @@
+name: Release
+
+# Publishes a release of `main`. Started by hand from the Actions tab with the
+# release title; the tag is named by date (scripts/ci/release-tag.sh) and the
+# notes list the pull requests merged since the previous release.
+#
+# It only tags and publishes. It refuses to run from any branch but `main`,
+# refuses a commit that is already released, and refuses while `main` holds a
+# commit that `dev` lacks.
+#
+# A pull request that changes the tag script, its tests or this file runs the
+# tests.
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: Release title, for example "Dependency updates and maintenance"
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - scripts/ci/release-tag.sh
+      - scripts/ci/release-tag.test.mjs
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Tag and publish
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Release from main only
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "Releases are published from main. Run this workflow on main."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that dev contains main
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin main dev
+          bash scripts/ci/branch-drift.sh origin/main origin/dev
+      - name: Tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          set -euo pipefail
+          tag="$(bash scripts/ci/release-tag.sh)"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$TITLE" --generate-notes
+          echo "Published ${tag}" >> "$GITHUB_STEP_SUMMARY"
+
+  tests:
+    name: Release tag tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+      - name: Run the script tests
+        run: node --test scripts/ci/release-tag.test.mjs

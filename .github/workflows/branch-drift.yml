@@ -7,9 +7,10 @@ name: Branch drift
 # pull request comes from dev. An urgent fix that cannot wait for dev carries
 # the `hotfix` label instead, and is followed by merging main back into dev.
 #
-# After every push to main, once a day, and on demand, `dev contains main`
-# fails while main holds a commit that dev lacks, and lists those commits. It
-# stays red until main is merged back into dev. scripts/ci/branch-drift.sh does
+# On every pull request into main, after every push to main, once a day, and
+# on demand, `dev contains main` fails while main holds a commit that dev
+# lacks, and lists those commits. It stays red until main is merged back into
+# dev, so nothing else reaches main before the two branches agree again. scripts/ci/branch-drift.sh does
 # the comparison.
 #
 # A pull request that changes the script, its tests or this file runs the tests.
@@ -59,7 +60,7 @@ jobs:
 
   contained:
     name: dev contains main
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
