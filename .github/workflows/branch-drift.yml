@@ -1,0 +1,89 @@
+name: Branch drift
+
+# Changes reach main through dev: a change lands on dev first and main only
+# moves when dev is merged into it. Two checks keep the branches together.
+#
+# On a pull request into main, `Changes reach main through dev` passes when the
+# pull request comes from dev. An urgent fix that cannot wait for dev carries
+# the `hotfix` label instead, and is followed by merging main back into dev.
+#
+# After every push to main, once a day, and on demand, `dev contains main`
+# fails while main holds a commit that dev lacks, and lists those commits. It
+# stays red until main is merged back into dev. scripts/ci/branch-drift.sh does
+# the comparison.
+#
+# A pull request that changes the script, its tests or this file runs the tests.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: branch-drift-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  source:
+    name: Changes reach main through dev
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check where this pull request comes from
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+          IS_HOTFIX: ${{ contains(github.event.pull_request.labels.*.name, 'hotfix') }}
+        run: |
+          set -euo pipefail
+          if [ "$HEAD_REF" = "dev" ] && [ "$HEAD_REPO" = "$BASE_REPO" ]; then
+            echo "This pull request merges dev into main."
+            exit 0
+          fi
+          if [ "$IS_HOTFIX" = "true" ]; then
+            echo "Labelled hotfix. Merge main back into dev once this lands."
+            exit 0
+          fi
+          echo "Changes reach main through dev. Open this pull request against dev,"
+          echo "or add the hotfix label if it cannot wait and merge main back into dev afterwards."
+          exit 1
+
+  contained:
+    name: dev contains main
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare main with dev
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin main dev
+          bash scripts/ci/branch-drift.sh origin/main origin/dev
+
+  tests:
+    name: Branch drift tests
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+      - name: Run the script tests
+        run: node --test scripts/ci/branch-drift.test.mjs
