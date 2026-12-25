@@ -12,8 +12,8 @@ import {
 } from '@/app/config/backend';
 import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
 import { recordAuditEvent } from '@/app/features/audit/store';
-import { getInviteByToken, markInviteUsed } from '@/app/features/invites/store';
-import { inviteStatus, type InviteRecord, type InviteStatus } from '@/app/features/invites/types';
+import { getInviteByToken, markInviteUsed, releaseInvite } from '@/app/features/invites/store';
+import { inviteStatus, type InviteStatus } from '@/app/features/invites/types';
 
 export interface AcceptInviteResult {
   error?: string;
@@ -30,12 +30,6 @@ const NOT_PENDING_MESSAGE: Record<Exclude<InviteStatus, 'pending'>, string> = {
   used: 'This invite has already been used.',
 };
 
-function canResumeInvite(invite: InviteRecord, userId: string): boolean {
-  return (
-    inviteStatus(invite) === 'used' && invite.usedBy === userId && Date.now() < invite.expiresAt
-  );
-}
-
 async function markInviteForAccount(
   token: string,
   userId: string,
@@ -47,7 +41,6 @@ async function markInviteForAccount(
   if (!latest) return { error: 'Invite not found or already used.' };
 
   const latestStatus = inviteStatus(latest);
-  if (canResumeInvite(latest, userId)) return null;
   return {
     error:
       latestStatus === 'pending'
@@ -72,11 +65,10 @@ export async function acceptInviteAction(formData: FormData): Promise<AcceptInvi
   const invite = await getInviteByToken(token);
   if (!invite) return { error: 'Invite not found or already used.' };
 
+  // An invite grants the role once. After it is marked used it is never
+  // accepted again, whoever asks.
   const status = inviteStatus(invite);
-  const resuming = canResumeInvite(invite, userId);
-  if (status !== 'pending' && !resuming) {
-    return { error: NOT_PENDING_MESSAGE[status] };
-  }
+  if (status !== 'pending') return { error: NOT_PENDING_MESSAGE[status] };
 
   // The invitee is not yet a super-admin; getAuthenticatedSession checks only that
   // they have a valid session (no role check), redirecting to /auth if absent.
@@ -112,13 +104,17 @@ export async function acceptInviteAction(formData: FormData): Promise<AcceptInvi
     return { error: 'Complete your second factor before accepting this invitation.' };
   }
 
-  if (!resuming) {
-    const result = await markInviteForAccount(token, userId, userEmail);
-    if (result) return result;
-  }
+  const result = await markInviteForAccount(token, userId, userEmail);
+  if (result) return result;
 
   const grant = await UserRolesNode.addRoleToUser(DEFAULT_TENANT_ID, userId, SUPERADMIN_ROLE);
-  if (grant.status !== 'OK') throw new Error('The super-admin role is unavailable.');
+  if (grant.status !== 'OK') {
+    // The role was definitely not granted, so the link goes back to pending and
+    // can be tried again. A grant that throws is left as used: its outcome is
+    // unknown, and a new invite is the safe way forward.
+    await releaseInvite({ token, usedBy: userId });
+    throw new Error('The super-admin role is unavailable.');
+  }
   // The actor is whoever accepted and thereby gained super-admin, not the
   // inviter: this is the event that records a privilege escalation, so it has to
   // show up in the new admin's own activity and name them as the one who acted.

@@ -33,6 +33,7 @@ jest.mock('@/app/features/audit/store', () => ({
 jest.mock('@/app/features/invites/store', () => ({
   getInviteByToken: jest.fn(),
   markInviteUsed: jest.fn(),
+  releaseInvite: jest.fn(),
 }));
 
 import SuperTokens from 'supertokens-node';
@@ -43,7 +44,7 @@ import { acceptInviteAction } from '@/app/(routes)/accept-invite/actions';
 import { getAuthenticatedSession, isDisabledOrUnknown } from '@/app/config/backend';
 import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
 import { recordAuditEvent } from '@/app/features/audit/store';
-import { getInviteByToken, markInviteUsed } from '@/app/features/invites/store';
+import { getInviteByToken, markInviteUsed, releaseInvite } from '@/app/features/invites/store';
 import type { InviteRecord } from '@/app/features/invites/types';
 
 const mockGetSession = getAuthenticatedSession as jest.MockedFunction<
@@ -60,6 +61,7 @@ const mockRemoveRole = UserRolesNode.removeUserRole as jest.MockedFunction<
 >;
 const mockGetInvite = getInviteByToken as jest.MockedFunction<typeof getInviteByToken>;
 const mockMarkUsed = markInviteUsed as jest.MockedFunction<typeof markInviteUsed>;
+const mockRelease = releaseInvite as jest.MockedFunction<typeof releaseInvite>;
 const mockRecordAudit = recordAuditEvent as jest.MockedFunction<typeof recordAuditEvent>;
 
 const NOW = 1_700_000_000_000;
@@ -98,6 +100,7 @@ beforeEach(() => {
     ReturnType<typeof SuperTokens.getUser>
   >);
   mockMarkUsed.mockResolvedValue(true);
+  mockRelease.mockResolvedValue(true);
   mockAddRole.mockResolvedValue({ status: 'OK', didUserAlreadyHaveRole: false });
   mockRemoveRole.mockResolvedValue({ status: 'OK', didUserHaveRole: true });
 });
@@ -156,6 +159,33 @@ describe('acceptInviteAction', () => {
     );
 
     expect(mockMarkUsed).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith({ token: 'tok-1', usedBy: 'u-9' });
+    expect(mockRecordAudit).not.toHaveBeenCalled();
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
+  it('can be accepted on a second try after the role grant was unavailable', async () => {
+    mockAddRole.mockResolvedValueOnce({ status: 'UNKNOWN_ROLE_ERROR' });
+    await expect(acceptInviteAction(formData({ token: 'tok-1' }))).rejects.toThrow(
+      'The super-admin role is unavailable.'
+    );
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+
+    await acceptInviteAction(formData({ token: 'tok-1' }));
+
+    expect(mockMarkUsed).toHaveBeenCalledTimes(2);
+    expect(mockAddRole).toHaveBeenCalledTimes(2);
+    expect(mockRecordAudit).toHaveBeenCalledTimes(1);
+    expect(redirectMock).toHaveBeenCalledWith('/dashboard');
+  });
+
+  it('keeps the invite used when the role grant fails without an answer', async () => {
+    const failure = new Error('roles unavailable');
+    mockAddRole.mockRejectedValueOnce(failure);
+
+    await expect(acceptInviteAction(formData({ token: 'tok-1' }))).rejects.toBe(failure);
+
+    expect(mockRelease).not.toHaveBeenCalled();
     expect(mockRecordAudit).not.toHaveBeenCalled();
     expect(redirectMock).not.toHaveBeenCalled();
   });
@@ -179,6 +209,7 @@ describe('acceptInviteAction', () => {
       'This invite link has expired. Ask a super-admin to generate a new one.',
     ],
     [invite({ usedAt: NOW - 1, usedBy: 'someone-else' }), 'This invite has already been used.'],
+    [invite({ usedAt: NOW - 1, usedBy: 'u-9' }), 'This invite has already been used.'],
     [invite(), 'The invite status changed. Try again.'],
   ])(
     'returns the latest status when the invite can no longer be marked used',
@@ -204,15 +235,15 @@ describe('acceptInviteAction', () => {
     expect(mockAddRole).not.toHaveBeenCalled();
   });
 
-  it('resumes an invite already marked used by the same account', async () => {
+  it('does not grant the role again from an invite the same account already used', async () => {
     mockGetInvite.mockResolvedValue(invite({ usedAt: NOW - 1, usedBy: 'u-9' }));
 
-    await acceptInviteAction(formData({ token: 'tok-1' }));
+    await expect(acceptInviteAction(formData({ token: 'tok-1' }))).resolves.toEqual({
+      error: 'This invite has already been used.',
+    });
 
-    expect(mockMarkUsed).not.toHaveBeenCalled();
-    expect(mockAddRole).toHaveBeenCalledTimes(1);
-    expect(mockRecordAudit).toHaveBeenCalledTimes(1);
-    expect(redirectMock).toHaveBeenCalledWith('/dashboard');
+    expectNoGrant();
+    expect(mockRecordAudit).not.toHaveBeenCalled();
   });
 
   it('does not restore the role from an expired invite used by the same account', async () => {
@@ -225,19 +256,6 @@ describe('acceptInviteAction', () => {
     });
 
     expectNoGrant();
-  });
-
-  it('resumes when another request marked the invite used for the same account', async () => {
-    mockMarkUsed.mockResolvedValue(false);
-    mockGetInvite
-      .mockResolvedValueOnce(invite())
-      .mockResolvedValueOnce(invite({ usedAt: NOW - 1, usedBy: 'u-9' }));
-
-    await acceptInviteAction(formData({ token: 'tok-1' }));
-
-    expect(mockAddRole).toHaveBeenCalledTimes(1);
-    expect(mockRecordAudit).toHaveBeenCalledTimes(1);
-    expect(redirectMock).toHaveBeenCalledWith('/dashboard');
   });
 
   it('grants the role only after the invite is validated', async () => {

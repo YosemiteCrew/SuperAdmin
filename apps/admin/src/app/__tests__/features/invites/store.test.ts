@@ -38,6 +38,7 @@ import {
   getInviteByToken,
   getInvites,
   markInviteUsed,
+  releaseInvite,
   revokeInvite,
 } from '@/app/features/invites/store';
 
@@ -373,6 +374,30 @@ describe('markInviteUsed', () => {
     await expect(
       markInviteUsed({ token: 'tok1', usedBy: 'u2', usedByEmail: 'b@b.com' })
     ).resolves.toBe(false);
+  });
+});
+
+describe('releaseInvite', () => {
+  it('returns the invite to pending only for the account that marked it used', async () => {
+    updateManyMock.mockResolvedValue({ count: 1 });
+
+    await expect(releaseInvite({ token: 'tok1', usedBy: 'u2' })).resolves.toBe(true);
+
+    expect(updateManyMock).toHaveBeenCalledWith({
+      where: {
+        token: { equals: 'tok1' },
+        usedBy: { equals: 'u2' },
+        usedAt: { not: null },
+        revokedAt: null,
+      },
+      data: { usedAt: null, usedBy: null, usedByEmail: null },
+    });
+  });
+
+  it('reports no change when nothing matched', async () => {
+    updateManyMock.mockResolvedValue({ count: 0 });
+
+    await expect(releaseInvite({ token: 'tok1', usedBy: 'u2' })).resolves.toBe(false);
   });
 });
 
