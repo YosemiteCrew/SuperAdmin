@@ -2,19 +2,10 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: '/'
-    # No `target-branch`, so Dependabot opens against the default branch, `main`.
-    #
-    # This deliberately reverses the earlier `target-branch: 'dev'`. That setting
-    # assumed `dev` was an integration branch promoted to `main`, and the drift it
-    # was written to prevent is real - see #130 for the back-merge that repaired
-    # the last one. But `dev` stopped being promoted: it went 30 commits behind
-    # `main` while holding one commit `main` did not have, so pointing dependency
-    # updates at it recreated exactly the one-way drift the setting existed to
-    # stop, in the opposite direction. `main` is what deploys; `dev` deploys
-    # nowhere.
-    #
-    # Omitted rather than set to `'main'` on purpose: this then follows the
-    # default branch instead of naming a value that can silently disagree with it.
+    # Changes reach `main` through `dev`, so version updates open against `dev`
+    # and arrive on `main` with the next promotion. The Branch drift workflow
+    # reports when the two branches stop agreeing.
+    target-branch: dev
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
@@ -62,5 +53,6 @@ updates:
         update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: '/'
+    target-branch: dev
     schedule:
       interval: weekly

@@ -107,6 +107,16 @@ test('reruns the pull request check when the target branch changes', () => {
   );
 });
 
+test('compares the branches on every pull request into main', () => {
+  const workflow = readFileSync(
+    path.join(import.meta.dirname, '../../.github/workflows/branch-drift.yml'),
+    'utf8'
+  );
+  const job = /\n {2}contained:\n {4}name: dev contains main\n {4}if: (.+)\n/.exec(workflow);
+  assert.ok(job, 'the job has a condition');
+  assert.equal(job[1], "github.event_name != 'pull_request' || github.base_ref == 'main'");
+});
+
 test('passes again once main is merged back into dev', (t) => {
   const { git, commit, drift } = repository(t);
   commit('fix.txt', 'fix: straight to main');
