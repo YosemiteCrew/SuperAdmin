@@ -139,6 +139,20 @@ describe('proxy', () => {
     expect(res.headers.get('Location')).toContain('/dashboard');
   });
 
+  it('shows sign-in to a visitor whose session the panel has just turned away', () => {
+    const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
+    const res = proxy(
+      makeRequest('/auth?again=1&returnTo=%2Faccept-invite%3Ftoken%3Dtok-1', validToken)
+    );
+    expect(res.headers.get('Location')).toBeNull();
+  });
+
+  it('keeps sending a signed-in visitor away from other auth paths', () => {
+    const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
+    const res = proxy(makeRequest('/auth/reset-password?again=1', validToken));
+    expect(res.headers.get('Location')).toContain('/dashboard');
+  });
+
   it('lets an authenticated (MFA-incomplete) visitor reach /auth/mfa', () => {
     const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
     const res = proxy(makeRequest('/auth/mfa/totp', validToken));

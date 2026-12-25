@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 
 import { NextRequest, NextResponse } from 'next/server';
 
+import { SIGN_IN_AGAIN_PARAM } from '@/app/constants';
 import { buildStrictCsp } from '@/securityHeaders';
 
 const BASIC_AUTH_REALM = 'Login';
@@ -122,7 +123,16 @@ export function proxy(request: NextRequest) {
 
   // Authenticated users are bounced away from auth screens — except the MFA
   // screens (a signed-in-but-MFA-incomplete user still needs them).
-  if (isAuthenticated && pathname.startsWith('/auth') && !pathname.startsWith('/auth/mfa')) {
+  // A visitor the server has just turned away is the other exception: they
+  // have to see the sign-in screen to start a session this panel accepts.
+  const signingInAgain =
+    pathname === '/auth' && request.nextUrl.searchParams.has(SIGN_IN_AGAIN_PARAM);
+  if (
+    isAuthenticated &&
+    pathname.startsWith('/auth') &&
+    !pathname.startsWith('/auth/mfa') &&
+    !signingInAgain
+  ) {
     return withCsp(NextResponse.redirect(new URL('/dashboard', request.url)), nonce);
   }
 

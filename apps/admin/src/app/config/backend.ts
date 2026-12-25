@@ -13,7 +13,7 @@ import TOTPNode from 'supertokens-node/recipe/totp';
 import { TypeInput } from 'supertokens-node/types';
 import { getSSRSession } from 'supertokens-node/nextjs';
 
-import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
+import { DEFAULT_TENANT_ID, SIGN_IN_AGAIN_PARAM, SUPERADMIN_ROLE } from '@/app/constants';
 import { hasVerifiedBootstrapEmail } from '@/app/features/users/bootstrap';
 
 import { appInfo } from './appInfo';
@@ -193,10 +193,13 @@ export async function getAuthenticatedSession(
     typeof accessTokenPayload.sub !== 'string' ||
     !(await isPanelSession(accessTokenPayload))
   ) {
+    const query = new URLSearchParams();
+    // A session that is present but not accepted has to reach the sign-in
+    // screen; without this the visitor is sent straight back here.
+    if (hasToken) query.set(SIGN_IN_AGAIN_PARAM, '1');
     const safeReturnTo = inviteReturnTo(returnTo);
-    if (!safeReturnTo) redirect('/auth');
-    const query = new URLSearchParams({ returnTo: safeReturnTo });
-    redirect(`/auth?${query.toString()}`);
+    if (safeReturnTo) query.set('returnTo', safeReturnTo);
+    redirect(query.size > 0 ? `/auth?${query.toString()}` : '/auth');
   }
   return { userId: accessTokenPayload.sub, mfaComplete: isMfaComplete(accessTokenPayload) };
 }
@@ -260,7 +263,7 @@ export async function requireSuperAdmin(
     } catch {
       /* best-effort; the redirect below still denies access */
     }
-    redirect('/auth');
+    redirect(`/auth?${SIGN_IN_AGAIN_PARAM}=1`);
   }
   return { userId };
 }

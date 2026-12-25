@@ -3,6 +3,13 @@ export const APP_NAME = 'Super Admin';
 export const SUPERTOKENS_API_BASE_PATH = '/api/auth';
 export const SUPERTOKENS_WEBSITE_BASE_PATH = '/auth';
 
+/**
+ * Added to a redirect to the sign-in screen when the visitor already carries a
+ * session this panel does not accept, so the screen is shown rather than
+ * sending them back to the page that just turned them away.
+ */
+export const SIGN_IN_AGAIN_PARAM = 'again';
+
 export const DEFAULT_PAGE_SIZE = 20;
 
 export const DEFAULT_TENANT_ID = 'public';
