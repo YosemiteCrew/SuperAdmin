@@ -299,7 +299,9 @@ describe('requireSuperAdmin', () => {
 
   it('rejects a disabled super admin whose session is still live, revoking it', async () => {
     getUserMetadataMock.mockResolvedValueOnce({ metadata: { disabledAt: 1700000000000 } });
-    await expect(requireSuperAdmin()).rejects.toThrow('NEXT_REDIRECT:/auth');
+    await expect(requireSuperAdmin()).rejects.toMatchObject({
+      message: 'NEXT_REDIRECT:/auth?again=1',
+    });
     expect(revokeAllSessionsForUserMock).toHaveBeenCalledWith('admin-1');
   });
 
@@ -362,9 +364,20 @@ describe('getAuthenticatedSession', () => {
       hasToken: true,
       error: null,
     });
-    await expect(getAuthenticatedSession('/accept-invite?token=tok-1')).rejects.toThrow(
-      'NEXT_REDIRECT:/auth?returnTo=%2Faccept-invite%3Ftoken%3Dtok-1'
-    );
+    await expect(getAuthenticatedSession('/accept-invite?token=tok-1')).rejects.toMatchObject({
+      message: 'NEXT_REDIRECT:/auth?again=1&returnTo=%2Faccept-invite%3Ftoken%3Dtok-1',
+    });
+  });
+
+  it('sends a session started elsewhere to sign-in from any other page', async () => {
+    getSSRSessionMock.mockResolvedValueOnce({
+      accessTokenPayload: { sub: 'user-2', iss: 'https://api.other.test/auth' },
+      hasToken: true,
+      error: null,
+    });
+    await expect(getAuthenticatedSession()).rejects.toMatchObject({
+      message: 'NEXT_REDIRECT:/auth?again=1',
+    });
   });
 
   it('returns the user and second-step state for a session started here', async () => {
