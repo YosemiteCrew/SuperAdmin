@@ -1,4 +1,4 @@
-use crate::{audit, consent, contact, csv, organizations, users};
+use crate::{audit, consent, contact, csv, organizations, signals, users};
 use neon::prelude::*;
 use neon::types::extract::Json;
 use serde_json::{Value as Data, json};
@@ -271,4 +271,20 @@ fn user_methods(filter: String) -> Json<Option<&'static [&'static str]>> {
 #[neon::export]
 fn is_mobile_app_user(methods: Json<Vec<String>>) -> bool {
     users::is_mobile(&methods.0)
+}
+
+#[neon::export]
+fn request_signals(subject: String, message: String) -> Json<Vec<signals::Signal>> {
+    Json(signals::detect(&subject, &message))
+}
+
+#[neon::export]
+fn request_link(cx: &mut FunctionContext) -> NeonResult<Json<[Option<String>; 2]>> {
+    let params = cx.argument::<JsObject>(0)?;
+    let id = params.get_value(cx, "fromContact")?;
+    let kind = params.get_value(cx, "type")?;
+    Ok(Json([
+        string(cx, id).filter(|v| signals::valid_contact_id(v)),
+        string(cx, kind).filter(|v| signals::valid_request_type(v)),
+    ]))
 }

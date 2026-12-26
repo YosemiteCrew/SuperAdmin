@@ -4,6 +4,8 @@ import type { AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditEvent } from '@/app/features/audit/types';
 import type { ConsentSubmission } from '@/app/features/consent/types';
 import type { ContactSubmission } from '@/app/features/contact/intake';
+import type { DataRequestSignal } from '@/app/features/contact/dataRequestSignal';
+import type { RequestType } from '@/app/features/dataRequests/types';
 import type { OrgFilter } from '@/app/features/organizations/filter';
 import type { SuperAdminOrganization } from '@/app/features/organizations/types';
 import type { VerificationState } from '@/app/features/organizations/verification';
@@ -12,6 +14,10 @@ import type { UserTypeFilter } from '@/app/features/users/filter';
 type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
 
 interface NativeApi {
+  requestSignals(subject: string, message: string): DataRequestSignal[];
+  requestLink(
+    params: Readonly<{ fromContact?: string | string[]; type?: string | string[] }>
+  ): [string | null, RequestType | null];
   userFilter(value: string): UserTypeFilter;
   userMethods(filter: UserTypeFilter): string[] | null;
   isMobileAppUser(methods: readonly string[]): boolean;
@@ -61,6 +67,8 @@ const load = process.getBuiltinModule('node:module').createRequire(`${process.cw
 const native: NativeApi = load('./native/index.node');
 
 export const {
+  requestSignals,
+  requestLink,
   userFilter,
   userMethods,
   isMobileAppUser,

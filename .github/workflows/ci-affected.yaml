@@ -81,7 +81,7 @@ jobs:
           cargo mutants --jobs 2 --jobserver-tasks 2 --cargo-arg=--locked \
             --file src/lib.rs --file src/csv.rs \
             --file src/contact.rs --file src/consent.rs --file src/audit.rs \
-            --file src/organizations.rs --file src/users.rs
+            --file src/organizations.rs --file src/users.rs --file src/signals.rs
 
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs

@@ -18,4 +18,5 @@ fn text(input: Option<&str>, max: usize) -> Option<&str> {
     (!value.is_empty() && value.encode_utf16().count() <= max).then_some(value)
 }
 pub mod organizations;
+pub mod signals;
 pub mod users;
