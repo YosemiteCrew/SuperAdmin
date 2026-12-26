@@ -17,6 +17,7 @@ pub mod connections;
 pub mod consent;
 pub mod contact;
 pub mod corroboration;
+pub mod crmpages;
 pub mod csv;
 pub mod dashboard;
 pub mod deadlines;

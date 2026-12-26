@@ -7,6 +7,7 @@ import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { getCampaigns } from '@/app/features/crm/campaigns/store';
 import { getDiscordConfig } from '@/app/features/crm/discord/store';
 import { serverEnv } from '@/app/config/env.server';
+import { crmEmpty, crmOverview, crmShowFailures } from '@/app/lib/native';
 
 import { SyncContactsButton } from './SyncContactsButton';
 
@@ -105,8 +106,13 @@ export default async function CrmPage() {
 
   const [campaigns, discordConfig] = await Promise.all([getCampaigns(), getDiscordConfig()]);
 
-  const plunkConfigured = Boolean(serverEnv.plunkApiKey);
-  const discordConfigured = Boolean(discordConfig.webhookUrl);
+  const { plunk, discord, discordFallback, compose, configure } = crmOverview(
+    Boolean(serverEnv.plunkApiKey),
+    Boolean(discordConfig.webhookUrl)
+  );
+  const endpoint = serverEnv.plunkApiEndpoint;
+  const channel = (discord.connected && discordConfig.channelName) || discordFallback;
+  const empty = crmEmpty('campaigns', campaigns.length);
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -122,7 +128,7 @@ export default async function CrmPage() {
         <div className="flex items-start gap-[10px]">
           <SyncContactsButton />
           <Link
-            href="/crm/compose"
+            href={compose.href}
             className="yc-primary-button inline-flex h-10 items-center justify-center rounded-full bg-[var(--btn)] px-5 text-[13.5px] font-semibold text-[color:var(--btn-ink)]"
           >
             <span>New campaign</span>
@@ -132,39 +138,14 @@ export default async function CrmPage() {
 
       {/* Status cards */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <StatusCard
-          label="Plunk"
-          icon={IoMailOutline}
-          connected={plunkConfigured}
-          connectedLabel="Configured"
-          detail={serverEnv.plunkApiEndpoint}
-          mono
-        />
-        <StatusCard
-          label="Discord"
-          icon={IoLogoDiscord}
-          connected={discordConfigured}
-          connectedLabel="Connected"
-          detail={
-            discordConfigured
-              ? discordConfig.channelName || 'Webhook active'
-              : 'No webhook configured'
-          }
-        />
+        <StatusCard {...plunk} icon={IoMailOutline} detail={endpoint} mono />
+        <StatusCard {...discord} icon={IoLogoDiscord} detail={channel} />
       </section>
 
       {/* Quick links */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <QuickLink
-          href="/crm/compose"
-          title="Send campaign"
-          description="Compose and send via Plunk"
-        />
-        <QuickLink
-          href="/crm/discord"
-          title="Discord"
-          description="Configure webhook and broadcast"
-        />
+        <QuickLink {...compose} />
+        <QuickLink {...configure} />
       </section>
 
       {/* Campaign history */}
@@ -172,8 +153,8 @@ export default async function CrmPage() {
         <div className="border-b border-[var(--hairline)] bg-[var(--screen-2)] px-[18px] py-3">
           <h2 className={PANEL_LABEL}>Recent campaigns</h2>
         </div>
-        {campaigns.length === 0 ? (
-          <p className="p-5 text-[13.5px] text-[color:var(--ink-faint)]">No campaigns sent yet.</p>
+        {empty ? (
+          <p className="p-5 text-[13.5px] text-[color:var(--ink-faint)]">{empty}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-[700px] border-collapse">
@@ -198,7 +179,7 @@ export default async function CrmPage() {
                     <td className={`${TD} capitalize`}>{c.audience}</td>
                     <td className={`${TD} tabular-nums`}>
                       {c.sentCount}
-                      {c.failedCount > 0 ? (
+                      {crmShowFailures(Number(c.failedCount)) ? (
                         <span className="ml-1 text-[11.5px] font-semibold text-[color:var(--danger-text)]">
                           ({c.failedCount} failed)
                         </span>

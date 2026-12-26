@@ -15,6 +15,7 @@ mod clips;
 mod compose;
 mod connections;
 mod corroboration;
+mod crmpages;
 mod dashboard;
 mod deadlines;
 mod directory;

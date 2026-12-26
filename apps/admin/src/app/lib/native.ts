@@ -61,6 +61,9 @@ import type { CloudUsersStats } from '@/app/lib/cloudUsers';
 
 type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
 
+type CrmConnection = { label: string; connected: boolean; connectedLabel: string };
+type CrmLink = { href: string; title: string; description: string };
+
 type CampaignDraft = Pick<CampaignRecord, 'subject' | 'preview' | 'audience'> & { body: string };
 
 type CampaignRun = { readonly campaign: unique symbol };
@@ -823,6 +826,37 @@ interface NativeApi {
   contactPlan(trapped: boolean, valid: boolean): IntakeResponse | { action: 'record' };
   consentPlan(valid: boolean): IntakeResponse | { action: 'append' };
   intakeFinish(conflict: boolean): IntakeReply;
+  crmOverview(
+    plunk: boolean,
+    discord: boolean
+  ): {
+    plunk: CrmConnection;
+    discord: CrmConnection;
+    discordFallback: string;
+    compose: CrmLink;
+    configure: CrmLink;
+  };
+  crmShowFailures(count: number): boolean;
+  crmQueue(
+    statuses: RequestStatus[],
+    status: unknown
+  ): {
+    status: RequestStatus | null;
+    nextPrefix: string;
+    tabs: { key: RequestStatus | 'all'; href: string; active: boolean }[];
+  };
+  crmInitials(mask: string): number[];
+  crmCard(
+    points: number[],
+    colors: number
+  ): {
+    color: number;
+    accountPrefix: string;
+    prospect: string;
+    subscribed: string;
+    unsubscribed: string;
+  };
+  crmEmpty(list: 'campaigns' | 'requests', size: number): string | null;
   rateWindow(
     now: number,
     oldest: number,
@@ -1459,6 +1493,12 @@ export const {
   contactPlan,
   consentPlan,
   intakeFinish,
+  crmOverview,
+  crmShowFailures,
+  crmQueue,
+  crmInitials,
+  crmCard,
+  crmEmpty,
   rateWindow,
   rateRejection,
   authCacheFallback,

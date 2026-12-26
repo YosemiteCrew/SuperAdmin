@@ -14,23 +14,12 @@ import {
   REQUEST_STATUSES,
   type RequestStatus,
 } from '@/app/features/contact/store';
+import { crmCard, crmEmpty, crmInitials, crmQueue } from '@/app/lib/native';
 
 import { DataRequestFlag } from './DataRequestFlag';
 import { StatusControl } from './StatusControl';
 
 export const metadata: Metadata = { title: 'Contact requests' };
-
-type Filter = RequestStatus | 'all';
-
-// Spam sits after All: it is a place to check, not a queue to work.
-const FILTERS: { key: Filter; label: string }[] = [];
-for (const key of REQUEST_STATUSES) {
-  if (key !== 'spam') FILTERS.push({ key, label: CONTACT_REQUEST_STATUS_LABELS[key] });
-}
-FILTERS.push(
-  { key: 'all', label: 'All' },
-  { key: 'spam', label: CONTACT_REQUEST_STATUS_LABELS.spam }
-);
 
 const STATUS_STYLE: Record<RequestStatus, string> = {
   new: 'border-[color:var(--warn-border)] bg-[var(--warn-bg)] text-[color:var(--warn-text)]',
@@ -51,21 +40,15 @@ const AVATAR_PALETTE = [
   'bg-[var(--avatar-amber-bg)] text-[color:var(--avatar-amber-ink)]',
 ];
 
-function filterHref(key: Filter): string {
-  return key === 'new' ? '/crm/requests' : `/crm/requests?status=${key}`;
-}
-
 function initialsFor(name: string | null | undefined, email: string): string {
   const source = name?.trim() || (email.split('@')[0] ?? '');
-  const parts = source.split(/[\s._-]+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return source.slice(0, 2).toUpperCase() || '—';
-}
-
-function avatarClassFor(id: string): string {
-  let hash = 0;
-  for (const char of id) hash = (hash + char.codePointAt(0)!) % 255;
-  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+  const positions = crmInitials(source.replace(/[^\s._-]/g, 'x'));
+  return (
+    positions
+      .map((index) => source[index])
+      .join('')
+      .toUpperCase() || '—'
+  );
 }
 
 function formatDate(ms: number): string {
@@ -88,13 +71,18 @@ function RequestCard({
   request: Awaited<ReturnType<typeof listContactRequests>>['requests'][number];
   account: { userId: string; signedUpAt: number } | undefined;
 }>) {
+  const id = r.id;
+  const card = crmCard(
+    [...id].map((char) => char.codePointAt(0)!),
+    AVATAR_PALETTE.length
+  );
   return (
     <article className={`${CARD} flex flex-col gap-2 px-5 pb-[14px] pt-4`}>
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-[11px]">
           <span
             aria-hidden
-            className={`flex h-[34px] w-[34px] flex-none items-center justify-center rounded-full text-[11.5px] font-bold ${avatarClassFor(r.id)}`}
+            className={`flex h-[34px] w-[34px] flex-none items-center justify-center rounded-full text-[11.5px] font-bold ${AVATAR_PALETTE[card.color]}`}
           >
             {initialsFor(r.name, r.email)}
           </span>
@@ -145,21 +133,21 @@ function RequestCard({
         {/* Green marks a real opt-in; a missing consent stays faint. */}
         {r.newsletterConsent ? (
           <span className="font-semibold text-[color:var(--success-text)]">
-            Newsletter opt-in
+            {card.subscribed}
             {r.consentAt ? ` (${formatDate(r.consentAt.getTime())})` : ''}
           </span>
         ) : (
-          <span className="font-semibold">No newsletter consent</span>
+          <span className="font-semibold">{card.unsubscribed}</span>
         )}
         {account ? (
           <Link
-            href={`/users/${account.userId}`}
+            href={`${card.accountPrefix}${account.userId}`}
             className="font-semibold text-[color:var(--blue-text)] hover:underline"
           >
             Signed up {formatDate(account.signedUpAt)} · View account
           </Link>
         ) : (
-          <span className="font-semibold">Prospect (no account yet)</span>
+          <span className="font-semibold">{card.prospect}</span>
         )}
       </div>
     </article>
@@ -177,17 +165,24 @@ export default async function ContactRequestsPage({
   await requireSuperAdmin('page');
 
   const { status, cursor } = await searchParams;
-  const filter: Filter = FILTERS.find((f) => f.key === status)?.key ?? 'new';
+  const queue = crmQueue(REQUEST_STATUSES, status);
 
   const [{ requests, nextCursor }, counts] = await Promise.all([
     listContactRequests({
-      status: filter === 'all' ? undefined : filter,
+      status: queue.status ?? undefined,
       cursor: normalizeCursor(cursor),
     }),
     countRequestsByStatus(),
   ]);
 
   const accounts = await linkEmailsToAccounts(requests.map((r) => r.email));
+
+  const tabs = queue.tabs.map((tab) => ({
+    ...tab,
+    label: tab.key === 'all' ? 'All' : CONTACT_REQUEST_STATUS_LABELS[tab.key],
+    count: tab.key === 'all' ? undefined : counts[tab.key],
+  }));
+  const empty = crmEmpty('requests', requests.length);
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -203,29 +198,26 @@ export default async function ContactRequestsPage({
       </header>
 
       <nav className="flex items-center gap-2" aria-label="Filter by status">
-        {FILTERS.map((f) => {
-          const count = f.key === 'all' ? undefined : counts[f.key];
-          return (
-            <Link
-              key={f.key}
-              href={filterHref(f.key)}
-              className={`inline-flex h-[34px] items-center gap-[7px] rounded-full border px-[15px] text-[12.5px] font-semibold transition-colors ${
-                filter === f.key
-                  ? 'border-[color:var(--btn)] bg-[var(--btn)] text-[color:var(--btn-ink)]'
-                  : 'border-[color:var(--divider)] text-[color:var(--ink-muted)] hover:bg-[var(--surface-soft)]'
-              }`}
-            >
-              {f.label}
-              {/* Weight, not opacity: see the same count on /approvals. */}
-              {count ? <span className="font-normal tabular-nums">{count}</span> : null}
-            </Link>
-          );
-        })}
+        {tabs.map(({ key, label, count, active, href }) => (
+          <Link
+            key={key}
+            href={href}
+            className={`inline-flex h-[34px] items-center gap-[7px] rounded-full border px-[15px] text-[12.5px] font-semibold transition-colors ${
+              active
+                ? 'border-[color:var(--btn)] bg-[var(--btn)] text-[color:var(--btn-ink)]'
+                : 'border-[color:var(--divider)] text-[color:var(--ink-muted)] hover:bg-[var(--surface-soft)]'
+            }`}
+          >
+            {label}
+            {/* Weight, not opacity: see the same count on /approvals. */}
+            {count ? <span className="font-normal tabular-nums">{count}</span> : null}
+          </Link>
+        ))}
       </nav>
 
-      {requests.length === 0 ? (
+      {empty ? (
         <section className={`${CARD} p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]`}>
-          <p>No contact requests here yet.</p>
+          <p>{empty}</p>
         </section>
       ) : (
         <div className="flex flex-col gap-4">
@@ -238,7 +230,7 @@ export default async function ContactRequestsPage({
       <nav className="flex items-center justify-end" aria-label="Pagination">
         {nextCursor ? (
           <Link
-            href={`/crm/requests?${filter === 'all' ? '' : `status=${filter}&`}cursor=${nextCursor}`}
+            href={`${queue.nextPrefix}${nextCursor}`}
             className="inline-flex h-8 items-center rounded-full bg-[var(--btn)] px-[14px] text-[12.5px] font-semibold text-[color:var(--btn-ink)] transition-opacity hover:opacity-90"
           >
             Next -&gt;
