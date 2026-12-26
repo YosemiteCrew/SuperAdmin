@@ -17,6 +17,8 @@ import {
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
 test.afterEach(async ({ page }) => {
+  // Room for a throttled sign-out to wait its turn and try again.
+  test.setTimeout(240_000);
   await endSession(page);
 });
 
