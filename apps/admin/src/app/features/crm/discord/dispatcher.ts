@@ -46,19 +46,16 @@ export async function notifyAccountDecision(params: {
   const config = await getDiscordConfig();
   if (!config.webhookUrl || !config.notifyOnEvents) return;
 
-  await postWebhook(config.webhookUrl, {
-    embeds: [
-      {
-        title: params.decision === 'approved' ? 'Account approved' : 'Account rejected',
-        color: params.decision === 'approved' ? 0x10b981 : 0xef4444,
-        fields: [
-          { name: 'Account', value: params.accountEmail, inline: true },
-          { name: 'By', value: params.actorEmail, inline: true },
-        ],
-        timestamp: new Date().toISOString(),
-      },
-    ],
-  });
+  const { accountNotification } = await import('@/app/lib/native');
+  await postWebhook(
+    config.webhookUrl,
+    accountNotification(
+      params.decision,
+      params.accountEmail,
+      params.actorEmail,
+      new Date().toISOString()
+    )
+  );
 }
 
 export async function notifyBulkDecision(params: {
@@ -69,19 +66,16 @@ export async function notifyBulkDecision(params: {
   const config = await getDiscordConfig();
   if (!config.webhookUrl || !config.notifyOnEvents) return;
 
-  await postWebhook(config.webhookUrl, {
-    embeds: [
-      {
-        title: params.decision === 'approved' ? 'Accounts approved' : 'Accounts rejected',
-        color: params.decision === 'approved' ? 0x10b981 : 0xef4444,
-        fields: [
-          { name: 'Accounts', value: String(params.count), inline: true },
-          { name: 'By', value: params.actorEmail, inline: true },
-        ],
-        timestamp: new Date().toISOString(),
-      },
-    ],
-  });
+  const { bulkNotification } = await import('@/app/lib/native');
+  await postWebhook(
+    config.webhookUrl,
+    bulkNotification(
+      params.decision,
+      String(params.count),
+      params.actorEmail,
+      new Date().toISOString()
+    )
+  );
 }
 
 export async function notifyCampaignSent(params: {
@@ -92,18 +86,14 @@ export async function notifyCampaignSent(params: {
   const config = await getDiscordConfig();
   if (!config.webhookUrl || !config.notifyOnEvents) return;
 
-  await postWebhook(config.webhookUrl, {
-    embeds: [
-      {
-        title: 'Campaign sent',
-        color: 0x10b981,
-        fields: [
-          { name: 'Subject', value: params.subject, inline: false },
-          { name: 'Recipients', value: String(params.sentCount), inline: true },
-          { name: 'Sent by', value: params.sentByEmail, inline: true },
-        ],
-        timestamp: new Date().toISOString(),
-      },
-    ],
-  });
+  const { campaignNotification } = await import('@/app/lib/native');
+  await postWebhook(
+    config.webhookUrl,
+    campaignNotification(
+      params.subject,
+      String(params.sentCount),
+      params.sentByEmail,
+      new Date().toISOString()
+    )
+  );
 }

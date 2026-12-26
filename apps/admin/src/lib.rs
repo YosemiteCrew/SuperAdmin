@@ -20,6 +20,7 @@ fn text(input: Option<&str>, max: usize) -> Option<&str> {
     let value = trim(input?);
     (!value.is_empty() && value.encode_utf16().count() <= max).then_some(value)
 }
+pub mod notifications;
 pub mod organizations;
 pub mod signals;
 pub mod social;

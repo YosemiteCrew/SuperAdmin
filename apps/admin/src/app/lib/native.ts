@@ -59,6 +59,9 @@ interface NativeApi {
   disableChange(metadata: Record<string, unknown>): 'manual' | 'disable' | 'unchanged';
   isMfaComplete(payload: Record<string, unknown>): boolean;
   inviteReturnTo(value?: string): string | null;
+  accountNotification(decision: string, email: string, actor: string, timestamp: string): unknown;
+  bulkNotification(decision: string, count: string, actor: string, timestamp: string): unknown;
+  campaignNotification(subject: string, count: string, sender: string, timestamp: string): unknown;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -129,6 +132,9 @@ export const {
   disableChange,
   isMfaComplete,
   inviteReturnTo,
+  accountNotification,
+  bulkNotification,
+  campaignNotification,
   checkVideo,
   parsePostForm,
   parseReelForm,
