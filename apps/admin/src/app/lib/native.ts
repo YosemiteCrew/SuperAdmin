@@ -488,6 +488,27 @@ interface NativeApi {
   structuralChecks(org: SuperAdminOrganizationDetail): CorroborationCheck[];
   plausibilityDetails(): Record<PlausibilityLevel, Pick<CorroborationCheck, 'status' | 'detail'>>;
   corroborationLevel(checks: CorroborationCheck[]): CorroborationLevel;
+  businessRequest(
+    operation: 'list' | 'detail' | 'members' | 'update',
+    id?: string
+  ):
+    | { method: 'patch'; path: string }
+    | {
+        method: 'get';
+        path: string;
+        field: 'businesses' | 'business' | 'members';
+        copyConfig: boolean;
+        emptyList: boolean;
+      };
+  businessLoadConfig(
+    cookie: string | null,
+    baseUrl: string
+  ): { headers: { cookie: string }; baseUrl: string };
+  businessLoadResult(
+    failed: boolean,
+    value: SuperAdminOrganization[] | string
+  ): { organizations: SuperAdminOrganization[]; loadError: boolean; loadErrorDetail?: string };
+  businessLoadMessage(baseUrl: string, environment: string, detail?: string): string;
   businessState(active: boolean, verified: boolean): VerificationState;
   organizationFilter(value: string): OrgFilter;
   matchingOrganizations(rows: Business[], state: OrgFilter, search: string): number[];
@@ -667,6 +688,10 @@ export const {
   structuralChecks,
   plausibilityDetails,
   corroborationLevel,
+  businessRequest,
+  businessLoadConfig,
+  businessLoadResult,
+  businessLoadMessage,
   businessState,
   organizationFilter,
   matchingOrganizations,

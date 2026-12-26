@@ -90,7 +90,7 @@ jobs:
             --file src/history.rs --file src/profile.rs --file src/statistics.rs --file src/directory.rs \
             --file src/recipients.rs --file src/approvals.rs --file src/caseload.rs \
             --file src/signout.rs --file src/orgnotes.rs --file src/invitations.rs --file src/intake.rs \
-            --file src/healthpage.rs --file src/ap.rs
+            --file src/healthpage.rs --file src/ap.rs --file src/businesses.rs
 
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs

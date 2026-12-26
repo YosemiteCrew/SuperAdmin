@@ -1,9 +1,9 @@
+import 'server-only';
+
+import { businessRequest } from '@/app/lib/native';
 import { httpClient } from '@/app/services/http/client';
 
 import type {
-  GetOrganizationResponse,
-  ListOrganizationMembersResponse,
-  ListOrganizationsResponse,
   OrganizationStatusPatch,
   SuperAdminOrganization,
   SuperAdminOrganizationDetail,
@@ -17,63 +17,63 @@ type OrganizationRequestConfig = {
   baseUrl?: string;
 };
 
-/**
- * Reads tenant ("business") records from the platform backend's super-admin API.
- * Wired against `GET /v1/super-admin/businesses`; resolves once NEXT_PUBLIC_API_URL
- * points at the Yosemite backend.
- */
-export async function listOrganizations(
-  requestConfig?: OrganizationRequestConfig
-): Promise<SuperAdminOrganization[]> {
-  const { data } = await httpClient.get<ListOrganizationsResponse>('/v1/super-admin/businesses', {
-    ...requestConfig,
-  });
-  return data.businesses ?? [];
+type BusinessResults = {
+  list: SuperAdminOrganization[];
+  detail: SuperAdminOrganizationDetail;
+  members: SuperAdminOrganizationMember[];
+  update: void;
+};
+
+function request<K extends keyof BusinessResults>(
+  operation: K,
+  requestConfig?: OrganizationRequestConfig,
+  id?: string,
+  patch?: OrganizationStatusPatch
+): Promise<BusinessResults[K]>;
+async function request(
+  operation: keyof BusinessResults,
+  requestConfig?: OrganizationRequestConfig,
+  id?: string,
+  patch?: OrganizationStatusPatch
+): Promise<unknown> {
+  const plan = businessRequest(operation, id);
+  if (plan.method === 'patch') {
+    await httpClient.patch(plan.path, patch, requestConfig);
+    return;
+  }
+
+  const { data } = await httpClient.get<Record<typeof plan.field, unknown>>(
+    plan.path,
+    plan.copyConfig ? { ...requestConfig } : requestConfig
+  );
+  const value = data[plan.field];
+  return plan.emptyList ? (value ?? []) : value;
 }
 
-/** Reads a single business by id from `GET /v1/super-admin/businesses/:id`. */
-export async function getOrganization(
+export function listOrganizations(
+  requestConfig?: OrganizationRequestConfig
+): Promise<SuperAdminOrganization[]> {
+  return request('list', requestConfig);
+}
+
+export function getOrganization(
   id: string,
   requestConfig?: OrganizationRequestConfig
 ): Promise<SuperAdminOrganizationDetail> {
-  const { data } = await httpClient.get<GetOrganizationResponse>(
-    `/v1/super-admin/businesses/${encodeURIComponent(id)}`,
-    requestConfig
-  );
-  return data.business;
+  return request('detail', requestConfig, id);
 }
 
-/**
- * Updates a business's verification/active flags via
- * `PATCH /v1/super-admin/businesses/:id`. `isVerified: true` is what makes a
- * business visible to pet parents in the mobile app; `isActive: false` suspends it.
- */
-export async function updateOrganization(
+export function updateOrganization(
   id: string,
   patch: OrganizationStatusPatch,
   requestConfig?: OrganizationRequestConfig
 ): Promise<void> {
-  await httpClient.patch(
-    `/v1/super-admin/businesses/${encodeURIComponent(id)}`,
-    patch,
-    requestConfig
-  );
+  return request('update', requestConfig, id, patch);
 }
 
-/**
- * Reads an organisation's active members from
- * `GET /v1/super-admin/businesses/:id/members`.
- *
- * The detail page has only ever shown `memberCount`, which cannot answer "who
- * is in this clinic" - the question every account-level diagnosis starts from.
- */
-export async function listOrganizationMembers(
+export function listOrganizationMembers(
   id: string,
   requestConfig?: OrganizationRequestConfig
 ): Promise<SuperAdminOrganizationMember[]> {
-  const { data } = await httpClient.get<ListOrganizationMembersResponse>(
-    `/v1/super-admin/businesses/${encodeURIComponent(id)}/members`,
-    requestConfig
-  );
-  return data.members ?? [];
+  return request('members', requestConfig, id);
 }
