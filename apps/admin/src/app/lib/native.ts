@@ -172,6 +172,16 @@ type AnalyticsDay = { label: string; count: number; width: string };
 
 type DirectoryFields = readonly ('search' | 'cursor' | 'type')[];
 
+type AuditChainCheck =
+  | 'inBounds'
+  | 'hasHash'
+  | 'anyHash'
+  | 'contentMatches'
+  | 'hasOlder'
+  | 'olderHasHash'
+  | 'genesis'
+  | 'linkMatches';
+
 type SubjectRow = { id: string; type: string; subjectEmail: string };
 type SubjectEvent = Parameters<typeof import('@/app/features/audit/store').tryRecordAuditEvent>[0];
 type SubjectCounts = Pick<SubjectErasureReport, 'deleted' | 'retained'>;
@@ -1375,6 +1385,10 @@ interface NativeApi {
     timeJoined: number;
   }): UserCsvRow;
   usersCsv(rows: [string, string, string, string, string][]): string;
+  auditChainStatus(read: (check: AuditChainCheck, index: number) => boolean): {
+    length: number;
+    reason?: 'head-unchained' | 'content-altered' | 'link-broken';
+  };
   auditCsv(rows: [string, string, string, string, string, string][]): string;
 
   parseConsentSubmission(
@@ -1713,6 +1727,7 @@ export const {
   isHoneypotTripped,
   parseContact,
   parseConsentSubmission,
+  auditChainStatus,
   auditCsv,
   userExportPage,
   userExportRow,

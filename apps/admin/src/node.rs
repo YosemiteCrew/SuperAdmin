@@ -6,6 +6,7 @@ mod analyticspage;
 mod ap;
 mod approvals;
 mod audit_query;
+mod auditchain;
 mod authroute;
 mod bulkusers;
 mod businesses;
