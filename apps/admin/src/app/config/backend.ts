@@ -14,7 +14,14 @@ import { TypeInput } from 'supertokens-node/types';
 import { getSSRSession } from 'supertokens-node/nextjs';
 
 import { DEFAULT_TENANT_ID, SIGN_IN_AGAIN_PARAM, SUPERADMIN_ROLE } from '@/app/constants';
-import { accountState, isMfaComplete, inviteReturnTo } from '@/app/lib/native';
+import {
+  accountState,
+  isMfaComplete,
+  inviteReturnTo,
+  panelAccess,
+  panelRole,
+  panelSession,
+} from '@/app/lib/native';
 import { hasVerifiedBootstrapEmail } from '@/app/features/users/bootstrap';
 
 import { appInfo } from './appInfo';
@@ -136,22 +143,28 @@ async function grantSuperAdmin(userId: string): Promise<void> {
  */
 export async function isSuperAdminUser(userId: string): Promise<boolean> {
   const { roles } = await UserRolesNode.getRolesForUser(DEFAULT_TENANT_ID, userId);
-  if (roles.includes(SUPERADMIN_ROLE)) {
-    return true;
-  }
+  const role = panelRole({ stage: 'assigned', held: roles.includes(SUPERADMIN_ROLE) });
+  if (role === 'confirmed') return true;
+  if (role !== 'lookup') return false;
 
-  if (hasVerifiedBootstrapEmail(await SuperTokens.getUser(userId))) {
-    await grantSuperAdmin(userId);
-    return true;
-  }
-
-  return false;
+  const verified = hasVerifiedBootstrapEmail(await SuperTokens.getUser(userId));
+  if (panelRole({ stage: 'bootstrap', verified }) !== 'grant') return false;
+  await grantSuperAdmin(userId);
+  return true;
 }
 
 /** Whether the session was started on this panel. */
 export async function isPanelSession(payload: Record<string, unknown>): Promise<boolean> {
   const { issuer } = await OpenIdNode.getOpenIdDiscoveryConfiguration();
   return payload.iss === issuer;
+}
+
+function redirectToSignIn(retry: boolean, returnTo?: string): never {
+  const query = new URLSearchParams();
+  if (retry) query.set(SIGN_IN_AGAIN_PARAM, '1');
+  const safeReturnTo = inviteReturnTo(returnTo);
+  if (safeReturnTo) query.set('returnTo', safeReturnTo);
+  redirect(query.size > 0 ? `/auth?${query.toString()}` : '/auth');
 }
 
 export async function getAuthenticatedSession(
@@ -161,29 +174,34 @@ export async function getAuthenticatedSession(
   const cookieStore = await cookies();
   const cookieArray = cookieStore.getAll().map(({ name, value }) => ({ name, value }));
   const { accessTokenPayload, hasToken, error } = await getSSRSession(cookieArray);
-  if (
-    error ||
-    !hasToken ||
-    !accessTokenPayload ||
-    typeof accessTokenPayload.sub !== 'string' ||
-    !(await isPanelSession(accessTokenPayload))
-  ) {
-    const query = new URLSearchParams();
-    // A session that is present but not accepted has to reach the sign-in
-    // screen; without this the visitor is sent straight back here.
-    if (hasToken) query.set(SIGN_IN_AGAIN_PARAM, '1');
-    const safeReturnTo = inviteReturnTo(returnTo);
-    if (safeReturnTo) query.set('returnTo', safeReturnTo);
-    redirect(query.size > 0 ? `/auth?${query.toString()}` : '/auth');
+  const session = panelSession({
+    stage: 'session',
+    present: Boolean(hasToken),
+    failed: Boolean(error),
+    payload: Boolean(accessTokenPayload),
+  });
+  if (session !== 'readSubject' || !accessTokenPayload) {
+    redirectToSignIn(session !== 'signIn', returnTo);
   }
-  return { userId: accessTokenPayload.sub, mfaComplete: isMfaComplete(accessTokenPayload) };
+
+  const valid = typeof accessTokenPayload.sub === 'string';
+  const subject = panelSession({ stage: 'subject', valid });
+  if (subject !== 'checkOrigin') redirectToSignIn(true, returnTo);
+
+  const matched = await isPanelSession(accessTokenPayload);
+  if (panelSession({ stage: 'origin', matched }) !== 'readFactors') {
+    redirectToSignIn(true, returnTo);
+  }
+  const userId = accessTokenPayload.sub;
+  if (typeof userId !== 'string') redirectToSignIn(true, returnTo);
+  return { userId, mfaComplete: isMfaComplete(accessTokenPayload) };
 }
 
 export async function assertSuperAdmin(userId: string): Promise<void> {
   ensureSuperTokensInit();
-  if (!(await isSuperAdminUser(userId))) {
-    redirect('/forbidden');
-  }
+  const step = panelAccess({ stage: 'role', confirmed: await isSuperAdminUser(userId) });
+  if (step.kind === 'redirect' && step.path === '/forbidden') redirect('/forbidden');
+  if (step.kind !== 'checkAccount') throw new Error('Unexpected role decision');
 }
 
 export function isDisabledOrUnknown(userId: string): Promise<boolean> {
@@ -194,19 +212,19 @@ export async function requireSuperAdmin(
   access: 'mutation' | 'page' = 'mutation'
 ): Promise<{ userId: string }> {
   const { userId, mfaComplete } = await getAuthenticatedSession();
-  // Finish both sign-in steps before the role is looked up or granted.
-  if (!mfaComplete) {
-    redirect('/auth/mfa/totp');
-  }
+  const factors = panelAccess({ stage: 'factors', complete: mfaComplete });
+  if (factors.kind === 'redirect' && factors.path === '/auth/mfa/totp') redirect('/auth/mfa/totp');
+  if (factors.kind !== 'checkRole') throw new Error('Unexpected factor decision');
+
   await assertSuperAdmin(userId);
-  const disabledOrUnknown = await accountDisabled(userId, access);
-  if (disabledOrUnknown) {
-    try {
-      await SessionNode.revokeAllSessionsForUser(userId);
-    } catch {
-      /* best-effort; the redirect below still denies access */
-    }
-    redirect(`/auth?${SIGN_IN_AGAIN_PARAM}=1`);
+  const blocked = await accountDisabled(userId, access);
+  const account = panelAccess({ stage: 'account', blocked });
+  if (account.kind === 'allow') return { userId };
+  if (account.kind !== 'revokeAndRetry') throw new Error('Unexpected account decision');
+  try {
+    await SessionNode.revokeAllSessionsForUser(userId);
+  } catch {
+    /* best-effort; the redirect below still denies access */
   }
-  return { userId };
+  redirect(`/auth?${SIGN_IN_AGAIN_PARAM}=1`);
 }

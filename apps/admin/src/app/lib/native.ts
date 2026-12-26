@@ -232,6 +232,23 @@ interface NativeApi {
     uptime: number
   ): Pick<SystemHealth, 'memory' | 'uptimeSec'>;
   formatUptime(seconds: number): string;
+  panelSession(
+    evidence:
+      | { stage: 'session'; present: boolean; failed: boolean; payload: boolean }
+      | { stage: 'subject'; valid: boolean }
+      | { stage: 'origin'; matched: boolean }
+  ): 'signIn' | 'retry' | 'readSubject' | 'checkOrigin' | 'readFactors';
+  panelRole(
+    evidence: { stage: 'assigned'; held: boolean } | { stage: 'bootstrap'; verified: boolean }
+  ): 'confirmed' | 'lookup' | 'grant' | 'denied';
+  panelAccess(
+    gate:
+      | { stage: 'factors'; complete: boolean }
+      | { stage: 'role'; confirmed: boolean }
+      | { stage: 'account'; blocked: boolean }
+  ):
+    | { kind: 'redirect'; path: string }
+    | { kind: 'checkRole' | 'checkAccount' | 'revokeAndRetry' | 'allow' };
   accountState(
     scope: 'signin' | 'page' | 'mutation',
     metadata: Record<string, unknown> | null,
@@ -1063,6 +1080,9 @@ export const {
   serviceCheck,
   runtimeStats,
   formatUptime,
+  panelSession,
+  panelRole,
+  panelAccess,
   accountState,
   disableChange,
   isMfaComplete,
