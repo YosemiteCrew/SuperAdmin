@@ -83,7 +83,7 @@ function toPublicEvent(event: StoredAuditEvent): AuditEvent {
 }
 
 function buildAuditWhere(options: AuditFilterOptions): AuditWhere {
-  const search = (options.search ?? '').trim();
+  const search = (options.search ?? '').trim().replace(/[\\%_]/g, '\\$&');
   return {
     ...(options.action && options.action !== 'all' ? { action: options.action } : {}),
     ...(typeof options.from === 'number' || typeof options.to === 'number'
@@ -284,7 +284,8 @@ export async function getAuditEventPage(
       const hasDatabaseEvents = Boolean(
         await prisma.auditEvent.findFirst({ select: { id: true } })
       );
-      return hasDatabaseEvents ? emptyAuditPage(true) : readLegacyPage(options, requestedPage);
+      if (hasDatabaseEvents) return emptyAuditPage(true);
+      return await readLegacyPage(options, requestedPage);
     }
 
     const totalPages = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));

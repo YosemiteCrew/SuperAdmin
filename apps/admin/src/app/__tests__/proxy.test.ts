@@ -121,9 +121,13 @@ describe('proxy', () => {
     expect(location.searchParams.get('returnTo')).toBe('/accept-invite?token=tok-1');
   });
 
-  it('lets an authenticated non-admin account reach the invitation page', () => {
+  it.each([
+    '/accept-invite?token=tok-1',
+    '/auth?again=1&returnTo=%2Faccept-invite%3Ftoken%3Dtok-1',
+    '/auth/mfa/totp',
+  ])('lets a signed-in visitor reach %s', (url) => {
     const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
-    const res = proxy(makeRequest('/accept-invite?token=tok-1', validToken));
+    const res = proxy(makeRequest(url, validToken));
     expect(res.headers.get('Location')).toBeNull();
   });
 
@@ -139,37 +143,14 @@ describe('proxy', () => {
     expect(res.headers.get('Location')).toContain('/dashboard');
   });
 
-  it('shows sign-in to a visitor whose session the panel has just turned away', () => {
-    const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
-    const res = proxy(
-      makeRequest('/auth?again=1&returnTo=%2Faccept-invite%3Ftoken%3Dtok-1', validToken)
-    );
-    expect(res.headers.get('Location')).toBeNull();
-  });
-
-  it('keeps sending a signed-in visitor away from other auth paths', () => {
-    const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
-    const res = proxy(makeRequest('/auth/reset-password?again=1', validToken));
-    expect(res.headers.get('Location')).toContain('/dashboard');
-  });
-
-  it('lets an authenticated (MFA-incomplete) visitor reach /auth/mfa', () => {
-    const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
-    const res = proxy(makeRequest('/auth/mfa/totp', validToken));
-    expect(res.headers.get('Location')).toBeNull();
-  });
-
-  it('sends an authenticated admin at /auth/reset-password to /dashboard', () => {
-    const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
-    const res = proxy(makeRequest('/auth/reset-password', validToken));
-    expect(res.headers.get('Location')).toContain('/dashboard');
-  });
-
-  it('redirects authenticated visitor at / to /dashboard', () => {
-    const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
-    const res = proxy(makeRequest('/', validToken));
-    expect(res.headers.get('Location')).toContain('/dashboard');
-  });
+  it.each(['/auth/reset-password?again=1', '/auth/reset-password', '/'])(
+    'redirects a signed-in visitor at %s to /dashboard',
+    (url) => {
+      const validToken = makeJwt(Date.now() + 60 * 60 * 1000);
+      const res = proxy(makeRequest(url, validToken));
+      expect(res.headers.get('Location')).toContain('/dashboard');
+    }
+  );
 
   it('redirects unauthenticated visitor at / to /auth', () => {
     const res = proxy(makeRequest('/'));
