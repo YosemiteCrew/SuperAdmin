@@ -11,7 +11,7 @@ import {
   isPanelSession,
   isSuperAdminUser,
 } from '@/app/config/backend';
-import { isMfaComplete } from '@/app/lib/native';
+import { isMfaComplete, sameAppOrigin } from '@/app/lib/native';
 import { publicEnv } from '@/app/config/env.public';
 
 export interface AdminActor {
@@ -60,18 +60,9 @@ export function withSuperAdmin(
  * second, explicit layer so the protection does not rest on cookie policy alone.
  */
 export function isSameOrigin(request: NextRequest): boolean {
-  const origin = request.headers.get('origin');
-  // Same-origin fetches from a browser always send Origin. Its absence means a
-  // non-browser client, which cannot be riding a victim's ambient cookies.
-  if (!origin) return true;
-  try {
-    // Compare against the PUBLIC origin, never request.nextUrl. On the Amplify
-    // SSR runtime nextUrl.host is the internal host (localhost:3000), so the
-    // browser's real Origin never matched it and every state-changing POST was
-    // refused 403 - while an Origin-less request sailed through. That is the
-    // protection inverted: it rejected exactly the requests it should allow.
-    return new URL(origin).origin === new URL(publicEnv.appOrigin).origin;
-  } catch {
-    return false;
-  }
+  return sameAppOrigin(
+    request.headers.get('origin'),
+    (origin) => new URL(origin).origin,
+    () => new URL(publicEnv.appOrigin).origin
+  );
 }

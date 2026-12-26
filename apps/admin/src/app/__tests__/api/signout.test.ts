@@ -29,7 +29,7 @@ describe('POST /api/signout', () => {
   it('returns a 307 redirect to /auth', async () => {
     const res = await POST(makeRequest());
     expect(res.status).toBe(307);
-    expect(res.headers.get('Location')).toContain('/auth');
+    expect(res.headers.get('Location')).toBe('http://localhost:3000/auth');
   });
 
   it('allows a same-origin browser logout', async () => {

@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { ApiEnvironment } from '@/app/config/apiEnvironment';
 import type { MFAStats } from '@/app/features/analytics';
+import type { OrgNote } from '@/app/features/organizations/notesShared';
 import type { AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
 import type { ConsentHistoryEntry, SubjectSummary } from '@/app/features/consent/store';
@@ -54,6 +55,10 @@ type DirectoryOrg = { orgId: string };
 type DirectoryFields = { instanceHost: string; actorUri: string; orgName: string; handle: string };
 
 type CaseloadCount = { where: { status: { in: string[] }; dueAt?: { lt: Date } } };
+
+type StoredNote = Omit<OrgNote, 'at'> & { orgId: string; at: Date };
+type NoteScope = { orgId: string };
+type NoteOrder = { where: NoteScope; orderBy: [{ at: 'desc' }, { id: 'desc' }] };
 
 interface NativeApi {
   publicHealth(
@@ -316,6 +321,49 @@ interface NativeApi {
     currentStatus: DataRequestStatus | null;
   };
   caseloadCounts(now: Date): [[], [CaseloadCount], [CaseloadCount]];
+  sameAppOrigin(
+    origin: string | null,
+    requestOrigin: (origin: string) => string,
+    publicOrigin: () => string
+  ): boolean;
+  signoutResponse<T>(
+    allowed: boolean,
+    production: boolean,
+    deny: (status: number, message: string) => T,
+    redirect: () => T,
+    append: (response: T, name: string, value: string) => void
+  ): T;
+  orgNotesLookup(orgId: string): { where: NoteScope; select: { orgId: true } };
+  orgNotesCheck(orgId: string, marker: unknown): { where: NoteScope; select: { id: true } } | null;
+  orgNotesLegacyKey(orgId: string, first: unknown): string | null;
+  orgNotesLegacy(raw: unknown): OrgNote[];
+  orgNotesNonempty(length: number): boolean;
+  orgNotesBatch(
+    orgId: string,
+    notes: OrgNote[],
+    copy: (note: OrgNote) => OrgNote
+  ): { data: StoredNote[]; skipDuplicates: true };
+  orgNotesMark(orgId: string): {
+    where: NoteScope;
+    create: NoteScope;
+    update: Record<string, never>;
+  };
+  orgNotesRecent(orgId: string, limit: number): NoteOrder & { take: number };
+  orgNotesRow(
+    row: StoredNote,
+    id: (row: StoredNote) => string,
+    time: (at: Date) => number
+  ): OrgNote;
+  orgNotesCreate(
+    params: Omit<StoredNote, 'id' | 'at'>,
+    generateId: () => string,
+    trimContent: () => string
+  ): { data: StoredNote };
+  orgNotesStale(orgId: string, limit: number): NoteOrder & { skip: number; select: { id: true } };
+  orgNotesDelete(
+    stale: { id: string }[],
+    id: (row: { id: string }) => string
+  ): { where: { id: { in: string[] } } };
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -463,6 +511,20 @@ export const {
   caseloadCreate,
   caseloadLookup,
   caseloadTransition,
+  sameAppOrigin,
+  signoutResponse,
+  orgNotesBatch,
+  orgNotesCheck,
+  orgNotesCreate,
+  orgNotesDelete,
+  orgNotesLegacy,
+  orgNotesLegacyKey,
+  orgNotesLookup,
+  orgNotesMark,
+  orgNotesNonempty,
+  orgNotesRecent,
+  orgNotesRow,
+  orgNotesStale,
   checkVideo,
   parsePostForm,
   parseReelForm,
