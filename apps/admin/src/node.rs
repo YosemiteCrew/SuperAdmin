@@ -8,6 +8,7 @@ mod businesses;
 mod campaign;
 mod caseload;
 mod clips;
+mod compose;
 mod corroboration;
 mod deadlines;
 mod directory;

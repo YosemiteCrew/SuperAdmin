@@ -12,6 +12,7 @@ import type { ConsentSubmission } from '@/app/features/consent/types';
 import type { ContactRequestView, RequestStatus } from '@/app/features/contact/store';
 import type { ContactSubmission } from '@/app/features/contact/intake';
 import type { DataRequestSignal } from '@/app/features/contact/dataRequestSignal';
+import type { CampaignRecord } from '@/app/features/crm/campaigns/store';
 import type {
   SubjectConsentRecord,
   SubjectDataRequest,
@@ -48,6 +49,8 @@ import type { UserCsvRow } from '@/app/features/users/usersCsv';
 import type { CloudUsersStats } from '@/app/lib/cloudUsers';
 
 type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
+
+type CampaignDraft = Pick<CampaignRecord, 'subject' | 'preview' | 'audience'> & { body: string };
 
 type CampaignRun = { readonly campaign: unique symbol };
 
@@ -160,6 +163,29 @@ interface NativeApi {
     create: typeof import('react').createElement,
     link: typeof import('next/link').default
   ): React.ReactElement;
+  campaignDraft(
+    subject: unknown,
+    body: unknown,
+    audience: unknown
+  ): CampaignDraft | { error: string };
+  campaignDelivery(
+    draft: CampaignDraft,
+    emails: string[] | null
+  ): { emails: string[]; subject: string; body: string } | { error: string };
+  campaignReceipt(
+    draft: CampaignDraft,
+    actorId: string,
+    email: string | undefined,
+    sent: number,
+    failed: number,
+    at: number
+  ): {
+    record: Omit<CampaignRecord, 'id'>;
+    notice: Pick<CampaignRecord, 'subject' | 'sentCount' | 'sentByEmail'>;
+  };
+  campaignQuery(): { orderBy: [{ sentAt: 'desc' }, { id: 'desc' }]; take: number };
+  isLegacyCampaign(value: unknown): value is CampaignRecord;
+  mergeCampaigns(rows: CampaignRecord[]): CampaignRecord[];
   startCampaign(): CampaignRun;
   campaignWorkers(length: number): number;
   nextCampaignItem<T>(
@@ -611,6 +637,12 @@ export const {
   reduceActorsToRole,
   dashboardLoading,
   missingPage,
+  campaignDraft,
+  campaignDelivery,
+  campaignReceipt,
+  campaignQuery,
+  isLegacyCampaign,
+  mergeCampaigns,
   startCampaign,
   campaignWorkers,
   nextCampaignItem,
