@@ -82,6 +82,7 @@ pub fn stage(app: &Path, destination: &Path) -> io::Result<PathBuf> {
 }
 
 pub fn configure(command: &mut Command) {
+    command.env_clear();
     for name in [
         "SUPERTOKENS_API_KEY",
         "CONTACT_INTAKE_KEY",
@@ -154,6 +155,86 @@ pub fn expected() -> serde_json::Value {
 mod tests {
     use super::*;
     use std::env;
+
+    #[test]
+    fn pairs_every_form_with_its_failure_response_before_the_download_pages() {
+        let routes: Vec<String> = serde_json::from_str(&entries()).unwrap();
+        let outcomes = expected();
+        let responses = outcomes.as_array().unwrap();
+        assert_eq!(routes.len(), 8);
+        assert_eq!(responses.len(), 6);
+        for (index, route) in [
+            "contact",
+            "consent",
+            "social/instagram/scheduled",
+            "social/tiktok/scheduled",
+            "social/instagram/post",
+            "social/tiktok/post",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert_eq!(routes[index], format!("api/{route}/route.js"));
+            let (status, field, message) = match index {
+                0 => (400, "message", "A valid email and message are required"),
+                1 => (
+                    400,
+                    "message",
+                    "A consentId, a valid source, and at least one category decision are required",
+                ),
+                2 | 3 => (400, "error", "A video file is required"),
+                _ => (403, "error", "Cross-origin request refused"),
+            };
+            assert_eq!(
+                responses[index],
+                serde_json::json!([status, { (field): message }])
+            );
+        }
+        assert_eq!(routes[6], "(routes)/(dashboard)/audit/page.js");
+        assert_eq!(routes[7], "(routes)/(dashboard)/users/page.js");
+    }
+
+    #[test]
+    fn package_probe_uses_only_the_fixture_settings() {
+        let mut command = Command::new("node");
+        command.env("UNRELATED", "outside");
+        configure(&mut command);
+        let settings: std::collections::BTreeMap<_, _> = command
+            .get_envs()
+            .map(|(name, value)| (name.to_str().unwrap(), value.unwrap().to_str().unwrap()))
+            .collect();
+        assert_eq!(settings.len(), 16);
+        assert_eq!(settings["NODE_ENV"], "production");
+        assert_eq!(
+            settings["SUPERADMIN_BOOTSTRAP_EMAILS"],
+            "admin@example.test"
+        );
+        assert_eq!(
+            settings["DATABASE_URL"],
+            "postgresql://127.0.0.1:1/synthetic"
+        );
+        assert_eq!(settings["SUPERTOKENS_CONNECTION_URI"], "http://127.0.0.1:1");
+        assert_eq!(settings["SOCIAL_TOKEN_KEY"], "0".repeat(64));
+        for name in [
+            "NEXT_PUBLIC_APP_ORIGIN",
+            "TIKTOK_REDIRECT_URI",
+            "INSTAGRAM_REDIRECT_URI",
+        ] {
+            assert_eq!(settings[name], "https://example.test");
+        }
+        for name in [
+            "SUPERTOKENS_API_KEY",
+            "CONTACT_INTAKE_KEY",
+            "CONSENT_INTAKE_KEY",
+            "SOCIAL_SCHEDULER_KEY",
+            "TIKTOK_CLIENT_KEY",
+            "TIKTOK_CLIENT_SECRET",
+            "INSTAGRAM_APP_ID",
+            "INSTAGRAM_APP_SECRET",
+        ] {
+            assert_eq!(settings[name], "synthetic");
+        }
+    }
 
     #[test]
     fn copies_traced_entries_only_and_requires_the_shipped_binary() -> io::Result<()> {

@@ -23,7 +23,6 @@ fn verify(node: &Path, root: &Path, routed: bool) -> io::Result<()> {
         return Err(io::Error::other("Expected a packaged file"));
     }
     let mut command = Command::new(node);
-    command.env_clear();
     let mut program = String::new();
     let (working, readable, entries, responses) = if routed {
         routes::configure(&mut command);
@@ -35,6 +34,7 @@ fn verify(node: &Path, root: &Path, routed: bool) -> io::Result<()> {
             routes::expected(),
         )
     } else {
+        command.env_clear();
         let path = root.join(ADDON);
         fs::create_dir_all(path.parent().unwrap())?;
         fs::copy(ADDON, &path)?;
