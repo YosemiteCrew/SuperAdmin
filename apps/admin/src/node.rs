@@ -58,6 +58,7 @@ mod session;
 mod settings;
 mod settingspage;
 mod shellpages;
+mod signinview;
 mod signout;
 mod social;
 mod socialconfig;

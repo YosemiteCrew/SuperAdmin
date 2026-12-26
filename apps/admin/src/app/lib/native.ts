@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { SignInView } from '@/app/auth/[[...path]]/SignIn';
 import type { DirectoryHit } from '@/app/ui/overlays/CommandPalette/searchAction';
 import type { AdminRow } from '@/app/(routes)/(dashboard)/admins/AdminsTable';
 import type { ApiEnvironment } from '@/app/config/apiEnvironment';
@@ -410,6 +411,13 @@ interface NativeApi {
     timestamp: () => string,
     label: () => string | undefined
   ): [string, string, string, string, string, string];
+  signInView(): SignInView;
+  guestLayout(
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    image: typeof import('next/image').default,
+    main: (props: { id: string; className: string; tabIndex: number }) => React.ReactElement
+  ): React.ReactElement;
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1531,6 +1539,8 @@ export const {
   forbiddenPage,
   auditDownloadQuery,
   auditDownloadRow,
+  signInView,
+  guestLayout,
   invitePresentation,
   inviteReturnTo,
   accountNotification,

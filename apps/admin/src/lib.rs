@@ -64,6 +64,7 @@ pub mod settings;
 pub mod settingspage;
 pub mod shellpages;
 pub mod signals;
+pub mod signinview;
 pub mod signout;
 pub mod social;
 pub mod socialconfig;
