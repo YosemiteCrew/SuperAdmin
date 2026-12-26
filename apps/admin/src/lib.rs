@@ -21,6 +21,7 @@ pub mod notifications;
 pub mod organizations;
 pub mod profile;
 pub mod publishing;
+pub mod recipients;
 pub mod reels;
 pub mod signals;
 pub mod social;

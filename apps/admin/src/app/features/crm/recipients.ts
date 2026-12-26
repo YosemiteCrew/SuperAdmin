@@ -4,14 +4,15 @@ import SuperTokens from 'supertokens-node';
 import UserRolesNode from 'supertokens-node/recipe/userroles';
 
 import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
+import {
+  recipientsFirstEmail,
+  recipientsPage,
+  recipientsRequireRoles,
+  recipientsUnique,
+  recipientsUseRoles,
+} from '@/app/lib/native';
 
 export type RecipientAudience = 'all' | 'admins';
-
-const PAGE_SIZE = 500;
-
-function uniqueEmails(emails: (string | undefined)[]): string[] {
-  return [...new Set(emails.filter((email): email is string => Boolean(email)))];
-}
 
 /**
  * Emails of the accounts actually holding the super-admin role.
@@ -29,17 +30,15 @@ function uniqueEmails(emails: (string | undefined)[]): string[] {
  */
 async function fetchAdminEmails(): Promise<string[]> {
   const roleHolders = await UserRolesNode.getUsersThatHaveRole(DEFAULT_TENANT_ID, SUPERADMIN_ROLE);
-  if (roleHolders.status !== 'OK') {
-    throw new Error('Could not resolve the super-admin role holders.');
-  }
+  recipientsRequireRoles(roleHolders.status);
 
   const emails = await Promise.all(
     roleHolders.users.map(async (id) => {
       const user = await SuperTokens.getUser(id);
-      return user?.emails[0];
+      return recipientsFirstEmail('admins', (index) => user?.emails[index]);
     })
   );
-  return uniqueEmails(emails);
+  return recipientsUnique(emails);
 }
 
 /**
@@ -48,24 +47,19 @@ async function fetchAdminEmails(): Promise<string[]> {
  * directory.
  */
 export async function fetchRecipientEmails(audience: RecipientAudience): Promise<string[]> {
-  if (audience === 'admins') {
+  if (recipientsUseRoles(audience)) {
     return fetchAdminEmails();
   }
 
-  const emails: string[] = [];
-  let paginationToken: string | undefined;
-
-  do {
-    const page = await SuperTokens.getUsersOldestFirst({
-      tenantId: DEFAULT_TENANT_ID,
-      limit: PAGE_SIZE,
-      paginationToken,
-    });
+  const emails: (string | undefined)[] = [];
+  let request = recipientsPage(DEFAULT_TENANT_ID);
+  while (request) {
+    const page = await SuperTokens.getUsersOldestFirst(request);
     for (const u of page.users) {
-      if (u.emails[0]) emails.push(u.emails[0]);
+      emails.push(recipientsFirstEmail('all', (index) => u.emails[index]));
     }
-    paginationToken = page.nextPaginationToken;
-  } while (paginationToken);
+    request = recipientsPage(DEFAULT_TENANT_ID, page.nextPaginationToken);
+  }
 
-  return uniqueEmails(emails);
+  return recipientsUnique(emails);
 }

@@ -14,6 +14,7 @@ mod ledger;
 mod notifications;
 mod profile;
 mod publishing;
+mod recipients;
 mod reels;
 mod social;
 mod statistics;

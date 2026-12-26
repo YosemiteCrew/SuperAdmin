@@ -218,6 +218,39 @@ interface NativeApi {
       };
   directoryOwner(clash: DirectoryOrg | null, orgId: string): DirectoryFailure | null;
   directoryConflict(error: unknown): DirectoryFailure | null;
+  recipientsUseRoles(audience: string): boolean;
+  recipientsRequireRoles(status: string): asserts status is 'OK';
+  recipientsPage(
+    tenantId: string,
+    paginationToken?: string
+  ): {
+    tenantId: string;
+    limit: number;
+    paginationToken: string | undefined;
+  } | null;
+  recipientsFirstEmail(
+    audience: 'admins' | 'all',
+    read: (index: number) => string | undefined
+  ): string | undefined;
+  recipientsUnique(emails: (string | undefined)[]): string[];
+  recipientsStartSync(configured: boolean): { audience: 'all' } | { error: string };
+  recipientsCheckContacts(count: null): { error: string };
+  recipientsCheckContacts(count: number): { error: string } | null;
+  recipientsComplete(
+    actorId: string,
+    synced: number,
+    failed: number
+  ): {
+    audit: {
+      action: 'crm.contact_sync';
+      actorId: string;
+      targetType: 'system';
+      targetId: 'plunk';
+      targetLabel: string;
+    };
+    path: '/crm';
+    result: { synced: number; failed: number };
+  };
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -278,6 +311,9 @@ const load = process.getBuiltinModule('node:module').createRequire(`${process.cw
 const native: NativeApi = load(
   process.env.NODE_ENV === 'production' ? './.next/server/superadmin.node' : './native/index.node'
 );
+
+export const recipientsRequireRoles: NativeApi['recipientsRequireRoles'] =
+  native.recipientsRequireRoles;
 
 export const {
   publicHealth,
@@ -346,6 +382,13 @@ export const {
   directoryListing,
   directoryOwner,
   directoryConflict,
+  recipientsUseRoles,
+  recipientsPage,
+  recipientsFirstEmail,
+  recipientsUnique,
+  recipientsStartSync,
+  recipientsCheckContacts,
+  recipientsComplete,
   checkVideo,
   parsePostForm,
   parseReelForm,
