@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { ApiEnvironment } from '@/app/config/apiEnvironment';
 import type { MFAStats } from '@/app/features/analytics';
+import type { APTokenClaims, APTokenTier } from '@/app/features/ap/types';
 import type { OrgNote } from '@/app/features/organizations/notesShared';
 import type { InviteRecord, InviteStatus } from '@/app/features/invites/types';
 import type { AuditFilterOptions } from '@/app/features/audit/filter';
@@ -114,6 +115,13 @@ export type BulkUserTarget = { id: string; step: BulkUserStep };
 
 type InviteFailure = { error: string };
 type TrimField = (value: string) => string;
+
+type LicenseInput = { orgId: string; instanceDomain: string; tier: APTokenTier };
+type LicenseCompletion = {
+  action: 'ap_token.issue' | 'ap_token.revoke';
+  targetType: 'ap_token';
+  path: string;
+};
 
 type UserAction =
   | 'disable'
@@ -496,6 +504,21 @@ interface NativeApi {
       targetLabel: RequestType | DataRequestStatus;
     };
   };
+  licenseInput(
+    org: string,
+    host: unknown,
+    tier: unknown
+  ): ({ ok: true } & LicenseInput) | { ok: false; error: string };
+  licenseKeyError(): { ok: false; error: string };
+  licenseIssuePlan(
+    now: number,
+    ttl: number,
+    input: LicenseInput,
+    id: string,
+    keyId: string
+  ): { claims: APTokenClaims; issuedAt: number; completion: LicenseCompletion };
+  licenseRevocation(value: unknown): { id: string; revokedAt: null } | null;
+  licenseRevoked(won: boolean): LicenseCompletion | null;
   acceptsUserTarget(action: UserAction, value: unknown, actorId: string): value is string;
   planUserAction(
     outcome: UserOutcome
@@ -966,6 +989,11 @@ export const {
   prepareRequestCreation,
   prepareRequestUpdate,
   finishRequestWrite,
+  licenseInput,
+  licenseKeyError,
+  licenseIssuePlan,
+  licenseRevocation,
+  licenseRevoked,
   acceptsUserTarget,
   planUserAction,
   bulkUserTargets,

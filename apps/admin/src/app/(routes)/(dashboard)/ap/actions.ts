@@ -8,52 +8,16 @@ import { requireSuperAdmin } from '@/app/config/backend';
 import { serverEnv } from '@/app/config/env.server';
 import { recordAuditEvent } from '@/app/features/audit/store';
 import { signAPToken } from '@/app/features/ap/sign';
-import type { APTokenClaims, APTokenTier } from '@/app/features/ap/types';
 import { TOKEN_TTL_SECONDS } from '@/app/features/ap/types';
-
-const VALID_TIERS: APTokenTier[] = ['free', 'pro', 'enterprise'];
-const AP_TOKEN_ID_PATTERN = /^[a-z0-9-]{1,64}$/i;
-
-function isValidTier(value: unknown): value is APTokenTier {
-  return typeof value === 'string' && (VALID_TIERS as string[]).includes(value);
-}
-
-function isValidDomain(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 253) return false;
-  // Simple hostname check: no scheme, no path, no port.
-  return /^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*$/.test(
-    value
-  );
-}
+import {
+  licenseInput,
+  licenseIssuePlan,
+  licenseKeyError,
+  licenseRevocation,
+  licenseRevoked,
+} from '@/app/lib/native';
 
 export type IssueResult = { ok: true; token: string } | { ok: false; error: string };
-
-type IssueInput = { orgId: string; instanceDomain: string; tier: APTokenTier };
-
-/**
- * Validates and normalises the issue form. Split out so the action below reads
- * as its four steps (validate, sign, persist, audit) rather than opening with a
- * wall of field checks, and so the rules can be exercised without signing a JWT.
- */
-function parseIssueInput(
-  formData: FormData
-): { ok: true; input: IssueInput } | { ok: false; error: string } {
-  const orgId = formData.get('orgId');
-  const instanceDomain = formData.get('instanceDomain');
-  const tier = formData.get('tier');
-
-  if (typeof orgId !== 'string' || orgId.trim().length === 0) {
-    return { ok: false, error: 'orgId is required' };
-  }
-  if (!isValidDomain(instanceDomain)) {
-    return { ok: false, error: 'instanceDomain must be a valid hostname (no scheme, no path)' };
-  }
-  if (!isValidTier(tier)) {
-    return { ok: false, error: 'tier must be one of: free, pro, enterprise' };
-  }
-
-  return { ok: true, input: { orgId: orgId.trim(), instanceDomain, tier } };
-}
 
 /**
  * Issues a signed RS256 ActivityPub license JWT for `orgId` and persists it.
@@ -62,32 +26,25 @@ function parseIssueInput(
 export async function issueLicenseTokenAction(formData: FormData): Promise<IssueResult> {
   const { userId: callerId } = await requireSuperAdmin();
 
-  const parsed = parseIssueInput(formData);
-  if (!parsed.ok) return { ok: false, error: parsed.error };
-  const { orgId, instanceDomain, tier } = parsed.input;
+  const org = formData.get('orgId');
+  const host = formData.get('instanceDomain');
+  const tier = formData.get('tier');
+  const input = licenseInput(typeof org === 'string' ? org.trim() : '', host, tier);
+  if (!input.ok) return input;
 
   const privateKey = serverEnv.apSigningKey;
-  if (!privateKey) {
-    return { ok: false, error: 'AP signing key not configured' };
-  }
+  if (!privateKey) return licenseKeyError();
 
-  const nowSec = Math.floor(Date.now() / 1000);
+  const now = Date.now();
   const id = randomUUID();
   const keyId = serverEnv.apSigningKeyId;
-
-  const claims: APTokenClaims = {
-    iss: 'yosemitecrew.com',
-    sub: orgId,
-    aud: 'activitypub',
-    jti: id,
-    iat: nowSec,
-    exp: nowSec + TOKEN_TTL_SECONDS,
-    orgId,
-    instanceDomain: instanceDomain,
-    tier,
-    keyId,
-  };
-
+  const { claims, issuedAt, completion } = licenseIssuePlan(
+    now,
+    TOKEN_TTL_SECONDS,
+    input,
+    id,
+    keyId
+  );
   const jwt = signAPToken(claims, privateKey);
 
   await prisma.aPLicenseToken.create({
@@ -97,21 +54,21 @@ export async function issueLicenseTokenAction(formData: FormData): Promise<Issue
       instanceDomain: claims.instanceDomain,
       token: jwt,
       keyId,
-      tier,
-      issuedAt: new Date(nowSec * 1000),
+      tier: input.tier,
+      issuedAt: new Date(issuedAt),
       expiresAt: new Date(claims.exp * 1000),
     },
   });
 
   await recordAuditEvent({
-    action: 'ap_token.issue',
+    action: completion.action,
     actorId: callerId,
-    targetType: 'ap_token',
+    targetType: completion.targetType,
     targetId: id,
-    targetLabel: `${instanceDomain} (${orgId})`,
+    targetLabel: `${input.instanceDomain} (${input.orgId})`,
   });
 
-  revalidatePath('/ap');
+  revalidatePath(completion.path);
 
   return { ok: true, token: jwt };
 }
@@ -123,23 +80,24 @@ export async function issueLicenseTokenAction(formData: FormData): Promise<Issue
 export async function revokeLicenseTokenAction(formData: FormData): Promise<void> {
   const { userId: callerId } = await requireSuperAdmin();
 
-  const tokenIdValue = formData.get('tokenId');
-  if (typeof tokenIdValue !== 'string' || !AP_TOKEN_ID_PATTERN.test(tokenIdValue)) return;
-  const tokenId = tokenIdValue;
+  const where = licenseRevocation(formData.get('tokenId'));
+  if (!where) return;
+  const tokenId = where.id;
 
   const [revokedToken] = await prisma.aPLicenseToken.updateManyAndReturn({
-    where: { id: tokenId, revokedAt: null },
+    where,
     data: { revokedAt: new Date(), revokedBy: callerId },
   });
-  if (!revokedToken) return;
+  const completion = licenseRevoked(Boolean(revokedToken));
+  if (!completion) return;
 
   await recordAuditEvent({
-    action: 'ap_token.revoke',
+    action: completion.action,
     actorId: callerId,
-    targetType: 'ap_token',
+    targetType: completion.targetType,
     targetId: tokenId,
     targetLabel: `${revokedToken.instanceDomain} (${revokedToken.orgId})`,
   });
 
-  revalidatePath('/ap');
+  revalidatePath(completion.path);
 }

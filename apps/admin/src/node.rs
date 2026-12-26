@@ -23,6 +23,7 @@ mod intake;
 mod inviteactions;
 mod invitations;
 mod leadstatus;
+mod licenseactions;
 mod ledger;
 mod notifications;
 mod orgactions;
