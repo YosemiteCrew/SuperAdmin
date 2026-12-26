@@ -9,15 +9,22 @@ import { getRecentAuditEvents } from '@/app/features/audit/store';
 import { approvalQueue } from '@/app/features/organizations/approvals';
 import { loadOrganizations } from '@/app/features/organizations/load';
 import { describeRecipeId } from '@/app/features/users/filter';
+import {
+  dashboardApprovals,
+  dashboardFetch,
+  dashboardInitials,
+  dashboardLatest,
+  dashboardMethods,
+  dashboardRelative,
+  dashboardSampleHint,
+  dashboardSignups,
+  dashboardTone,
+} from '@/app/lib/native';
 import { getServerTimestamp } from '@/app/lib/serverTime';
 
 export const metadata: Metadata = {
   title: 'Dashboard',
 };
-
-const RECENT_LIMIT = 5;
-const ROLLING_WINDOW_DAYS = 7;
-const ROLLING_FETCH_CAP = 100;
 
 const AVATAR_TONES = [
   { bg: 'var(--avatar-green-bg)', ink: 'var(--avatar-green-ink)' },
@@ -43,38 +50,15 @@ function formatDate(ms: number): string {
 }
 
 function relativeFromNow(ms: number): string {
-  const diff = Date.now() - ms;
-  const minutes = Math.floor(diff / (1000 * 60));
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} hr ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days} day${days === 1 ? '' : 's'} ago`;
-  return formatDate(ms);
+  return dashboardRelative(Date.now(), +ms) ?? formatDate(ms);
 }
 
-/** The exact date under a relative value, and nothing when the value already is that date. */
-function latestSignupHint(ms: number | undefined): string | undefined {
-  if (ms === undefined) return undefined;
+function latestSignup(ms: number | undefined) {
+  const latest = dashboardLatest(ms);
+  if (!latest.hint || ms === undefined) return { value: latest.placeholder, hint: undefined };
+  const value = latest.relative ? relativeFromNow(ms) : latest.placeholder;
   const date = formatDate(ms);
-  return relativeFromNow(ms) === date ? undefined : date;
-}
-
-function initialsFor(email: string): string {
-  const local = email.split('@')[0] ?? '';
-  const parts = local.split(/[^a-z0-9]+/i).filter(Boolean);
-  const first = parts[0]?.[0] ?? '?';
-  const second = parts[1]?.[0] ?? parts[0]?.[1] ?? '';
-  return (first + second).toUpperCase();
-}
-
-function toneFor(seed: string): (typeof AVATAR_TONES)[number] {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  return AVATAR_TONES[hash % AVATAR_TONES.length];
+  return { value, hint: relativeFromNow(ms) === date ? undefined : date };
 }
 
 function Stat({ label, value, hint }: Readonly<{ label: string; value: string; hint?: string }>) {
@@ -91,39 +75,34 @@ function Stat({ label, value, hint }: Readonly<{ label: string; value: string; h
   );
 }
 
-function approvalsHint(pending: number | null): string {
-  if (pending === null) return 'Could not reach the platform backend';
-  return pending > 0 ? 'Review queue →' : 'Queue is clear';
-}
-
 export default async function DashboardPage() {
   ensureSuperTokensInit();
   await requireSuperAdmin('page');
 
+  const plan = dashboardFetch();
   const [totalUsers, newest, businesses, auditEvents] = await Promise.all([
     supertokens.getUserCount(),
     supertokens.getUsersNewestFirst({
-      tenantId: 'public',
-      limit: ROLLING_FETCH_CAP,
+      tenantId: plan.tenantId,
+      limit: plan.limit,
     }),
     // Approvals are decisions about businesses, so the count is the production
     // queue /approvals opens on.
-    loadOrganizations(false, DEFAULT_API_ENVIRONMENT),
-    getRecentAuditEvents(8),
+    loadOrganizations(plan.demo, DEFAULT_API_ENVIRONMENT),
+    getRecentAuditEvents(plan.audit),
   ]);
 
-  const recent = newest.users.slice(0, RECENT_LIMIT);
-  const pendingApprovals = businesses.loadError
-    ? null
-    : approvalQueue(businesses.organizations).length;
-  const cutoff = getServerTimestamp() - ROLLING_WINDOW_DAYS * 24 * 60 * 60 * 1000;
-  const newThisWeekSample = newest.users.filter((u) => u.timeJoined >= cutoff).length;
-  const newThisWeekDisplay =
-    newest.users.length === ROLLING_FETCH_CAP && newThisWeekSample === ROLLING_FETCH_CAP
-      ? `${ROLLING_FETCH_CAP}+`
-      : String(newThisWeekSample);
-
-  const latestSignup = newest.users[0]?.timeJoined;
+  const recent = newest.users.slice(0, plan.recent);
+  const approvals = dashboardApprovals(
+    businesses.loadError ? null : approvalQueue(businesses.organizations).length
+  );
+  const signups = dashboardSignups(
+    getServerTimestamp(),
+    newest.users.map((user) => +user.timeJoined),
+    newest.users.length,
+    recent.length
+  );
+  const latest = newest.users[0]?.timeJoined;
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -139,25 +118,13 @@ export default async function DashboardPage() {
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Total users" value={String(totalUsers)} />
         <Stat
-          label={`New in last ${ROLLING_WINDOW_DAYS} days`}
-          value={newThisWeekDisplay}
-          hint={
-            newest.users.length === ROLLING_FETCH_CAP
-              ? `Sampled from the ${ROLLING_FETCH_CAP} newest users`
-              : undefined
-          }
+          label={signups.label}
+          value={signups.value}
+          hint={dashboardSampleHint(newest.users.length) ?? undefined}
         />
-        <Stat
-          label="Latest signup"
-          value={latestSignup ? relativeFromNow(latestSignup) : '—'}
-          hint={latestSignupHint(latestSignup)}
-        />
+        <Stat label="Latest signup" {...latestSignup(latest)} />
         <Link href="/approvals" className="group">
-          <Stat
-            label="Businesses awaiting approval"
-            value={pendingApprovals === null ? '—' : String(pendingApprovals)}
-            hint={approvalsHint(pendingApprovals)}
-          />
+          <Stat label="Businesses awaiting approval" {...approvals} />
         </Link>
       </section>
 
@@ -169,7 +136,7 @@ export default async function DashboardPage() {
               View all →
             </Link>
           </div>
-          {recent.length === 0 ? (
+          {signups.empty ? (
             <div className="p-5 text-sm text-[color:var(--ink-faint)]">No signups yet.</div>
           ) : (
             <div className="overflow-x-auto">
@@ -183,11 +150,12 @@ export default async function DashboardPage() {
                 </thead>
                 <tbody>
                   {recent.map((user) => {
-                    const primaryEmail = user.emails[0] ?? '—';
-                    const methods = Array.from(new Set(user.loginMethods.map((m) => m.recipeId)))
-                      .map(describeRecipeId)
+                    const primaryEmail = user.emails[0] ?? plan.missingEmail;
+                    const ids = user.loginMethods.map((method) => method.recipeId);
+                    const methods = dashboardMethods(ids)
+                      .map((index) => describeRecipeId(ids[index]))
                       .join(', ');
-                    const tone = toneFor(user.id);
+                    const tone = AVATAR_TONES[dashboardTone(user.id)];
                     return (
                       <tr
                         key={user.id}
@@ -200,7 +168,7 @@ export default async function DashboardPage() {
                               className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full text-[10.5px] font-bold"
                               style={{ background: tone.bg, color: tone.ink }}
                             >
-                              {initialsFor(primaryEmail)}
+                              {dashboardInitials(primaryEmail)}
                             </span>
                             <Link
                               href={`/users/${user.id}`}

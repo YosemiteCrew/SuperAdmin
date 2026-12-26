@@ -488,6 +488,31 @@ interface NativeApi {
   ): CloudUsersStats;
   statisticsSuccess(): ResponseInit;
   statisticsUnavailable(): [{ error: 'unavailable' }, ResponseInit];
+  dashboardFetch(): {
+    tenantId: string;
+    limit: number;
+    recent: number;
+    audit: number;
+    demo: boolean;
+    missingEmail: string;
+  };
+  dashboardApprovals(count: number | null): { value: string; hint: string };
+  dashboardSampleHint(fetched: number): string | null;
+  dashboardSignups(
+    now: number,
+    times: number[],
+    fetched: number,
+    recent: number
+  ): { label: string; value: string; empty: boolean };
+  dashboardLatest(ms: number | undefined): {
+    placeholder: string;
+    relative: boolean;
+    hint: boolean;
+  };
+  dashboardRelative(now: number, ms: number): string | null;
+  dashboardInitials(email: string): string;
+  dashboardTone(seed: string): 0 | 1 | 2;
+  dashboardMethods(ids: string[]): number[];
   directoryLookup(raw: unknown): {
     request: DirectoryRequest;
     order: ['users', 'organizations'];
@@ -1208,6 +1233,15 @@ export const {
   statisticsSignup,
   statisticsSuccess,
   statisticsUnavailable,
+  dashboardApprovals,
+  dashboardFetch,
+  dashboardInitials,
+  dashboardLatest,
+  dashboardMethods,
+  dashboardRelative,
+  dashboardSampleHint,
+  dashboardSignups,
+  dashboardTone,
   directoryLookup,
   directoryUserHits,
   directoryOrganizationHits,
