@@ -1,6 +1,28 @@
 use serde_json::{Value, json};
 use superadmin::views::missing_page;
 
+#[test]
+fn missing_page_returns_the_first_failed_element_without_building_its_parents() {
+    let order = ["h1", "p", "Link", "div", "main"];
+    for (standalone, count) in [(false, 4), (true, 5)] {
+        for fail_at in 0..=count {
+            let mut visits = Vec::new();
+            let result = missing_page(standalone, |tag, _, _: Vec<()>| {
+                let i = visits.len();
+                visits.push(tag);
+                if i == fail_at { Err((i, tag)) } else { Ok(()) }
+            });
+            let expected = if fail_at == count {
+                Ok(())
+            } else {
+                Err((fail_at, order[fail_at]))
+            };
+            assert_eq!(result, expected);
+            assert_eq!(visits, order[..count.min(fail_at + 1)]);
+        }
+    }
+}
+
 fn page(standalone: bool) -> Value {
     missing_page(standalone, |tag, props, children: Vec<Value>| {
         Ok::<_, ()>(json!([tag, props, children]))
