@@ -80,7 +80,23 @@ type PendingInvitation = { usedAt: null; revokedAt: null; expiresAt: { gt: Date 
 
 type IntakeWork = { pending: unknown };
 
+type ApHeaders = { 'Cache-Control': string };
+
 interface NativeApi {
+  apRevocations(): {
+    query: {
+      where: { revokedAt: { not: null } };
+      select: { id: true };
+      orderBy: { revokedAt: 'desc' };
+    };
+    headers: ApHeaders;
+  };
+  apRevokedIds(rows: readonly { id: string }[]): string[];
+  apSigningKey(
+    configured: boolean
+  ):
+    | { action: 'exportPublicKey'; headers: ApHeaders }
+    | { action: 'unavailable'; status: 503; error: string };
   publicHealth(
     up: boolean,
     contact: boolean,
@@ -523,6 +539,9 @@ export const recipientsRequireRoles: NativeApi['recipientsRequireRoles'] =
   native.recipientsRequireRoles;
 
 export const {
+  apRevocations,
+  apRevokedIds,
+  apSigningKey,
   publicHealth,
   serviceCheck,
   runtimeStats,

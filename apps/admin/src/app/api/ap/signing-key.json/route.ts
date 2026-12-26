@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server';
 import { serverEnv } from '@/app/config/env.server';
 import { buildSigningKeyJwks } from '@/app/features/ap/sign';
-
-// Public key changes only on key rotation — cache aggressively.
-const CACHE_MAX_AGE = 60 * 60 * 24; // 86400 seconds
+import { apSigningKey } from '@/app/lib/native';
 
 /**
  * Returns the RSA public key(s) used to verify AP license JWTs, as a JWK Set.
@@ -12,16 +10,12 @@ const CACHE_MAX_AGE = 60 * 60 * 24; // 86400 seconds
  * GET /ap/signing-key.json
  */
 export async function GET(): Promise<NextResponse> {
-  const privateKey = serverEnv.apSigningKey;
-  if (!privateKey) {
-    return NextResponse.json({ error: 'AP signing not configured' }, { status: 503 });
+  const privateKey = serverEnv.apSigningKey ?? '';
+  const plan = apSigningKey(Boolean(privateKey));
+  if (plan.action === 'unavailable') {
+    return NextResponse.json({ error: plan.error }, { status: plan.status });
   }
 
   const jwks = buildSigningKeyJwks(privateKey, serverEnv.apSigningKeyId);
-
-  return NextResponse.json(jwks, {
-    headers: {
-      'Cache-Control': `public, max-age=${CACHE_MAX_AGE}, stale-while-revalidate=3600`,
-    },
-  });
+  return NextResponse.json(jwks, { headers: plan.headers });
 }
