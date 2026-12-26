@@ -4,7 +4,14 @@ import { prisma } from '@superadmin/database';
 
 import { isErasedSubjectKey } from '@/app/constants';
 import { section } from '@/app/lib/exportSection';
-import { projectSubjectConsent, projectSubjectLead, projectSubjectRequest } from '@/app/lib/native';
+import {
+  projectSubjectConsent,
+  projectSubjectLead,
+  projectSubjectRequest,
+  subjectEmailInput,
+  subjectExportQueries,
+  subjectExportReport,
+} from '@/app/lib/native';
 
 /**
  * A contact-form submission as disclosed to the data subject. `handledBy` is
@@ -93,9 +100,6 @@ export interface SubjectDataExport {
   dataRequests: SubjectDataRequest[] | { error: string };
 }
 
-/** Cap on rows read per section, so one prolific address cannot exhaust memory. */
-const SECTION_LIMIT = 500;
-
 /**
  * Every writer into these tables lowercases the address before storing it
  * (`parseContactSubmission`, `parseConsentSubmission`, `createDataRequest`), so
@@ -103,58 +107,28 @@ const SECTION_LIMIT = 500;
  * case-insensitive comparison would read the same rows via a sequential scan.
  */
 export function normalizeSubjectEmail(email: string): string {
-  // A runtime type check, not a redundant one. `string` is erased at runtime,
-  // and everything downstream of this puts the result straight into a Prisma
-  // `where`. An object arriving here would be read as query operators rather
-  // than as a value — `{ not: '' }` turns a lookup for one person into a
-  // lookup for everyone, and on the erasure path into a mass delete.
-  if (typeof email !== 'string') throw new TypeError('Subject email must be a string.');
-  return email.trim().toLowerCase();
+  return subjectEmailInput(email).trim().toLowerCase();
 }
 
 export async function collectSubjectData(rawEmail: string): Promise<SubjectDataExport> {
   const subjectEmail = normalizeSubjectEmail(rawEmail);
-
-  // An erased request row keeps the shared tombstone as its address, so the
-  // tombstone names no one. Looking it up would match every erased subject's
-  // rows and disclose them under this request.
-  if (isErasedSubjectKey(subjectEmail)) {
-    return {
-      exportedAt: new Date().toISOString(),
-      subjectEmail,
-      lead: null,
-      consent: [],
-      dataRequests: [],
-    };
-  }
+  const queries = subjectExportQueries(subjectEmail, isErasedSubjectKey(subjectEmail));
+  if (!queries) return subjectExportReport(new Date().toISOString(), subjectEmail);
 
   const [lead, consent, dataRequests] = await Promise.all([
     section(async (): Promise<SubjectLead | null> => {
-      const row = await prisma.contactLead.findUnique({
-        where: { email: subjectEmail },
-        include: { requests: { orderBy: { createdAt: 'desc' }, take: SECTION_LIMIT } },
-      });
-      if (!row) return null;
-      return projectSubjectLead(row);
+      const row = await prisma.contactLead.findUnique(queries.lead);
+      return row ? projectSubjectLead(row) : null;
     }),
     section(async (): Promise<SubjectConsentRecord[]> => {
-      const rows = await prisma.consentSubject.findMany({
-        where: { email: subjectEmail },
-        orderBy: { createdAt: 'desc' },
-        take: SECTION_LIMIT,
-        include: { events: { orderBy: { seq: 'desc' }, take: SECTION_LIMIT } },
-      });
+      const rows = await prisma.consentSubject.findMany(queries.consent);
       return rows.map(projectSubjectConsent);
     }),
     section(async (): Promise<SubjectDataRequest[]> => {
-      const rows = await prisma.dataRequest.findMany({
-        where: { subjectEmail },
-        orderBy: { receivedAt: 'desc' },
-        take: SECTION_LIMIT,
-      });
+      const rows = await prisma.dataRequest.findMany(queries.requests);
       return rows.map(projectSubjectRequest);
     }),
   ]);
 
-  return { exportedAt: new Date().toISOString(), subjectEmail, lead, consent, dataRequests };
+  return subjectExportReport(new Date().toISOString(), subjectEmail, lead, consent, dataRequests);
 }

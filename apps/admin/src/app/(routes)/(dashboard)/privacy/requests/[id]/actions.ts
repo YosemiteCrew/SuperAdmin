@@ -8,6 +8,14 @@ import {
   eraseSubjectData,
   type SubjectErasureReport,
 } from '@/app/features/dataRequests/subjectErasure';
+import {
+  authorizedSubject,
+  subjectAuthorization,
+  subjectDownload,
+  subjectErasureEvent,
+  subjectExportEvent,
+  subjectRequestId,
+} from '@/app/lib/native';
 
 /**
  * Assembles the panel's whole record for the subject of one data request, as
@@ -39,24 +47,16 @@ export async function exportSubjectDataAction(
 ): Promise<SubjectDataExportResult | null> {
   const { userId: actorId } = await requireSuperAdmin();
 
-  const id = formData.get('id');
-  if (typeof id !== 'string' || id.length === 0) return null;
+  const id = subjectRequestId(formData.get('id'));
+  if (id === null) return null;
 
   const request = await getDataRequest(id);
   if (!request) return null;
 
   const json = JSON.stringify(await collectSubjectData(request.subjectEmail), null, 2);
 
-  // Recorded only once the export is in hand, so a failed collection is never logged as an export.
-  const auditRecorded = await tryRecordAuditEvent({
-    action: 'privacy.subject_export',
-    actorId,
-    targetType: 'data_request',
-    targetId: request.id,
-    targetLabel: request.type,
-  });
-
-  return { json, auditRecorded };
+  const auditRecorded = await tryRecordAuditEvent(subjectExportEvent(actorId, request));
+  return subjectDownload(json, auditRecorded);
 }
 
 /**
@@ -77,30 +77,18 @@ export async function eraseSubjectDataAction(
 ): Promise<SubjectErasureReport | null> {
   const { userId: actorId } = await requireSuperAdmin();
 
-  const id = formData.get('id');
-  if (typeof id !== 'string' || id.length === 0) return null;
+  const id = subjectRequestId(formData.get('id'));
+  if (id === null) return null;
 
   const request = await getDataRequest(id);
-  if (!request || request.type !== 'erasure') return null;
+  if (!request) return null;
 
-  const authorized = await tryRecordAuditEvent({
-    action: 'privacy.subject_erase_authorize',
-    actorId,
-    targetType: 'data_request',
-    targetId: request.id,
-    targetLabel: request.type,
-  });
-  if (!authorized) return null;
+  const event = subjectAuthorization(actorId, request);
+  if (!event) return null;
+  const subject = authorizedSubject(Boolean(await tryRecordAuditEvent(event)), request);
+  if (!subject) return null;
 
-  const report = await eraseSubjectData(request.subjectEmail);
-
-  await recordAuditEvent({
-    action: 'privacy.subject_erase',
-    actorId,
-    targetType: 'data_request',
-    targetId: request.id,
-    targetLabel: request.type,
-  });
-
+  const report = await eraseSubjectData(subject.email);
+  await recordAuditEvent(subjectErasureEvent(actorId, request));
   return report;
 }

@@ -3,6 +3,13 @@ import 'server-only';
 import { prisma } from '@superadmin/database';
 
 import { ERASED_SUBJECT, isErasedSubjectKey } from '@/app/constants';
+import {
+  subjectConsentUpdate,
+  subjectErasureCounts,
+  subjectErasureQueries,
+  subjectErasureReport,
+  subjectEventUpdate,
+} from '@/app/lib/native';
 
 import { normalizeSubjectEmail } from './subjectData';
 
@@ -70,75 +77,41 @@ export interface SubjectErasureReport {
 export async function eraseSubjectData(rawEmail: string): Promise<SubjectErasureReport> {
   const subjectEmail = normalizeSubjectEmail(rawEmail);
 
-  // Re-running an erasure on a row that already went through one: the
-  // tombstone is shared by every erased subject, so it has nothing left to
-  // erase and must not count other subjects' rows as this one's.
-  if (isErasedSubjectKey(subjectEmail)) {
-    return {
-      erasedAt: new Date().toISOString(),
-      subjectEmail,
-      deleted: { contactLeads: 0, contactRequests: 0 },
-      retained: { consentSubjects: 0, consentEvents: 0, dataRequests: 0 },
-    };
+  const queries = subjectErasureQueries(
+    subjectEmail,
+    isErasedSubjectKey(subjectEmail),
+    ERASED_SUBJECT
+  );
+  if (!queries) {
+    const at = new Date().toISOString();
+    const { deleted, retained } = subjectErasureCounts();
+    return subjectErasureReport(at, subjectEmail, deleted, retained);
   }
 
   const { deleted, retained } = await prisma.$transaction(async (tx) => {
-    // Counted before the delete and before the nulling, because both make the
-    // rows unreachable by the address that identified them.
     const [contactRequests, consentSubjects, consentEvents, dataRequests] = await Promise.all([
-      tx.contactRequest.count({ where: { lead: { email: { equals: subjectEmail } } } }),
-      tx.consentSubject.findMany({
-        where: { email: { equals: subjectEmail } },
-        select: { id: true },
-      }),
-      tx.consentEvent.count({ where: { subject: { email: { equals: subjectEmail } } } }),
-      tx.dataRequest.count({ where: { subjectEmail: { equals: subjectEmail } } }),
+      tx.contactRequest.count(queries.contacts),
+      tx.consentSubject.findMany(queries.subjects),
+      tx.consentEvent.count(queries.events),
+      tx.dataRequest.count(queries.requests),
     ]);
-    const consentSubjectIds = consentSubjects.map((s) => s.id);
+    const ids = consentSubjects.map((s) => s.id);
 
-    const lead = await tx.contactLead.deleteMany({ where: { email: { equals: subjectEmail } } });
-
-    // The event history stays; the fingerprint on each event does not. A
-    // `userAgent` is not part of what Art. 7(1) asks the controller to show.
-    await tx.consentEvent.updateMany({
-      where: { subjectId: { in: consentSubjectIds } },
-      data: { userAgent: null },
-    });
-
-    // `consentId` is the device key from the cookie banner and it is `@unique`
-    // and non-nullable, so it is tombstoned per row rather than nulled. The row
-    // id is already opaque and unique, which is what makes the replacement
-    // collision-free without deriving anything from the value being erased.
-    // ponytail: one statement per subject; a subject has a handful of these, and
-    // `updateMany` cannot write a distinct value per row.
-    // Inside the transaction, so one failed update rolls every one of them back.
+    const lead = await tx.contactLead.deleteMany(queries.leads);
+    await tx.consentEvent.updateMany(subjectEventUpdate(ids));
     await Promise.all(
-      consentSubjectIds.map((id) =>
-        tx.consentSubject.update({
-          where: { id },
-          data: { email: null, userId: null, consentId: `${ERASED_SUBJECT}:${id}` },
-        })
-      )
+      ids.map((id) => tx.consentSubject.update(subjectConsentUpdate(id, `${ERASED_SUBJECT}:${id}`)))
     );
+    await tx.dataRequest.updateMany(queries.redact);
 
-    // The row is the proof a request of this type was answered in time. The
-    // address and the controller's free-text notes about the person are not
-    // part of that proof, and the audit event points at the row id rather than
-    // at either of them.
-    await tx.dataRequest.updateMany({
-      where: { subjectEmail: { equals: subjectEmail } },
-      data: { subjectEmail: ERASED_SUBJECT, notes: null },
-    });
-
-    return {
-      deleted: { contactLeads: lead.count, contactRequests },
-      retained: {
-        consentSubjects: consentSubjectIds.length,
-        consentEvents,
-        dataRequests,
-      },
-    };
+    return subjectErasureCounts(
+      lead.count,
+      contactRequests,
+      ids.length,
+      consentEvents,
+      dataRequests
+    );
   });
 
-  return { erasedAt: new Date().toISOString(), subjectEmail, deleted, retained };
+  return subjectErasureReport(new Date().toISOString(), subjectEmail, deleted, retained);
 }

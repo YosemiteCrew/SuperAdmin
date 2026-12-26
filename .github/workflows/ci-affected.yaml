@@ -93,7 +93,7 @@ jobs:
             --file src/healthpage.rs --file src/ap.rs --file src/businesses.rs \
             --file src/compose.rs --file src/scheduled.rs --file src/requestactions.rs --file src/settings.rs \
             --file src/leadstatus.rs --file src/bulkusers.rs --file src/inviteactions.rs --file src/useractions.rs --file src/orgactions.rs \
-            --file src/licenseactions.rs --file src/messages.rs
+            --file src/licenseactions.rs --file src/messages.rs --file src/subjectworkflow.rs
 
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs

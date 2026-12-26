@@ -16,9 +16,11 @@ import type { DataRequestSignal } from '@/app/features/contact/dataRequestSignal
 import type { CampaignRecord } from '@/app/features/crm/campaigns/store';
 import type {
   SubjectConsentRecord,
+  SubjectDataExport,
   SubjectDataRequest,
   SubjectLead,
 } from '@/app/features/dataRequests/subjectData';
+import type { SubjectErasureReport } from '@/app/features/dataRequests/subjectErasure';
 import type { CreateDataRequestInput, UpdateStatusInput } from '@/app/features/dataRequests/store';
 import type { DataRequestStatus, RequestType } from '@/app/features/dataRequests/types';
 import type { HealthCheck, SystemHealth } from '@/app/features/health/types';
@@ -115,6 +117,13 @@ export type BulkUserTarget = { id: string; step: BulkUserStep };
 
 type InviteFailure = { error: string };
 type TrimField = (value: string) => string;
+
+type SubjectRow = { id: string; type: string; subjectEmail: string };
+type SubjectEvent = Parameters<typeof import('@/app/features/audit/store').tryRecordAuditEvent>[0];
+type SubjectCounts = Pick<SubjectErasureReport, 'deleted' | 'retained'>;
+type SubjectScope = { email: { equals: string } };
+type RequestScope = { subjectEmail: { equals: string } };
+type SubjectPage<K extends string> = { orderBy: Record<K, 'desc'>; take: number };
 
 type MessagePlan = { error: string } | { fallback: string };
 
@@ -231,6 +240,61 @@ interface NativeApi {
   accountNotification(decision: string, email: string, actor: string, timestamp: string): unknown;
   bulkNotification(decision: string, count: string, actor: string, timestamp: string): unknown;
   campaignNotification(subject: string, count: string, sender: string, timestamp: string): unknown;
+  subjectRequestId(value: unknown): string | null;
+  subjectAuthorization(actor: string, request: SubjectRow): SubjectEvent | null;
+  authorizedSubject(approved: boolean, request: SubjectRow): { email: string } | null;
+  subjectExportEvent(actor: string, request: SubjectRow): SubjectEvent;
+  subjectErasureEvent(actor: string, request: SubjectRow): SubjectEvent;
+  subjectDownload(json: string, auditRecorded: boolean): { json: string; auditRecorded: boolean };
+  subjectEmailInput(value: unknown): string;
+  subjectExportQueries(
+    email: string,
+    erased: boolean
+  ): {
+    lead: { where: { email: string }; include: { requests: SubjectPage<'createdAt'> } };
+    consent: SubjectPage<'createdAt'> & {
+      where: { email: string };
+      include: { events: SubjectPage<'seq'> };
+    };
+    requests: SubjectPage<'receivedAt'> & { where: { subjectEmail: string } };
+  } | null;
+  subjectExportReport(
+    at: string,
+    email: string,
+    ...sections:
+      | []
+      | [SubjectDataExport['lead'], SubjectDataExport['consent'], SubjectDataExport['dataRequests']]
+  ): SubjectDataExport;
+  subjectErasureQueries(
+    email: string,
+    erased: boolean,
+    replacement: string
+  ): {
+    contacts: { where: { lead: SubjectScope } };
+    subjects: { where: SubjectScope; select: { id: true } };
+    events: { where: { subject: SubjectScope } };
+    requests: { where: RequestScope };
+    leads: { where: SubjectScope };
+    redact: { where: RequestScope; data: { subjectEmail: string; notes: null } };
+  } | null;
+  subjectEventUpdate(ids: string[]): {
+    where: { subjectId: { in: string[] } };
+    data: { userAgent: null };
+  };
+  subjectConsentUpdate(
+    id: string,
+    replacement: string
+  ): {
+    where: { id: string };
+    data: { email: null; userId: null; consentId: string };
+  };
+  subjectErasureCounts(...counts: [] | [number, number, number, number, number]): SubjectCounts;
+  subjectErasureReport(
+    at: string,
+    email: string,
+    deleted: SubjectCounts['deleted'],
+    retained: SubjectCounts['retained']
+  ): SubjectErasureReport;
   projectSubjectLead(row: object): SubjectLead;
   projectSubjectConsent(row: object): SubjectConsentRecord;
   projectSubjectRequest(row: object): SubjectDataRequest;
@@ -928,6 +992,20 @@ export const {
   accountNotification,
   bulkNotification,
   campaignNotification,
+  subjectRequestId,
+  subjectAuthorization,
+  authorizedSubject,
+  subjectExportEvent,
+  subjectErasureEvent,
+  subjectDownload,
+  subjectEmailInput,
+  subjectExportQueries,
+  subjectExportReport,
+  subjectErasureQueries,
+  subjectEventUpdate,
+  subjectConsentUpdate,
+  subjectErasureCounts,
+  subjectErasureReport,
   projectSubjectLead,
   projectSubjectConsent,
   projectSubjectRequest,
