@@ -24,6 +24,7 @@ mod inviteactions;
 mod invitations;
 mod leadstatus;
 mod licenseactions;
+mod messages;
 mod ledger;
 mod notifications;
 mod orgactions;

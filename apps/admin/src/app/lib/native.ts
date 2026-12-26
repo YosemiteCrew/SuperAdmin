@@ -116,6 +116,8 @@ export type BulkUserTarget = { id: string; step: BulkUserStep };
 type InviteFailure = { error: string };
 type TrimField = (value: string) => string;
 
+type MessagePlan = { error: string } | { fallback: string };
+
 type LicenseInput = { orgId: string; instanceDomain: string; tier: APTokenTier };
 type LicenseCompletion = {
   action: 'ap_token.issue' | 'ap_token.revoke';
@@ -504,6 +506,20 @@ interface NativeApi {
       targetLabel: RequestType | DataRequestStatus;
     };
   };
+  messageSettings(
+    empty: boolean,
+    valid: boolean,
+    checked: boolean
+  ): { error: string } | { notifyOnEvents: boolean; revalidate: string };
+  messageTest(valid: boolean): MessagePlan;
+  messageBroadcast(units: number): MessagePlan;
+  messageDefaults(
+    stringTarget: boolean,
+    booleanEvents: boolean
+  ): { webhookUrl: string; channelName: string; notifyOnEvents: boolean } | null;
+  messageDelivery(configured: boolean, automatic: boolean, enabled: boolean): boolean;
+  invalidMessageTarget(): string;
+  messageFailure(ok: boolean): string | null;
   licenseInput(
     org: string,
     host: unknown,
@@ -989,6 +1005,13 @@ export const {
   prepareRequestCreation,
   prepareRequestUpdate,
   finishRequestWrite,
+  messageSettings,
+  messageTest,
+  messageBroadcast,
+  messageDefaults,
+  messageDelivery,
+  invalidMessageTarget,
+  messageFailure,
   licenseInput,
   licenseKeyError,
   licenseIssuePlan,
