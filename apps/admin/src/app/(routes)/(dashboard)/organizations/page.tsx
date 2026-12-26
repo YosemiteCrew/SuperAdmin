@@ -3,22 +3,26 @@ import Link from 'next/link';
 import { IoBusinessOutline, IoHourglassOutline } from 'react-icons/io5';
 
 import {
+  API_ENVIRONMENTS,
   DEFAULT_API_ENVIRONMENT,
   type ApiEnvironment,
   apiBaseUrl,
-  parseApiEnvironment,
 } from '@/app/config/apiEnvironment';
 import { requireSuperAdmin } from '@/app/config/backend';
 import {
   type OrgFilter,
   filterOrganizations,
   organizationCounts,
-  parseOrgFilter,
 } from '@/app/features/organizations/filter';
 import { buildLoadErrorMessage, loadOrganizations } from '@/app/features/organizations/load';
 import type { SuperAdminOrganization } from '@/app/features/organizations/types';
 import { VERIFICATION_META, verificationState } from '@/app/features/organizations/verification';
-import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
+import {
+  organizationPageQuery,
+  organizationPageView,
+  type OrganizationNavigation,
+} from '@/app/lib/native';
+import type { SearchParam } from '@/app/lib/searchParams';
 
 import { EnvironmentTabs } from './EnvironmentTabs';
 import { OrganizationAvatar } from './OrganizationAvatar';
@@ -35,49 +39,21 @@ type SearchParams = {
   env?: SearchParam;
 };
 
-const FILTER_TABS: ReadonlyArray<{ key: OrgFilter; label: string }> = [
-  { key: 'all', label: 'All' },
-  { key: 'pending', label: 'Pending' },
-  { key: 'verified', label: 'Verified' },
-  { key: 'suspended', label: 'Suspended' },
-];
-
-function buildHref(
-  filter: OrgFilter,
-  search: string,
-  demo: boolean,
-  environment: ApiEnvironment
-): string {
-  const qs = new URLSearchParams();
-  if (filter !== 'all') qs.set('status', filter);
-  if (search) qs.set('search', search);
-  if (demo) qs.set('demo', '1');
-  if (environment !== DEFAULT_API_ENVIRONMENT) qs.set('env', environment);
-  const query = qs.toString();
-  return query ? `/organizations?${query}` : '/organizations';
-}
-
 function FilterTabs({
-  active,
-  search,
+  tabs,
   counts,
-  demo,
-  environment,
 }: Readonly<{
-  active: OrgFilter;
-  search: string;
+  tabs: OrganizationNavigation['tabs'];
   counts: Record<OrgFilter, number>;
-  demo: boolean;
-  environment: ApiEnvironment;
 }>) {
   return (
     <div className="flex flex-wrap gap-2">
-      {FILTER_TABS.map((tab) => {
-        const isActive = tab.key === active;
+      {tabs.map((tab) => {
+        const isActive = tab.active;
         return (
           <Link
             key={tab.key}
-            href={buildHref(tab.key, search, demo, environment)}
+            href={`/organizations${tab.suffix}`}
             aria-current={isActive ? 'page' : undefined}
             className={
               isActive
@@ -154,17 +130,13 @@ function EmptyState({ message, display = true }: Readonly<{ message: string; dis
 
 function OrganizationsTable({
   rows,
-  demo,
+  suffix,
   environment,
 }: Readonly<{
   rows: SuperAdminOrganization[];
-  demo: boolean;
+  suffix: string;
   environment: ApiEnvironment;
 }>) {
-  const rowQuery = new URLSearchParams();
-  if (demo) rowQuery.set('demo', '1');
-  if (environment !== DEFAULT_API_ENVIRONMENT) rowQuery.set('env', environment);
-  const suffix = rowQuery.toString() ? `?${rowQuery.toString()}` : '';
   return (
     <section className="overflow-x-auto rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]">
       <table className="min-w-[760px] border-collapse text-[13.5px]">
@@ -226,13 +198,13 @@ function OrganizationsTable({
 /** The awaiting-verification notice. Extracted from the page body for the same
  *  reason as RequestCard on the CRM page: the page keeps its cognitive
  *  complexity within the Sonar limit, and each piece reads on its own. */
-function PendingBanner({ pending }: Readonly<{ pending: number }>) {
+function PendingBanner({ pending, label }: Readonly<{ pending: number; label: string }>) {
   return (
     <div className="flex items-center gap-3 rounded-[14px] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-[18px] py-3 text-[13.5px] text-[color:var(--warn-text)]">
       <IoHourglassOutline size={17} className="flex-none" aria-hidden />
       <span>
         <span className="font-bold">
-          {pending} {pending === 1 ? 'business is' : 'businesses are'} awaiting verification
+          {pending} {label} awaiting verification
         </span>
         {/* Full opacity for the same reason as AuditIntegrityBanner: --warn-text
             on --warn-bg is 4.87, and 80% takes it to 3.44. */}
@@ -245,23 +217,18 @@ function PendingBanner({ pending }: Readonly<{ pending: number }>) {
 /** The name search. The hidden inputs carry the current filter, demo and
  *  environment through the GET so searching does not silently reset them. */
 function SearchForm({
-  activeFilter,
-  demo,
-  environment,
+  navigation,
   searchTerm,
 }: Readonly<{
-  activeFilter: ReturnType<typeof parseOrgFilter>;
-  demo: boolean;
-  environment: ReturnType<typeof parseApiEnvironment>;
+  navigation: OrganizationNavigation;
   searchTerm: string;
 }>) {
+  const { activeFilter, demo, environment, keepStatus, keepEnvironment } = navigation;
   return (
     <form action="/organizations" method="get" className="flex items-center gap-2">
-      {activeFilter === 'all' ? null : <input type="hidden" name="status" value={activeFilter} />}
+      {keepStatus ? <input type="hidden" name="status" value={activeFilter} /> : null}
       {demo ? <input type="hidden" name="demo" value="1" /> : null}
-      {environment === DEFAULT_API_ENVIRONMENT ? null : (
-        <input type="hidden" name="env" value={environment} />
-      )}
+      {keepEnvironment ? <input type="hidden" name="env" value={environment} /> : null}
       <input
         type="search"
         name="search"
@@ -279,20 +246,24 @@ export default async function OrganizationsPage({
 }: Readonly<{ searchParams: Promise<SearchParams> }>) {
   await requireSuperAdmin('page');
   const { status, search, demo: demoRaw, env } = await searchParams;
-  const activeFilter = parseOrgFilter(scalarSearchParam(status));
-  const searchTerm = (scalarSearchParam(search) ?? '').trim();
-  const demo = scalarSearchParam(demoRaw) === '1';
-  const environment = parseApiEnvironment(scalarSearchParam(env));
+  const { navigation, searchTerm } = organizationPageQuery(
+    status,
+    search,
+    demoRaw,
+    env,
+    API_ENVIRONMENTS,
+    DEFAULT_API_ENVIRONMENT
+  );
+  const { activeFilter, demo, environment } = navigation;
 
   const { organizations, loadError, loadErrorDetail } = await loadOrganizations(demo, environment);
 
   const counts = organizationCounts(organizations);
   const filtered = filterOrganizations(organizations, { state: activeFilter, search: searchTerm });
-  const allEmpty = loadError || organizations.length === 0;
-  const showPendingBanner = !allEmpty && counts.pending > 0;
-  const emptyMessage = loadError
+  const view = organizationPageView(Boolean(loadError), organizations, counts, filtered);
+  const emptyMessage = view.failed
     ? buildLoadErrorMessage(apiBaseUrl(environment), environment, loadErrorDetail)
-    : 'No organizations yet.';
+    : view.emptyMessage;
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -302,9 +273,9 @@ export default async function OrganizationsPage({
           style={{ fontFamily: 'var(--font-serif-display)', fontWeight: 400 }}
         >
           Organizations
-          {allEmpty ? null : (
+          {view.countLabel === null ? null : (
             <span className="text-[16px] italic text-[color:var(--ink-faint)]">
-              {organizations.length} {organizations.length === 1 ? 'business' : 'businesses'}
+              {organizations.length} {view.countLabel}
             </span>
           )}
         </h1>
@@ -317,35 +288,28 @@ export default async function OrganizationsPage({
           load, switching to the other is exactly what the reviewer needs next. */}
       <EnvironmentTabs
         active={environment}
-        hrefFor={(key) => buildHref(activeFilter, searchTerm, demo, key)}
+        hrefFor={(key) => `/organizations${navigation.environments[key]}`}
       />
 
-      {showPendingBanner ? <PendingBanner pending={counts.pending} /> : null}
+      {view.banner ? <PendingBanner pending={counts.pending} label={view.banner} /> : null}
 
-      {allEmpty ? (
-        <EmptyState message={emptyMessage} display={!loadError} />
+      {view.countLabel === null ? (
+        <EmptyState message={emptyMessage} display={!view.failed} />
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <FilterTabs
-              active={activeFilter}
-              search={searchTerm}
-              counts={counts}
-              demo={demo}
-              environment={environment}
-            />
-            <SearchForm
-              activeFilter={activeFilter}
-              demo={demo}
-              environment={environment}
-              searchTerm={searchTerm}
-            />
+            <FilterTabs tabs={navigation.tabs} counts={counts} />
+            <SearchForm navigation={navigation} searchTerm={searchTerm} />
           </div>
 
-          {filtered.length > 0 ? (
-            <OrganizationsTable rows={filtered} demo={demo} environment={environment} />
+          {view.noMatch ? (
+            <EmptyState message={view.noMatch} />
           ) : (
-            <EmptyState message="No organizations match these filters." />
+            <OrganizationsTable
+              rows={filtered}
+              suffix={navigation.rowSuffix}
+              environment={environment}
+            />
           )}
         </div>
       )}

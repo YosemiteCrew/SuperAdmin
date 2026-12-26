@@ -23,7 +23,12 @@ import type {
   SubjectLead,
 } from '@/app/features/dataRequests/subjectData';
 import type { SubjectErasureReport } from '@/app/features/dataRequests/subjectErasure';
-import type { CreateDataRequestInput, UpdateStatusInput } from '@/app/features/dataRequests/store';
+import type { DataRequestLink, DataRequestPrefill } from '@/app/features/dataRequests/prefill';
+import type {
+  CreateDataRequestInput,
+  DataRequestStats,
+  UpdateStatusInput,
+} from '@/app/features/dataRequests/store';
 import type { DataRequestStatus, RequestType } from '@/app/features/dataRequests/types';
 import type { HealthCheck, SystemHealth } from '@/app/features/health/types';
 import type {
@@ -122,12 +127,30 @@ type TrimField = (value: string) => string;
 
 type DisconnectResult = { ok: boolean; message: string };
 
+type Renewal = 'keep' | 'renew' | 'reconnect';
+
 type SocialProvider = 'instagram' | 'tiktok';
 
 export interface DirectoryRequest {
   tenantId: string;
   limit: number;
   query: { email: string };
+}
+
+type SectionCheck = typeof import('@/app/lib/exportSection').isSectionError;
+type PrivacySection<T> = { kind: 'error' } | { kind: 'content'; value: T };
+type EmptySection = { kind: 'empty'; what: string };
+type LeadField = { label: string; value: string | null };
+
+export interface OrganizationNavigation {
+  activeFilter: OrgFilter;
+  environment: ApiEnvironment;
+  demo: boolean;
+  keepStatus: boolean;
+  keepEnvironment: boolean;
+  tabs: { key: OrgFilter; label: string; active: boolean; suffix: string }[];
+  rowSuffix: string;
+  environments: Record<ApiEnvironment, string>;
 }
 
 type SubjectRow = { id: string; type: string; subjectEmail: string };
@@ -628,6 +651,51 @@ interface NativeApi {
       now: number;
     }
   ): React.ReactElement;
+  privacyContact(
+    link: DataRequestLink,
+    lookup: (id: string) => Promise<string | null>
+  ): Promise<string | null> | undefined;
+  privacyPrefill(email: string | null | undefined, type?: RequestType): DataRequestPrefill;
+  privacyRegisterReads<T>(
+    now: Date,
+    list: () => Promise<T>,
+    stats: (now: Date) => Promise<DataRequestStats>
+  ): [Promise<T>, Promise<DataRequestStats>];
+  privacyStat(
+    stats: DataRequestStats,
+    index: 0 | 1 | 2
+  ): { label: string; value: string; tone?: 'blue' | 'danger' | 'neutral' };
+  privacySubject<T extends { subjectEmail: string }>(
+    request: T | null,
+    missing: () => never
+  ): { request: T; email: string };
+  privacyCanErase(type: string): boolean;
+  privacyCurrent(id: string, currentId: string): boolean;
+  privacySectionCount(
+    data: SubjectDataExport,
+    key: 'consent' | 'dataRequests',
+    check: SectionCheck
+  ): number | undefined;
+  privacySection(
+    key: 'lead',
+    value: SubjectDataExport['lead'],
+    check: SectionCheck
+  ): PrivacySection<SubjectLead> | EmptySection;
+  privacySection(
+    key: 'consent',
+    value: SubjectDataExport['consent'],
+    check: SectionCheck
+  ): PrivacySection<SubjectConsentRecord[]> | EmptySection;
+  privacySection(
+    key: 'dataRequests',
+    value: SubjectDataExport['dataRequests'],
+    check: SectionCheck
+  ): PrivacySection<SubjectDataRequest[]>;
+  privacyLeadFields(
+    lead: SubjectLead,
+    format: (iso: string) => string
+  ): [LeadField, LeadField, LeadField, LeadField, LeadField, LeadField, LeadField];
+  privacyConsent(event: { granted: boolean }): { className: string; children: string };
   prepareRequestCreation(
     get: FormData['get'],
     date: DateConstructor,
@@ -657,6 +725,25 @@ interface NativeApi {
       targetLabel: RequestType | DataRequestStatus;
     };
   };
+  socialStored(clear: boolean, absent: boolean, stringLength: number): boolean;
+  socialValid(provider: SocialProvider, inspect: (field: string) => string): boolean;
+  socialRenewal(
+    provider: 'tiktok',
+    remaining: number,
+    expired: (field: 'refreshExpiresAt') => boolean
+  ): Renewal;
+  socialRenewal(
+    provider: 'instagram',
+    remaining: number,
+    expired: (field: 'expiresAt') => boolean
+  ): Renewal;
+  socialKeepAfterFailure(provider: SocialProvider): boolean;
+  socialReplace(
+    provider: SocialProvider,
+    field: 'accessToken' | 'refreshToken' | 'scope',
+    supplied: boolean
+  ): boolean;
+  socialDurationMs(seconds: number): number;
   socialQuery(params: Record<string, string | string[] | undefined>): {
     error: string | undefined;
     connected: string | undefined;
@@ -1084,6 +1171,26 @@ interface NativeApi {
         targetType: 'organization';
         detail: string;
       };
+  organizationPageQuery(
+    status: unknown,
+    search: unknown,
+    demo: unknown,
+    env: unknown,
+    environments: readonly ApiEnvironment[],
+    defaultEnvironment: ApiEnvironment
+  ): { navigation: OrganizationNavigation; searchTerm: string };
+  organizationPageView(
+    failed: boolean,
+    organizations: readonly SuperAdminOrganization[],
+    counts: Record<OrgFilter, number>,
+    filtered: readonly SuperAdminOrganization[]
+  ): {
+    failed: boolean;
+    countLabel: string | null;
+    banner: string | null;
+    emptyMessage: string;
+    noMatch: string | null;
+  };
   organizationFilter(value: string): OrgFilter;
   matchingOrganizations(rows: Business[], state: OrgFilter, search: string): number[];
   countOrganizations(rows: Business[]): Record<OrgFilter, number>;
@@ -1275,9 +1382,26 @@ export const {
   approvalsQuery,
   approvalsPage,
   approvalsCard,
+  privacyContact,
+  privacyPrefill,
+  privacyRegisterReads,
+  privacyStat,
+  privacySubject,
+  privacyCanErase,
+  privacyCurrent,
+  privacySectionCount,
+  privacySection,
+  privacyLeadFields,
+  privacyConsent,
   prepareRequestCreation,
   prepareRequestUpdate,
   finishRequestWrite,
+  socialStored,
+  socialValid,
+  socialRenewal,
+  socialKeepAfterFailure,
+  socialReplace,
+  socialDurationMs,
   socialQuery,
   socialErrorMessage,
   socialConnectedMessage,
@@ -1389,6 +1513,8 @@ export const {
   organizationId,
   organizationStatusPlan,
   prepareOrganizationNote,
+  organizationPageQuery,
+  organizationPageView,
   organizationFilter,
   matchingOrganizations,
   countOrganizations,

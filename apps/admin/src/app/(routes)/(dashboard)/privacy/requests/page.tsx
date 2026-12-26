@@ -4,6 +4,12 @@ import { requireSuperAdmin } from '@/app/config/backend';
 import { getContactRequestEmail } from '@/app/features/contact/store';
 import { parseDataRequestLink } from '@/app/features/dataRequests/prefill';
 import { getDataRequestStats, listDataRequests } from '@/app/features/dataRequests/store';
+import {
+  privacyContact,
+  privacyPrefill,
+  privacyRegisterReads,
+  privacyStat,
+} from '@/app/lib/native';
 import { RequestsTable } from './RequestsTable';
 
 export const metadata: Metadata = {
@@ -63,15 +69,15 @@ export default async function PrivacyRequestsPage({
   // The link carries the contact request's id; the address is read here, on the
   // server, so it never appears in the URL, the history or an access log.
   const link = parseDataRequestLink(await searchParams);
-  const subjectEmail = link.fromContact
-    ? ((await getContactRequestEmail(link.fromContact)) ?? undefined)
-    : undefined;
-  const prefill = { subjectEmail, type: link.type };
+  const lookup = privacyContact(link, getContactRequestEmail);
+  const prefill = privacyPrefill(lookup ? await lookup : undefined, link.type);
 
   // Fix a single "now" so the deadline badges and the overdue count are
   // computed against the same instant (no SSR/client hydration drift).
   const now = new Date();
-  const [requests, stats] = await Promise.all([listDataRequests(), getDataRequestStats(now)]);
+  const [requests, stats] = await Promise.all(
+    privacyRegisterReads(now, listDataRequests, getDataRequestStats)
+  );
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -86,13 +92,9 @@ export default async function PrivacyRequestsPage({
       </header>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Stat label="Total" value={String(stats.total)} />
-        <Stat label="Open" value={String(stats.open)} tone="blue" />
-        <Stat
-          label="Overdue"
-          value={String(stats.overdue)}
-          tone={stats.overdue > 0 ? 'danger' : 'neutral'}
-        />
+        <Stat {...privacyStat(stats, 0)} />
+        <Stat {...privacyStat(stats, 1)} />
+        <Stat {...privacyStat(stats, 2)} />
       </section>
 
       <RequestsTable requests={requests} nowMs={now.getTime()} prefill={prefill} />

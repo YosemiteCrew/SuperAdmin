@@ -17,6 +17,15 @@ import {
   describeDataRequestType,
 } from '@/app/features/dataRequests/types';
 import { isSectionError } from '@/app/lib/exportSection';
+import {
+  privacyCanErase,
+  privacyConsent,
+  privacyCurrent,
+  privacyLeadFields,
+  privacySection,
+  privacySectionCount,
+  privacySubject,
+} from '@/app/lib/native';
 
 import { EraseSubjectDataButton } from './EraseSubjectDataButton';
 import { ExportSubjectDataButton } from './ExportSubjectDataButton';
@@ -77,19 +86,17 @@ function Field({ label, value }: Readonly<{ label: string; value: string | null 
 }
 
 function LeadSection({ lead }: Readonly<{ lead: SubjectLead }>) {
+  const fields = privacyLeadFields(lead, formatDate);
   return (
     <div className="space-y-4">
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Field label="Name" value={lead.name} />
-        <Field label="Company" value={lead.company} />
-        <Field label="Phone" value={lead.phone} />
-        <Field label="First seen" value={formatDate(lead.createdAt)} />
-        <Field
-          label="Newsletter"
-          value={lead.newsletterConsent ? 'Subscribed' : 'Not subscribed'}
-        />
-        <Field label="Consent captured" value={lead.consentAt && formatDate(lead.consentAt)} />
-        <Field label="Consent source" value={lead.consentSource} />
+        <Field {...fields[0]} />
+        <Field {...fields[1]} />
+        <Field {...fields[2]} />
+        <Field {...fields[3]} />
+        <Field {...fields[4]} />
+        <Field {...fields[5]} />
+        <Field {...fields[6]} />
       </dl>
 
       <div>
@@ -136,17 +143,7 @@ function ConsentSection({ records }: Readonly<{ records: SubjectConsentRecord[] 
           <ul className="mt-1 space-y-1">
             {s.events.map((e, i) => (
               <li key={`${s.id}-${i}`} className="text-sm text-[color:var(--ink-muted)]">
-                {formatDate(e.at)} · {e.category} ·{' '}
-                <span
-                  className={
-                    e.granted
-                      ? 'text-[color:var(--avatar-green-ink)]'
-                      : 'text-[color:var(--danger-text)]'
-                  }
-                >
-                  {e.granted ? 'granted' : 'withdrawn'}
-                </span>{' '}
-                · {e.source}
+                {formatDate(e.at)} · {e.category} · <span {...privacyConsent(e)} /> · {e.source}
                 {e.policyVersion ? ` · policy ${e.policyVersion}` : ''}
               </li>
             ))}
@@ -167,7 +164,7 @@ function RequestsSection({
         <li key={r.id} className="text-sm text-[color:var(--ink-muted)]">
           {formatDate(r.receivedAt)} · {describeDataRequestType(r.type)} ·{' '}
           {describeDataRequestStatus(r.status)} · due {formatDate(r.dueAt)}
-          {r.id === currentId && (
+          {privacyCurrent(r.id, currentId) && (
             <span className="ml-2 text-xs text-[color:var(--ink-faint)]">(this request)</span>
           )}
           {r.notes && <p className="text-xs text-[color:var(--ink-muted)]">{r.notes}</p>}
@@ -178,25 +175,26 @@ function RequestsSection({
 }
 
 function LeadBody({ lead }: Readonly<{ lead: SubjectDataExport['lead'] }>) {
-  if (isSectionError(lead)) return <SectionError />;
-  if (lead === null) return <Empty what="this address is not a marketing lead" />;
-  return <LeadSection lead={lead} />;
+  const section = privacySection('lead', lead, isSectionError);
+  if (section.kind === 'error') return <SectionError />;
+  if (section.kind === 'empty') return <Empty what={section.what} />;
+  return <LeadSection lead={section.value} />;
 }
 
 function ConsentBody({ consent }: Readonly<{ consent: SubjectDataExport['consent'] }>) {
-  if (isSectionError(consent)) return <SectionError />;
-  if (consent.length === 0) {
-    return <Empty what="no consent decisions are linked to this address" />;
-  }
-  return <ConsentSection records={consent} />;
+  const section = privacySection('consent', consent, isSectionError);
+  if (section.kind === 'error') return <SectionError />;
+  if (section.kind === 'empty') return <Empty what={section.what} />;
+  return <ConsentSection records={section.value} />;
 }
 
 function RequestsBody({
   requests,
   currentId,
 }: Readonly<{ requests: SubjectDataExport['dataRequests']; currentId: string }>) {
-  if (isSectionError(requests)) return <SectionError />;
-  return <RequestsSection requests={requests} currentId={currentId} />;
+  const section = privacySection('dataRequests', requests, isSectionError);
+  if (section.kind === 'error') return <SectionError />;
+  return <RequestsSection requests={section.value} currentId={currentId} />;
 }
 
 /**
@@ -210,10 +208,8 @@ export default async function SubjectRecordPage({
   await requireSuperAdmin('page');
 
   const { id } = await params;
-  const request = await getDataRequest(id);
-  if (!request) notFound();
-
-  const data = await collectSubjectData(request.subjectEmail);
+  const { request, email } = privacySubject(await getDataRequest(id), notFound);
+  const data = await collectSubjectData(email);
 
   return (
     <div className="space-y-6 p-6">
@@ -239,7 +235,7 @@ export default async function SubjectRecordPage({
           <ExportSubjectDataButton requestId={request.id} />
           {/* Only on a request that asked for one: the action refuses on any
               other type anyway, and offering it would invite a mis-click. */}
-          {request.type === 'erasure' && <EraseSubjectDataButton requestId={request.id} />}
+          {privacyCanErase(request.type) && <EraseSubjectDataButton requestId={request.id} />}
         </div>
       </header>
 
@@ -247,16 +243,13 @@ export default async function SubjectRecordPage({
         <LeadBody lead={data.lead} />
       </Section>
 
-      <Section
-        title="Consent ledger"
-        count={isSectionError(data.consent) ? undefined : data.consent.length}
-      >
+      <Section title="Consent ledger" count={privacySectionCount(data, 'consent', isSectionError)}>
         <ConsentBody consent={data.consent} />
       </Section>
 
       <Section
         title="Rights requests from this address"
-        count={isSectionError(data.dataRequests) ? undefined : data.dataRequests.length}
+        count={privacySectionCount(data, 'dataRequests', isSectionError)}
       >
         <RequestsBody requests={data.dataRequests} currentId={request.id} />
       </Section>

@@ -1,0 +1,209 @@
+use crate::privacypages::{self, STATS};
+use neon::prelude::*;
+
+type Val<'a> = Handle<'a, JsValue>;
+
+fn truthy<'a>(cx: &mut FunctionContext<'a>, value: Val<'a>) -> NeonResult<bool> {
+    let receiver = cx.undefined();
+    Ok(cx
+        .global::<JsFunction>("Boolean")?
+        .call(cx, receiver, [value])?
+        .downcast_or_throw::<JsBoolean, _>(cx)?
+        .value(cx))
+}
+
+#[neon::export]
+fn privacy_contact<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let link = cx.argument::<JsObject>(0)?;
+    let id = link.get_value(cx, "fromContact")?;
+    if !truthy(cx, id)? {
+        return Ok(cx.undefined().upcast());
+    }
+    let lookup = cx.argument::<JsFunction>(1)?;
+    let receiver = cx.undefined();
+    let id = link.get_value(cx, "fromContact")?;
+    lookup.call(cx, receiver, [id])
+}
+
+#[neon::export]
+fn privacy_prefill<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+    let email = cx.argument::<JsValue>(0)?;
+    let kind = cx.argument::<JsValue>(1)?;
+    let subject = if email.is_a::<JsNull, _>(cx) {
+        cx.undefined().upcast()
+    } else {
+        email
+    };
+    super::export_row(cx, vec![("subjectEmail", subject), ("type", kind)])
+}
+
+#[neon::export]
+fn privacy_register_reads<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray> {
+    let now = cx.argument::<JsValue>(0)?;
+    let list = cx.argument::<JsFunction>(1)?;
+    let stats = cx.argument::<JsFunction>(2)?;
+    let receiver = cx.undefined();
+    let rows = list.call(cx, receiver, [])?;
+    let counts = stats.call(cx, receiver, [now])?;
+    let reads = JsArray::new(cx, 2);
+    reads.set(cx, 0, rows)?;
+    reads.set(cx, 1, counts)?;
+    Ok(reads)
+}
+
+#[neon::export]
+fn privacy_stat<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+    let stats = cx.argument::<JsObject>(0)?;
+    let index = cx.argument::<JsNumber>(1)?.value(cx) as usize;
+    let Some(&(key, label)) = STATS.get(index) else {
+        return cx.throw_range_error("Unknown statistic");
+    };
+    let receiver = cx.undefined();
+    let raw = stats.get_value(cx, key)?;
+    let value = cx
+        .global::<JsFunction>("String")?
+        .call(cx, receiver, [raw])?;
+    let overdue = if key == "overdue" {
+        let count = stats.get_value(cx, key)?;
+        cx.global::<JsFunction>("Number")?
+            .call(cx, receiver, [count])?
+            .downcast_or_throw::<JsNumber, _>(cx)?
+            .value(cx)
+    } else {
+        0.0
+    };
+    let mut fields = vec![("label", cx.string(label).upcast()), ("value", value)];
+    if let Some(tone) = privacypages::tone(key, overdue) {
+        fields.push(("tone", cx.string(tone).upcast()));
+    }
+    super::export_row(cx, fields)
+}
+
+#[neon::export]
+fn privacy_subject<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+    let request = cx.argument::<JsValue>(0)?;
+    if !truthy(cx, request)? {
+        let missing = cx.argument::<JsFunction>(1)?;
+        let receiver = cx.undefined();
+        missing.call(cx, receiver, [])?;
+        return cx.throw_error("Missing request");
+    }
+    let email = request
+        .downcast_or_throw::<JsObject, _>(cx)?
+        .get_value(cx, "subjectEmail")?;
+    super::export_row(cx, vec![("request", request), ("email", email)])
+}
+
+#[neon::export]
+fn privacy_can_erase(cx: &mut FunctionContext) -> NeonResult<bool> {
+    let value = cx.argument::<JsValue>(0)?;
+    Ok(privacypages::can_erase(super::string(cx, value).as_deref()))
+}
+
+#[neon::export]
+fn privacy_current(cx: &mut FunctionContext) -> NeonResult<bool> {
+    let id = cx.argument::<JsValue>(0)?;
+    let current = cx.argument::<JsValue>(1)?;
+    Ok(id.strict_equals(cx, current))
+}
+
+fn failed<'a>(cx: &mut FunctionContext<'a>, section: Val<'a>) -> NeonResult<bool> {
+    let check = cx.argument::<JsFunction>(2)?;
+    let receiver = cx.undefined();
+    Ok(check
+        .call(cx, receiver, [section])?
+        .downcast_or_throw::<JsBoolean, _>(cx)?
+        .value(cx))
+}
+
+#[neon::export]
+fn privacy_section_count<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let data = cx.argument::<JsObject>(0)?;
+    let key = cx.argument::<JsString>(1)?;
+    let section = data.get_value(cx, key)?;
+    if failed(cx, section)? {
+        return Ok(cx.undefined().upcast());
+    }
+    data.get::<JsObject, _, _>(cx, key)?.get_value(cx, "length")
+}
+
+#[neon::export]
+fn privacy_section<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+    let key = cx.argument::<JsString>(0)?.value(cx);
+    let value = cx.argument::<JsValue>(1)?;
+    let fields = if failed(cx, value)? {
+        vec![("kind", cx.string("error").upcast())]
+    } else {
+        let count = if key == "consent" {
+            value
+                .downcast_or_throw::<JsObject, _>(cx)?
+                .get_value(cx, "length")?
+                .downcast::<JsNumber, _>(cx)
+                .ok()
+                .map(|n| n.value(cx))
+        } else {
+            None
+        };
+        match privacypages::empty_section(&key, value.is_a::<JsNull, _>(cx), count) {
+            Some(what) => vec![
+                ("kind", cx.string("empty").upcast()),
+                ("what", cx.string(what).upcast()),
+            ],
+            None => vec![("kind", cx.string("content").upcast()), ("value", value)],
+        }
+    };
+    super::export_row(cx, fields)
+}
+
+#[neon::export]
+fn privacy_lead_fields<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray> {
+    let lead = cx.argument::<JsObject>(0)?;
+    let format = cx.argument::<JsFunction>(1)?;
+    let receiver = cx.undefined();
+    let name = lead.get_value(cx, "name")?;
+    let company = lead.get_value(cx, "company")?;
+    let phone = lead.get_value(cx, "phone")?;
+    let created = lead.get_value(cx, "createdAt")?;
+    let first = format.call(cx, receiver, [created])?;
+    let consent = lead.get_value(cx, "newsletterConsent")?;
+    let subscribed = truthy(cx, consent)?;
+    let mut captured = lead.get_value(cx, "consentAt")?;
+    if truthy(cx, captured)? {
+        let date = lead.get_value(cx, "consentAt")?;
+        captured = format.call(cx, receiver, [date])?;
+    }
+    let fields = [
+        ("Name", name),
+        ("Company", company),
+        ("Phone", phone),
+        ("First seen", first),
+        (
+            "Newsletter",
+            cx.string(privacypages::newsletter(subscribed)).upcast(),
+        ),
+        ("Consent captured", captured),
+        ("Consent source", lead.get_value(cx, "consentSource")?),
+    ];
+    let rows = JsArray::new(cx, fields.len());
+    for (index, (label, value)) in fields.into_iter().enumerate() {
+        let label = cx.string(label);
+        let row = super::export_row(cx, vec![("label", label.upcast()), ("value", value)])?;
+        rows.set(cx, index as u32, row)?;
+    }
+    Ok(rows)
+}
+
+#[neon::export]
+fn privacy_consent<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+    let event = cx.argument::<JsObject>(0)?;
+    let flag = event.get_value(cx, "granted")?;
+    let (_, class) = privacypages::consent(truthy(cx, flag)?);
+    let flag = event.get_value(cx, "granted")?;
+    let (label, _) = privacypages::consent(truthy(cx, flag)?);
+    let class = cx.string(class);
+    let label = cx.string(label);
+    super::export_row(
+        cx,
+        vec![("className", class.upcast()), ("children", label.upcast())],
+    )
+}
