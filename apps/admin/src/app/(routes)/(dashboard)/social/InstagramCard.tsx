@@ -73,7 +73,10 @@ export function InstagramLapsed({
         The connection to <span className="font-medium text-ink">{label}</span> lapsed on{' '}
         {formatDate(connection.expiresAt)}. Nothing can be posted until it is connected again.
       </p>
-      <ConnectButton endpoint="/api/social/instagram/connect" network="Instagram" />
+      <div className="flex flex-wrap items-center gap-3">
+        <ConnectButton endpoint="/api/social/instagram/connect" network="Instagram" />
+        <DisconnectButton accountLabel={label} platform="instagram" />
+      </div>
     </section>
   );
 }

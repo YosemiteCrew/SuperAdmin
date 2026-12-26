@@ -168,7 +168,9 @@ export default async function HealthPage() {
   const health = await collectSystemHealth();
   const now = getServerTimestamp();
 
-  const servicesUp = health.supertokens.status === 'ok';
+  // A failed read of stored submissions is an outage, not a setup gap.
+  const servicesUp =
+    health.supertokens.status === 'ok' && health.contactIntake.newestSubmissionAt !== 'unavailable';
   // An intake with no key refuses every submission, so the panel is not fully
   // working even though every service answers.
   const intakeReady = health.contactIntake.keyConfigured && health.consentIntake.keyConfigured;

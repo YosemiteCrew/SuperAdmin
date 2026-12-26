@@ -100,6 +100,18 @@ describe('System Health page contact intake', () => {
     expect(screen.getByText('Not configured')).toBeInTheDocument();
   });
 
+  it('reports unreadable stored submissions as degraded even with both keys set', async () => {
+    collectSystemHealthMock.mockResolvedValueOnce({
+      ...HEALTH,
+      contactIntake: { keyConfigured: true, newestSubmissionAt: 'unavailable' },
+    });
+
+    render(await HealthPage());
+
+    expect(screen.getByText('Degraded')).toBeInTheDocument();
+    expect(screen.queryByText('All systems operational')).not.toBeInTheDocument();
+  });
+
   it('reports a service that is down as degraded', async () => {
     collectSystemHealthMock.mockResolvedValueOnce({
       ...HEALTH,

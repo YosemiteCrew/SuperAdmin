@@ -120,6 +120,7 @@ describe('Instagram card', () => {
     expect(screen.getByText('@yosemite_crew')).toBeInTheDocument();
     expect(screen.getByText(/lapsed on/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Connect Instagram' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /disconnect/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Post to Instagram' })).not.toBeInTheDocument();
   });
 
