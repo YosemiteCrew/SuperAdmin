@@ -25,6 +25,7 @@ mod directory;
 mod directorysearch;
 mod downloads;
 mod evaluation;
+mod forbidden;
 mod health;
 mod healthpage;
 mod history;

@@ -27,6 +27,7 @@ pub mod deadlines;
 pub mod directory;
 pub mod directorysearch;
 pub mod evaluation;
+pub mod forbidden;
 pub mod health;
 pub mod healthpage;
 pub mod history;

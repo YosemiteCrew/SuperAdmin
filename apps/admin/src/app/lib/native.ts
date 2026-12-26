@@ -395,6 +395,11 @@ interface NativeApi {
     fields: [boolean, boolean, boolean],
     keyUsable: boolean
   ): string[];
+  forbiddenPage(
+    create: typeof import('react').createElement,
+    icon: typeof import('react-icons/io5').IoLockClosedOutline,
+    signOut: React.ComponentType
+  ): React.ReactElement;
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1513,6 +1518,7 @@ export const {
   mailChanged,
   socialConfigReady,
   socialConfigMissing,
+  forbiddenPage,
   invitePresentation,
   inviteReturnTo,
   accountNotification,
