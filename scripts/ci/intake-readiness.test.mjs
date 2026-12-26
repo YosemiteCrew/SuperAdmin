@@ -5,7 +5,16 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const SCRIPT = path.join(import.meta.dirname, 'intake-readiness.mjs');
+const command = [
+  'run',
+  '--quiet',
+  '--locked',
+  '--manifest-path',
+  path.resolve(import.meta.dirname, '../../apps/admin/Cargo.toml'),
+  '--bin',
+  'intake-readiness',
+  '--',
+];
 const SHA = '13e8eb9b0d61ecc7be4c06753a7f4057d703f79c';
 const OLDER = 'acba2636cf3e2f0a344e19ed7581ed6d3c8bc31f';
 
@@ -13,9 +22,9 @@ function run(body, expected = SHA, required) {
   const dir = mkdtempSync(path.join(tmpdir(), 'intake-readiness-'));
   const file = path.join(dir, 'health.json');
   writeFileSync(file, typeof body === 'string' ? body : JSON.stringify(body));
-  const args = [SCRIPT, file, expected];
+  const args = [...command, file, expected];
   if (required !== undefined) args.push('--require', required);
-  const result = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  const result = spawnSync('cargo', args, { encoding: 'utf8' });
   rmSync(dir, { recursive: true, force: true });
   return result;
 }
@@ -140,7 +149,7 @@ test('intake values other than configured are treated as not configured', () => 
 });
 
 test('missing CLI arguments are exit 2 with usage', () => {
-  const result = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8' });
+  const result = spawnSync('cargo', command, { encoding: 'utf8' });
   assert.equal(result.status, 2);
   assert.match(result.stderr, /usage/);
 });

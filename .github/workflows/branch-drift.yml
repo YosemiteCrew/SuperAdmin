@@ -10,8 +10,7 @@ name: Branch drift
 # On every pull request into main, after every push to main, once a day, and
 # on demand, `dev contains main` fails while main holds a commit that dev
 # lacks, and lists those commits. It stays red until main is merged back into
-# dev, so nothing else reaches main before the two branches agree again. scripts/ci/branch-drift.sh does
-# the comparison.
+# dev, so nothing else reaches main before the two branches agree again.
 #
 # A pull request that changes the script, its tests or this file runs the tests.
 
@@ -72,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --quiet origin main dev
-          bash scripts/ci/branch-drift.sh origin/main origin/dev
+          cargo run --quiet --locked --manifest-path apps/admin/Cargo.toml --bin branch-drift -- origin/main origin/dev
 
   tests:
     name: Branch drift tests

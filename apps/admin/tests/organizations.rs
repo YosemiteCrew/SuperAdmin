@@ -1,0 +1,76 @@
+use superadmin::organizations::{
+    Business, Counts, counts, matching, oldest_first, parse_filter, state, waiting_label,
+};
+
+fn directory() -> [Business; 4] {
+    [
+        ("Oak", true, false),
+        ("Åland", true, true),
+        ("Oak West", false, true),
+        ("Oak East", false, false),
+    ]
+    .map(|(name, is_active, is_verified)| Business {
+        name: name.into(),
+        is_active,
+        is_verified,
+    })
+}
+
+#[test]
+fn suspension_takes_precedence_in_badges_and_totals() {
+    assert_eq!(state(false, true), "suspended");
+    assert_eq!(state(false, false), "suspended");
+    assert_eq!(state(true, false), "pending");
+    assert_eq!(state(true, true), "verified");
+    assert_eq!(
+        counts(&directory()),
+        Counts {
+            all: 4,
+            pending: 1,
+            verified: 1,
+            suspended: 2
+        }
+    );
+    assert_eq!(counts(&[]), Counts::default());
+}
+
+#[test]
+fn limits_filters_to_known_choices_and_preserves_input_order() {
+    let rows = directory();
+    for choice in ["pending", "verified", "suspended", "all"] {
+        assert_eq!(parse_filter(choice), choice);
+    }
+    assert_eq!(parse_filter("Verified"), "all");
+    assert_eq!(parse_filter(""), "all");
+    assert_eq!(matching(&rows, "all", ""), [0, 1, 2, 3]);
+    assert_eq!(matching(&rows, "suspended", " \tOAK\u{feff}"), [2, 3]);
+    assert_eq!(matching(&rows, "verified", "åla"), [1]);
+    assert_eq!(matching(&rows, "pending", ""), [0]);
+    assert!(matching(&rows, "verified", "Oak").is_empty());
+}
+
+#[test]
+fn keeps_equal_dates_stable_and_unreadable_dates_last() {
+    assert_eq!(
+        oldest_first(&[None, Some(99), Some(-1), None, Some(99), Some(0)]),
+        [2, 5, 1, 4, 0, 3]
+    );
+    assert!(oldest_first(&[]).is_empty());
+}
+
+#[test]
+fn counts_only_complete_days_in_the_waiting_label() {
+    let created = 100_000_000.0;
+    for (elapsed, label) in [
+        (-1.0, "Waiting less than a day"),
+        (0.0, "Waiting less than a day"),
+        (86_399_999.0, "Waiting less than a day"),
+        (86_400_000.0, "Waiting 1 day"),
+        (172_799_999.0, "Waiting 1 day"),
+        (172_800_000.0, "Waiting 2 days"),
+        (f64::INFINITY, "Waiting Infinity days"),
+    ] {
+        assert_eq!(waiting_label(created, created + elapsed), label);
+    }
+    assert_eq!(waiting_label(f64::NAN, created), "Waiting");
+}

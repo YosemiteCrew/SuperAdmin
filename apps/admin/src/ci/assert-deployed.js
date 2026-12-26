@@ -16,6 +16,8 @@
  * an assertion whose exhausted state reads like success asserts nothing.
  */
 
+const fs = process.getBuiltinModule('node:fs');
+
 const DEFAULTS = { timeout: 720, interval: 15 };
 
 function parseArgs(argv) {
@@ -41,7 +43,7 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/;
  * a swap, and a partially deployed app can answer with an older body. The
  * caller retries on a reason and only the deadline is fatal.
  */
-async function readDeployedSha(url) {
+async function readDeployedSha(url, expected) {
   let response;
   try {
     response = await fetch(url, { headers: { 'cache-control': 'no-cache' } });
@@ -79,6 +81,9 @@ async function readDeployedSha(url) {
     // itself, which stays wrong however long we wait.
     return { sha: null, reason: `buildSha is not an object name (${JSON.stringify(sha)})` };
   }
+  if (sha === expected && process.env.EMIT_DEPLOYED_HEALTH === '1') {
+    fs.writeFileSync(3, JSON.stringify(body));
+  }
   return { sha, reason: null };
 }
 
@@ -109,7 +114,7 @@ async function main(argv = process.argv.slice(2)) {
   // request rather than a full interval.
   for (;;) {
     attempts += 1;
-    last = await readDeployedSha(url);
+    last = await readDeployedSha(url, expected);
     const seen = (last.sha ?? `- (${last.reason})`).replace(/[\n\r]/g, '_');
     const remaining = Math.max(0, Math.round((deadline - Date.now()) / 1000));
     console.log(`  attempt ${attempts}  deployed ${seen}  ${remaining}s left`);

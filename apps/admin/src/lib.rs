@@ -1,0 +1,22 @@
+pub mod audit;
+pub mod consent;
+pub mod contact;
+pub mod csv;
+#[cfg(feature = "node")]
+mod node;
+
+fn js_space(c: char) -> bool {
+    c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())
+}
+
+pub fn trim(value: &str) -> &str {
+    value.trim_matches(js_space)
+}
+
+fn text(input: Option<&str>, max: usize) -> Option<&str> {
+    let value = trim(input?);
+    (!value.is_empty() && value.encode_utf16().count() <= max).then_some(value)
+}
+pub mod organizations;
+pub mod signals;
+pub mod users;

@@ -61,6 +61,17 @@ describe('POST /api/consent', () => {
     expect(recordMock).not.toHaveBeenCalled();
   });
 
+  it('keeps a null document distinct from a missing decision', async () => {
+    await expect(POST(req(null))).rejects.toMatchObject({ name: 'TypeError' });
+    expect(recordMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a scalar document without recording a decision', async () => {
+    const res = await POST(req(false));
+    expect(res.status).toBe(400);
+    expect(recordMock).not.toHaveBeenCalled();
+  });
+
   it('records a valid submission and passes the user-agent through', async () => {
     const res = await POST(req(VALID, { 'x-consent-key': 'secret-key', 'user-agent': 'App/1.0' }));
     expect(res.status).toBe(200);

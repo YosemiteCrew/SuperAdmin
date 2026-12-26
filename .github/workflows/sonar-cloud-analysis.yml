@@ -24,7 +24,7 @@ env:
   # Real values are set at deploy time per environment.
   NEXT_PUBLIC_APP_ORIGIN: http://localhost:3000
   SUPERTOKENS_CONNECTION_URI: https://placeholder.supertokens.io
-  SUPERTOKENS_API_KEY: placeholder-ci-key
+  SUPERTOKENS_API_KEY: ${{ format('ci-{0}-{1}', github.run_id, github.run_attempt) }}
   SUPERADMIN_BOOTSTRAP_EMAILS: admin@example.com
 
 jobs:
@@ -97,7 +97,7 @@ jobs:
         with:
           run_install: false
 
-      - run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_ENV
+      - run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_ENV"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -110,7 +110,19 @@ jobs:
 
       - name: Run tests with coverage
         working-directory: apps/admin
-        run: pnpm test:coverage
+        run: |
+          rustup component add llvm-tools-preview
+          cargo install cargo-llvm-cov --locked --version 0.9.4
+          cargo llvm-cov show-env --sh > "$RUNNER_TEMP/coverage-env"
+          source "$RUNNER_TEMP/coverage-env"
+          pnpm test:coverage
+          cargo test --locked
+          node --test --test-concurrency=1 \
+            ../../scripts/ci/branch-drift.test.mjs \
+            ../../scripts/ci/fold-traffic.test.mjs \
+            ../../scripts/ci/intake-readiness.test.mjs \
+            ../../scripts/ci/release-tag.test.mjs
+          cargo llvm-cov report --object native/index.node --fail-under-lines 95 --lcov --output-path coverage/rust.lcov
 
       - name: Sonar Scan
         uses: SonarSource/sonarqube-scan-action@ba9859eae8dd6bd29e412f25ddbbef3d032000f4 # v8.2.2

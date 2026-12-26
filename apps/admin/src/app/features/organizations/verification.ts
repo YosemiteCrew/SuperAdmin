@@ -1,3 +1,5 @@
+import { businessState } from '@/app/lib/native';
+
 import type { SuperAdminOrganization } from './types';
 
 export type VerificationState = 'pending' | 'verified' | 'suspended';
@@ -10,8 +12,7 @@ export type VerificationState = 'pending' | 'verified' | 'suspended';
 export function verificationState(
   org: Pick<SuperAdminOrganization, 'isVerified' | 'isActive'>
 ): VerificationState {
-  if (!org.isActive) return 'suspended';
-  return org.isVerified ? 'verified' : 'pending';
+  return businessState(Boolean(org.isActive), Boolean(org.isVerified));
 }
 
 /**

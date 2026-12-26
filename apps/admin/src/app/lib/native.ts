@@ -1,0 +1,94 @@
+import 'server-only';
+
+import type { AuditFilterOptions } from '@/app/features/audit/filter';
+import type { AuditEvent } from '@/app/features/audit/types';
+import type { ConsentSubmission } from '@/app/features/consent/types';
+import type { ContactSubmission } from '@/app/features/contact/intake';
+import type { DataRequestSignal } from '@/app/features/contact/dataRequestSignal';
+import type { RequestType } from '@/app/features/dataRequests/types';
+import type { OrgFilter } from '@/app/features/organizations/filter';
+import type { SuperAdminOrganization } from '@/app/features/organizations/types';
+import type { VerificationState } from '@/app/features/organizations/verification';
+import type { UserTypeFilter } from '@/app/features/users/filter';
+
+type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
+
+interface NativeApi {
+  requestSignals(subject: string, message: string): DataRequestSignal[];
+  requestLink(
+    params: Readonly<{ fromContact?: string | string[]; type?: string | string[] }>
+  ): [string | null, RequestType | null];
+  userFilter(value: string): UserTypeFilter;
+  userMethods(filter: UserTypeFilter): string[] | null;
+  isMobileAppUser(methods: readonly string[]): boolean;
+  businessState(active: boolean, verified: boolean): VerificationState;
+  organizationFilter(value: string): OrgFilter;
+  matchingOrganizations(rows: Business[], state: OrgFilter, search: string): number[];
+  countOrganizations(rows: Business[]): Record<OrgFilter, number>;
+  approvalOrder(created: number[]): number[];
+  businessWait(created: number, now: number): string;
+  filterAuditEvents(events: AuditEvent[], options: AuditFilterOptions): AuditEvent[];
+  auditSearch(value: string): string;
+  auditPage(
+    total: number,
+    requested: number,
+    size: number
+  ): {
+    page: number;
+    totalPages: number;
+    start: number;
+    end: number;
+  };
+  escapeCsvField(value: string): string;
+  rowsToCsv(headers: readonly string[], rows: string[][]): string;
+  usersCsv(rows: [string, string, string, string, string][]): string;
+  auditCsv(rows: [string, string, string, string, string, string][]): string;
+
+  parseConsentSubmission(
+    body: Record<string, unknown>,
+    userAgent?: string
+  ): ConsentSubmission | null;
+
+  parseContact(body: Record<string, unknown>): Omit<ContactSubmission, 'submittedAt'> | null;
+  isHoneypotTripped(body: Record<string, unknown>): boolean;
+  contactLimits(): Readonly<{
+    email: number;
+    name: number;
+    company: number;
+    phone: number;
+    subject: number;
+    message: number;
+    sourceUrl: number;
+    sourceRequestId: number;
+  }>;
+}
+
+const load = process.getBuiltinModule('node:module').createRequire(`${process.cwd()}/package.json`);
+const native: NativeApi = load(
+  process.env.NODE_ENV === 'production' ? './.next/server/superadmin.node' : './native/index.node'
+);
+
+export const {
+  requestSignals,
+  requestLink,
+  userFilter,
+  userMethods,
+  isMobileAppUser,
+  businessState,
+  organizationFilter,
+  matchingOrganizations,
+  countOrganizations,
+  approvalOrder,
+  businessWait,
+  filterAuditEvents,
+  auditSearch,
+  auditPage,
+  contactLimits,
+  isHoneypotTripped,
+  parseContact,
+  parseConsentSubmission,
+  auditCsv,
+  usersCsv,
+  escapeCsvField,
+  rowsToCsv,
+} = native;
