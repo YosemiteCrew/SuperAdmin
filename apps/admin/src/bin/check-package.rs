@@ -1,3 +1,5 @@
+#[path = "check-package/bindings.rs"]
+mod bindings;
 #[path = "check-package/exports.rs"]
 mod exports;
 #[path = "check-package/routes.rs"]
@@ -15,6 +17,7 @@ const CALL: &str = r#"
   const results = routed ? await exercise() : [];
   const file = process.cwd() + '/' + process.argv[1];
   const addon = routed ? require.cache[file].exports : require(file);
+  const functions = Object.getOwnPropertyNames(addon).filter(name => typeof addon[name] === 'function');
   const calls = JSON.parse(process.argv[2]);
   const exportCalls = JSON.parse(process.argv[4], (_, value) => {
     if (value && Object.hasOwn(value, '$date')) return new Date(value.$date);
@@ -51,7 +54,7 @@ const CALL: &str = r#"
     }
     return fields;
   });
-  process.stdout.write(JSON.stringify([results, submissions, reports]));
+  process.stdout.write(JSON.stringify([functions, results, submissions, reports]));
 })().catch(error => { console.error(error.message); process.exitCode = 1; });
 "#;
 
@@ -112,8 +115,9 @@ fn verify(node: &Path, root: &Path, routed: bool) -> io::Result<()> {
             "Cannot load packaged submissions and downloads",
         ));
     }
-    let (pages, submissions, reports): (Value, Value, Vec<Value>) =
+    let (functions, pages, submissions, reports): (Vec<String>, Value, Value, Vec<Value>) =
         serde_json::from_slice(&output.stdout)?;
+    bindings::verify(&functions)?;
     let expected = json!([
         {"email":"reader@example.test", "message":"Test", "newsletterConsent":false},
         consent,
