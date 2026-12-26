@@ -267,6 +267,8 @@ type SystemRow = { label: string } & (
   | { source: 'text'; value: string }
 );
 
+type ActionStage = 'session' | 'present' | 'panel' | 'mfa' | 'role' | 'enabled';
+
 interface NativeApi {
   analyticsQuery(): { tenantId: 'public'; limit: number };
   analyticsActivity(
@@ -491,6 +493,11 @@ interface NativeApi {
   ): SystemHealth;
   validEmailShape(shape: string): boolean;
   systemInfoRows(hasEnv: boolean, hasBuild: boolean, configured: boolean): SystemRow[];
+  actionGuard(
+    checks: [ActionStage, boolean][]
+  ):
+    | { kind: 'check'; next: ActionStage | 'lookup' }
+    | { kind: 'deny'; status: 401 | 403 | 500; error: string };
   documentView(): {
     titlePrefix: string;
     description: string;
@@ -1635,6 +1642,7 @@ export const {
   systemReport,
   validEmailShape,
   systemInfoRows,
+  actionGuard,
   documentView,
   skipLink,
   invitePresentation,

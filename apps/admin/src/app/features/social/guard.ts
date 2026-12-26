@@ -11,7 +11,7 @@ import {
   isPanelSession,
   isSuperAdminUser,
 } from '@/app/config/backend';
-import { isMfaComplete, sameAppOrigin } from '@/app/lib/native';
+import { actionGuard, isMfaComplete, sameAppOrigin } from '@/app/lib/native';
 import { publicEnv } from '@/app/config/env.public';
 
 export interface AdminActor {
@@ -30,24 +30,39 @@ export function withSuperAdmin(
 ): Promise<Response> {
   ensureSuperTokensInit();
   return withSession(request, async (error, session) => {
-    if (error) return NextResponse.json({ error: 'Session error' }, { status: 500 });
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const checks: Parameters<typeof actionGuard>[0] = [];
+    type Stage = (typeof checks)[number][0];
+
+    function check(stage: Stage, passed: boolean, expected: Stage | 'lookup') {
+      checks.push([stage, passed]);
+      const decision = actionGuard(checks);
+      if (decision.kind === 'deny') {
+        return NextResponse.json({ error: decision.error }, { status: decision.status });
+      }
+      if (!passed || decision.kind !== 'check' || decision.next !== expected) {
+        throw new Error('Unexpected action guard decision');
+      }
+      return null;
+    }
+
+    const failure = check('session', !error, 'present');
+    if (failure) return failure;
+    const missing = check('present', Boolean(session), 'panel');
+    if (missing) return missing;
+    if (!session) throw new Error('Missing session');
 
     const payload = session.getAccessTokenPayload() as Record<string, unknown>;
-    if (!(await isPanelSession(payload))) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    if (!isMfaComplete(payload)) {
-      return NextResponse.json({ error: 'Second factor required' }, { status: 403 });
-    }
+    const panel = check('panel', (await isPanelSession(payload)) === true, 'mfa');
+    if (panel) return panel;
+    const factor = check('mfa', isMfaComplete(payload) === true, 'role');
+    if (factor) return factor;
 
     const userId = session.getUserId();
-    if (!(await isSuperAdminUser(userId))) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-    if (await isDisabledOrUnknown(userId)) {
-      return NextResponse.json({ error: 'Account disabled' }, { status: 403 });
-    }
+    if (typeof userId !== 'string' || !userId) throw new Error('Missing session user');
+    const role = check('role', (await isSuperAdminUser(userId)) === true, 'enabled');
+    if (role) return role;
+    const account = check('enabled', (await isDisabledOrUnknown(userId)) === false, 'lookup');
+    if (account) return account;
 
     const user = await SuperTokens.getUser(userId);
     return handler({ userId, email: user?.emails[0] ?? userId });

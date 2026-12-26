@@ -1,6 +1,7 @@
 pub mod access;
 pub mod account_export;
 pub mod accountpolicy;
+pub mod actionguard;
 pub mod adminpage;
 pub mod adoption;
 pub mod analyticspage;
