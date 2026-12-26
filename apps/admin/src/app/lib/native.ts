@@ -447,6 +447,17 @@ interface NativeApi {
     result: unknown,
     conflict: new (id: string) => Error
   ): IntakeWork | null;
+  healthPage(
+    health: SystemHealth,
+    report: React.ReactElement,
+    create: typeof import('react').createElement
+  ): React.ReactElement;
+  healthReport(
+    health: SystemHealth,
+    now: number,
+    create: typeof import('react').createElement,
+    uptime: (seconds: number) => string
+  ): React.ReactElement;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -623,6 +634,8 @@ export const {
   intakePrepare,
   intakeStart,
   intakeNext,
+  healthPage,
+  healthReport,
   checkVideo,
   parsePostForm,
   parseReelForm,

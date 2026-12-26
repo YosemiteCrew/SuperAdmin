@@ -10,6 +10,7 @@ mod deadlines;
 mod directory;
 mod evaluation;
 mod health;
+mod healthpage;
 mod history;
 mod inbox;
 mod intake;

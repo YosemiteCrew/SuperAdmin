@@ -14,6 +14,7 @@ pub mod deadlines;
 pub mod directory;
 pub mod evaluation;
 pub mod health;
+pub mod healthpage;
 pub mod history;
 pub mod inbox;
 pub mod intake;
