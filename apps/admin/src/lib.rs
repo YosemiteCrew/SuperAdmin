@@ -27,3 +27,4 @@ pub mod signals;
 pub mod social;
 pub mod subject;
 pub mod users;
+pub mod views;

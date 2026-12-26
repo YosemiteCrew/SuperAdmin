@@ -73,6 +73,11 @@ interface NativeApi {
   projectSubjectRequest(row: object): SubjectDataRequest;
   projectAccountAudit(asTarget: boolean, event: AuditEvent): SubjectAuditEntry;
   reduceActorsToRole(value: unknown, spread: (source: object) => object): unknown;
+  missingPage(
+    standalone: boolean,
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default
+  ): React.ReactElement;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -151,6 +156,7 @@ export const {
   projectSubjectRequest,
   projectAccountAudit,
   reduceActorsToRole,
+  missingPage,
   checkVideo,
   parsePostForm,
   parseReelForm,

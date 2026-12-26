@@ -5,6 +5,7 @@ mod health;
 mod notifications;
 mod social;
 mod subject;
+mod views;
 use crate::{audit, consent, contact, csv, organizations, signals, users};
 use neon::prelude::*;
 use neon::types::extract::Json;
