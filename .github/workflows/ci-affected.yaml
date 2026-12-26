@@ -64,7 +64,7 @@ jobs:
         working-directory: apps/admin
         run: |
           cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
 
       - name: Test repository CI controls

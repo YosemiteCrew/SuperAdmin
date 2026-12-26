@@ -65,3 +65,4 @@ playwright/.cache/
 security/sbom/
 
 /apps/admin/target/
+/apps/admin/native/index.node

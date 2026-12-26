@@ -16,6 +16,10 @@ A production-quality, auth-first admin dashboard built on Next.js 16 (App Router
 
 ## Getting Started
 
+Install stable Rust with Cargo and a native linker before running the panel or its tests.
+The development, build and test commands compile the Rust module for consent submissions
+and CSV downloads. Restart the development server after editing Rust source.
+
 Copy `apps/admin/.env.example` to `apps/admin/.env.local` and fill in `SUPERTOKENS_CONNECTION_URI`,
 `SUPERTOKENS_API_KEY`, and `DATABASE_URL` first - the app throws on boot without them. For a local
 SuperTokens core + Postgres, `docker-compose.dev.yml` at the repo root starts both.

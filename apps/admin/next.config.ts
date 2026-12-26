@@ -27,6 +27,13 @@ const nextConfig: NextConfig = {
   // the CSP is `img-src 'self' data: blob:`, so a host allowed only here would
   // pass the optimizer and still be blocked by the browser. The test in
   // __tests__/config/remoteImages.test.ts fails if the two ever disagree.
+  serverExternalPackages: ['@superadmin/native'],
+  webpack(config, { nextRuntime }) {
+    if (nextRuntime === 'nodejs') {
+      config.externals.push({ '@superadmin/native': 'commonjs @superadmin/native' });
+    }
+    return config;
+  },
   experimental: {
     webpackMemoryOptimizations: true,
     serverSourceMaps: false,

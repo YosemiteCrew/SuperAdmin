@@ -14,6 +14,10 @@ State is local React (`useState`, Server Components, URL params). No client stat
 
 ## Quick start
 
+Install stable Rust with Cargo and a native linker before running the panel or its tests.
+The development, build and test commands compile the Rust module for consent submissions
+and CSV downloads. Restart the development server after editing Rust source.
+
 ```bash
 pnpm install
 cp apps/admin/.env.example apps/admin/.env.local

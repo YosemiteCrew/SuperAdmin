@@ -1,0 +1,6 @@
+{
+  "name": "@superadmin/native",
+  "private": true,
+  "main": "./index.node",
+  "types": "./index.d.ts"
+}

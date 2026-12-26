@@ -42,9 +42,11 @@ fn text(input: Option<&str>, max: usize) -> Option<&str> {
     (!value.is_empty() && value.encode_utf16().count() <= max).then_some(value)
 }
 
+pub const MAX_DECISIONS: usize = 8;
+
 fn decisions(input: &Value) -> Option<Vec<Decision>> {
     let items = input.as_array()?;
-    if !(1..=8).contains(&items.len()) {
+    if !(1..=MAX_DECISIONS).contains(&items.len()) {
         return None;
     }
     let mut result: Vec<Decision> = Vec::new();
