@@ -1,14 +1,18 @@
 import 'server-only';
 import { prisma } from '@superadmin/database';
 
-import { computeDueAtMs, partitionDataRequests } from '@/app/lib/native';
-
 import {
-  isDataRequestStatus,
-  RESPONSE_WINDOW_MONTHS,
-  type DataRequestStatus,
-  type RequestType,
-} from './types';
+  caseloadApplied,
+  caseloadConflict,
+  caseloadCounts,
+  caseloadCreate,
+  caseloadLookup,
+  caseloadTransition,
+  computeDueAtMs,
+  partitionDataRequests,
+} from '@/app/lib/native';
+
+import { RESPONSE_WINDOW_MONTHS, type DataRequestStatus, type RequestType } from './types';
 
 /**
  * The statutory deadline: receivedAt plus the one-month response window,
@@ -50,15 +54,15 @@ export interface CreateDataRequestInput {
  */
 export async function createDataRequest(input: CreateDataRequestInput) {
   const receivedAt = input.receivedAt ?? new Date();
-  return prisma.dataRequest.create({
-    data: {
-      subjectEmail: input.subjectEmail.trim().toLowerCase(),
-      type: input.type,
-      notes: input.notes?.trim() || null,
+  return prisma.dataRequest.create(
+    caseloadCreate(
+      input.subjectEmail.trim().toLowerCase(),
+      input.type,
+      input.notes?.trim(),
       receivedAt,
-      dueAt: computeDueAt(receivedAt),
-    },
-  });
+      computeDueAt(receivedAt)
+    )
+  );
 }
 
 /**
@@ -74,7 +78,7 @@ export async function listDataRequests() {
 
 /** One request by id, for the dossier view. Null when the id does not resolve. */
 export async function getDataRequest(id: string) {
-  return prisma.dataRequest.findUnique({ where: { id } });
+  return prisma.dataRequest.findUnique(caseloadLookup(id));
 }
 
 export interface UpdateStatusInput {
@@ -105,20 +109,12 @@ export async function updateDataRequestStatus(
   input: UpdateStatusInput
 ): Promise<UpdateStatusResult> {
   const now = input.now ?? new Date();
-  const fulfilledAt = input.status === 'fulfilled' ? now : null;
-  const { count } = await prisma.dataRequest.updateMany({
-    where: { id: { equals: input.id }, status: { equals: input.expectedStatus } },
-    data: {
-      status: input.status,
-      handledBy: input.handledBy,
-      fulfilledAt,
-    },
-  });
-  if (count > 0) return { ok: true };
+  const requested = input.status;
+  const { count } = await prisma.dataRequest.updateMany(caseloadTransition(requested, now, input));
+  if (caseloadApplied(Number(count))) return { ok: true };
 
-  const current = await prisma.dataRequest.findUnique({ where: { id: input.id } });
-  const currentStatus = current && isDataRequestStatus(current.status) ? current.status : null;
-  return { ok: false, currentStatus };
+  const current = await prisma.dataRequest.findUnique(caseloadLookup(input.id));
+  return caseloadConflict(current);
 }
 
 export interface DataRequestStats {
@@ -132,12 +128,11 @@ export interface DataRequestStats {
  * past their deadline — the ones a controller is legally exposed on.
  */
 export async function getDataRequestStats(now: Date = new Date()): Promise<DataRequestStats> {
+  const [all, active, late] = caseloadCounts(now);
   const [total, open, overdue] = await Promise.all([
-    prisma.dataRequest.count(),
-    prisma.dataRequest.count({ where: { status: { in: ['received', 'in_progress'] } } }),
-    prisma.dataRequest.count({
-      where: { status: { in: ['received', 'in_progress'] }, dueAt: { lt: now } },
-    }),
+    prisma.dataRequest.count(...all),
+    prisma.dataRequest.count(...active),
+    prisma.dataRequest.count(...late),
   ]);
   return { total, open, overdue };
 }

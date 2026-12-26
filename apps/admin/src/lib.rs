@@ -1,8 +1,10 @@
 pub mod access;
 pub mod account_export;
 pub mod adoption;
+pub mod approvals;
 pub mod audit;
 pub mod campaign;
+pub mod caseload;
 pub mod clips;
 pub mod consent;
 pub mod contact;

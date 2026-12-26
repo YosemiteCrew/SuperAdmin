@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { ApiEnvironment } from '@/app/config/apiEnvironment';
 import type { MFAStats } from '@/app/features/analytics';
 import type { AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
@@ -13,7 +14,8 @@ import type {
   SubjectDataRequest,
   SubjectLead,
 } from '@/app/features/dataRequests/subjectData';
-import type { RequestType } from '@/app/features/dataRequests/types';
+import type { UpdateStatusInput } from '@/app/features/dataRequests/store';
+import type { DataRequestStatus, RequestType } from '@/app/features/dataRequests/types';
 import type { HealthCheck, SystemHealth } from '@/app/features/health/types';
 import type {
   CorroborationCheck,
@@ -50,6 +52,8 @@ type PublishResponse = { status: number; body: Record<string, unknown> };
 type DirectoryFailure = { body: { error: string }; init: { status: number } };
 type DirectoryOrg = { orgId: string };
 type DirectoryFields = { instanceHost: string; actorUri: string; orgName: string; handle: string };
+
+type CaseloadCount = { where: { status: { in: string[] }; dueAt?: { lt: Date } } };
 
 interface NativeApi {
   publicHealth(
@@ -251,6 +255,67 @@ interface NativeApi {
     path: '/crm';
     result: { synced: number; failed: number };
   };
+  approvalsQuery(
+    demo: unknown,
+    env: unknown,
+    environments: readonly ApiEnvironment[],
+    fallback: ApiEnvironment
+  ): {
+    demo: boolean;
+    environment: ApiEnvironment;
+    suffix: string;
+    tabs: Record<ApiEnvironment, string>;
+  };
+  approvalsPage(
+    ui: object,
+    props: {
+      organizations: SuperAdminOrganization[];
+      environment: ApiEnvironment;
+      suffix: string;
+      hrefFor: (key: ApiEnvironment) => string;
+      loadError: boolean;
+      errorMessage: () => string;
+    }
+  ): React.ReactElement;
+  approvalsCard(
+    ui: object,
+    props: {
+      org: SuperAdminOrganization;
+      environment: ApiEnvironment;
+      suffix: string;
+      now: number;
+    }
+  ): React.ReactElement;
+  caseloadCreate(
+    subjectEmail: string,
+    type: RequestType,
+    notes: string | undefined,
+    receivedAt: Date,
+    dueAt: Date
+  ): {
+    data: {
+      subjectEmail: string;
+      type: RequestType;
+      notes: string | null;
+      receivedAt: Date;
+      dueAt: Date;
+    };
+  };
+  caseloadLookup(id: string): { where: { id: string } };
+  caseloadTransition(
+    requested: DataRequestStatus,
+    now: Date,
+    input: UpdateStatusInput
+  ): {
+    where: { id: { equals: string }; status: { equals: DataRequestStatus } };
+    data: { status: DataRequestStatus; handledBy: string; fulfilledAt: Date | null };
+  };
+  caseloadApplied(count: number): boolean;
+  caseloadConflict(row: { status: string } | null): {
+    ok: false;
+    currentStatus: DataRequestStatus | null;
+  };
+  caseloadCounts(now: Date): [[], [CaseloadCount], [CaseloadCount]];
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -389,6 +454,15 @@ export const {
   recipientsStartSync,
   recipientsCheckContacts,
   recipientsComplete,
+  approvalsQuery,
+  approvalsPage,
+  approvalsCard,
+  caseloadApplied,
+  caseloadConflict,
+  caseloadCounts,
+  caseloadCreate,
+  caseloadLookup,
+  caseloadTransition,
   checkVideo,
   parsePostForm,
   parseReelForm,
