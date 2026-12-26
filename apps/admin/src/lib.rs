@@ -33,6 +33,7 @@ pub mod inbox;
 pub mod intake;
 pub mod invitations;
 pub mod inviteactions;
+pub mod invitepages;
 pub mod leadstatus;
 pub mod ledger;
 pub mod licenseactions;

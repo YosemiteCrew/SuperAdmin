@@ -31,6 +31,7 @@ mod inbox;
 mod intake;
 mod invitations;
 mod inviteactions;
+mod invitepages;
 mod leadstatus;
 mod ledger;
 mod licenseactions;

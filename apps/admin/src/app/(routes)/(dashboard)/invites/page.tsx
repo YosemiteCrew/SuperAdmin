@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { getInvites } from '@/app/features/invites/store';
 import { inviteStatus, type InviteRecord, type InviteStatus } from '@/app/features/invites/types';
+import { invitePresentation } from '@/app/lib/native';
 
 import { revokeInviteAction } from './actions';
 import { InviteForm } from './InviteForm';
@@ -43,6 +44,7 @@ function formatDate(ms: number): string {
 
 function InviteRow({ invite }: { readonly invite: InviteRecord }) {
   const status = inviteStatus(invite);
+  const { label, canRevoke } = invitePresentation(status);
   return (
     <tr className="border-b border-[var(--hairline)] transition-colors last:border-b-0 hover:bg-[var(--surface-soft)]">
       <td className="px-5 py-3 text-[13.5px] font-semibold text-[color:var(--ink)]">
@@ -60,11 +62,11 @@ function InviteRow({ invite }: { readonly invite: InviteRecord }) {
         <span
           className={`inline-flex rounded-full px-[10px] py-[3px] text-[10px] font-bold uppercase tracking-[0.08em] ${STATUS_STYLE[status]}`}
         >
-          {status.charAt(0).toUpperCase() + status.slice(1)}
+          {label}
         </span>
       </td>
       <td className="px-5 py-3 text-right">
-        {status === 'pending' ? (
+        {canRevoke ? (
           <form action={revokeInviteAction}>
             <input type="hidden" name="inviteId" value={invite.id} />
             <button

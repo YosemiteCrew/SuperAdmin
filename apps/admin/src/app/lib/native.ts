@@ -345,6 +345,11 @@ interface NativeApi {
   ): 'blocked' | 'retry' | 'active';
   disableChange(metadata: Record<string, unknown>): 'manual' | 'disable' | 'unchanged';
   isMfaComplete(payload: Record<string, unknown>): boolean;
+  invitePresentation(status: InviteStatus): {
+    label: string;
+    canRevoke: boolean;
+    closedMessage: string | null;
+  };
   inviteReturnTo(value?: string): string | null;
   accountNotification(decision: string, email: string, actor: string, timestamp: string): unknown;
   bulkNotification(decision: string, count: string, actor: string, timestamp: string): unknown;
@@ -1441,6 +1446,7 @@ export const {
   accountState,
   disableChange,
   isMfaComplete,
+  invitePresentation,
   inviteReturnTo,
   accountNotification,
   bulkNotification,
