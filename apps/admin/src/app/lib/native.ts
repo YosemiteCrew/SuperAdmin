@@ -166,6 +166,8 @@ type IntakeGate =
 
 type AnalyticsDay = { label: string; count: number; width: string };
 
+type DirectoryFields = readonly ('search' | 'cursor' | 'type')[];
+
 type SubjectRow = { id: string; type: string; subjectEmail: string };
 type SubjectEvent = Parameters<typeof import('@/app/features/audit/store').tryRecordAuditEvent>[0];
 type SubjectCounts = Pick<SubjectErasureReport, 'deleted' | 'retained'>;
@@ -1200,6 +1202,41 @@ interface NativeApi {
   requestLink(
     params: Readonly<{ fromContact?: string | string[]; type?: string | string[] }>
   ): [string | null, RequestType | null];
+  userDirectory(
+    search: boolean,
+    cursor: boolean,
+    filtered: boolean
+  ): {
+    search: boolean;
+    keepType: boolean;
+    current: DirectoryFields;
+    first: DirectoryFields | null;
+    clear: DirectoryFields | null;
+    next: DirectoryFields;
+  };
+  userRowDisplay(
+    idUnits: number,
+    signedIn: boolean
+  ): {
+    truncateAt: number | null;
+    joined: boolean;
+    title: string;
+  };
+  userDetailDisplay(account: {
+    bootstrap: boolean;
+    own: boolean;
+    admin: boolean;
+    verifiedDevices: number;
+    emailMethods: number;
+    allVerified: boolean;
+  }): {
+    access: 'bootstrap' | 'role' | 'none';
+    roleHint: string;
+    canManage: boolean;
+    emailVerified: boolean | null;
+    hasDevice: boolean;
+    totpStatusLabel: string;
+  };
   userFilter(value: string): UserTypeFilter;
   userMethods(filter: UserTypeFilter): string[] | null;
   isMobileAppUser(methods: readonly string[]): boolean;
@@ -1606,6 +1643,9 @@ export const {
   isPrivacyLevel,
   requestSignals,
   requestLink,
+  userDirectory,
+  userRowDisplay,
+  userDetailDisplay,
   userFilter,
   userMethods,
   isMobileAppUser,

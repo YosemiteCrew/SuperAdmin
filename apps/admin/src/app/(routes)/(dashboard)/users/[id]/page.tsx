@@ -14,6 +14,7 @@ import { AuditTimeline } from '@/app/features/audit/AuditTimeline';
 import { getAuditEventsForTarget } from '@/app/features/audit/store';
 import { hasVerifiedBootstrapEmail } from '@/app/features/users/bootstrap';
 import { describeRecipeId } from '@/app/features/users/filter';
+import { userDetailDisplay } from '@/app/lib/native';
 
 import { DeleteUserButton } from '../DeleteUserButton';
 import { DisableUserButton } from './DisableUserButton';
@@ -105,23 +106,6 @@ async function loadIsSuperAdmin(userId: string): Promise<boolean> {
   }
 }
 
-function accessHint(flags: {
-  isBootstrapAdmin: boolean;
-  isSelf: boolean;
-  isAdmin: boolean;
-}): string {
-  if (flags.isBootstrapAdmin) {
-    return 'Granted via the environment bootstrap allowlist and cannot be changed from here.';
-  }
-  if (flags.isSelf) {
-    return 'You cannot change your own access.';
-  }
-  if (flags.isAdmin) {
-    return 'Can manage every user and organization in this panel.';
-  }
-  return 'Standard account with no super-admin access.';
-}
-
 const SECTION_CLASS =
   'overflow-hidden rounded-[18px] border border-[color:var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]';
 const SECTION_HEAD =
@@ -135,11 +119,6 @@ const DD_CLASS = 'mt-[3px] text-[13.5px] font-medium text-[color:var(--ink)]';
 
 /** Where an account's super-admin access comes from, if it has any. */
 type AccessSource = 'bootstrap' | 'role' | 'none';
-
-function accessSource(isBootstrapAdmin: boolean, isAdmin: boolean): AccessSource {
-  if (isBootstrapAdmin) return 'bootstrap';
-  return isAdmin ? 'role' : 'none';
-}
 
 function AccessSection({
   access,
@@ -241,20 +220,19 @@ export default async function UserDetailPage({
     describeRecipeId
   );
   const verifiedDeviceCount = totpDevices.filter((device) => device.verified).length;
-  const deviceWord = verifiedDeviceCount === 1 ? 'device' : 'devices';
-  const totpStatusLabel =
-    verifiedDeviceCount > 0
-      ? `TOTP active (${verifiedDeviceCount} ${deviceWord})`
-      : 'No verified TOTP device';
   const isBootstrapAdmin = hasVerifiedBootstrapEmail(user);
   const isSelf = callerId === user.id;
-  const roleHint = accessHint({ isBootstrapAdmin, isSelf, isAdmin });
-  const canManageRole = !isBootstrapAdmin && !isSelf;
   const isDisabled = disabledAt !== null;
-  const canManageStatus = !isSelf && !isBootstrapAdmin;
   const emailMethods = user.loginMethods.filter((method) => Boolean(method.email));
-  const hasEmailMethod = emailMethods.length > 0;
-  const emailVerified = hasEmailMethod && emailMethods.every((method) => method.verified);
+  const { access, roleHint, canManage, emailVerified, hasDevice, totpStatusLabel } =
+    userDetailDisplay({
+      bootstrap: isBootstrapAdmin,
+      own: isSelf,
+      admin: isAdmin,
+      verifiedDevices: verifiedDeviceCount,
+      emailMethods: emailMethods.length,
+      allVerified: emailMethods.length > 0 && emailMethods.every((method) => method.verified),
+    });
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -343,12 +321,10 @@ export default async function UserDetailPage({
       </section>
 
       <AccessSection
-        access={accessSource(isBootstrapAdmin, isAdmin)}
+        access={access}
         roleHint={roleHint}
         action={
-          canManageRole ? (
-            <RoleButton userId={user.id} email={primaryEmail} isAdmin={isAdmin} />
-          ) : null
+          canManage ? <RoleButton userId={user.id} email={primaryEmail} isAdmin={isAdmin} /> : null
         }
       />
 
@@ -356,12 +332,12 @@ export default async function UserDetailPage({
         userId={user.id}
         email={primaryEmail}
         isDisabled={isDisabled}
-        canManageStatus={canManageStatus}
+        canManageStatus={canManage}
       />
 
-      {hasEmailMethod ? (
+      {emailVerified === null ? null : (
         <EmailVerificationSection userId={user.id} email={primaryEmail} verified={emailVerified} />
-      ) : null}
+      )}
 
       <SessionsSection sessions={sessions} userId={user.id} />
 
@@ -376,11 +352,7 @@ export default async function UserDetailPage({
               to their authenticator.
             </p>
           </div>
-          <ResetMfaButton
-            userId={user.id}
-            email={primaryEmail}
-            hasDevice={verifiedDeviceCount > 0}
-          />
+          <ResetMfaButton userId={user.id} email={primaryEmail} hasDevice={hasDevice} />
         </div>
       </section>
 
@@ -406,7 +378,7 @@ export default async function UserDetailPage({
               metadata. Cannot be undone.
             </p>
           </div>
-          {canManageStatus ? (
+          {canManage ? (
             <DeleteUserButton userId={user.id} email={primaryEmail} variant="danger-zone" />
           ) : null}
         </div>

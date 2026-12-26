@@ -63,6 +63,7 @@ pub mod statistics;
 pub mod subject;
 pub mod subjectworkflow;
 pub mod useractions;
+pub mod userpages;
 pub mod users;
 pub mod views;
 
