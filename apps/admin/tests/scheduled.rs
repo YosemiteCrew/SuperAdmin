@@ -65,3 +65,51 @@ fn ready_posts_preserve_actor_and_upload_fields() {
     }
     assert_eq!(ACTOR, "scheduler:social-poster");
 }
+
+#[test]
+fn both_providers_enforce_the_same_checks_and_propagate_the_original_error() {
+    let verify = Check::Verify("x-scheduler-key");
+    let configure = Check::Configure;
+    for provider in [Provider::Instagram, Provider::TikTok] {
+        for (enabled, steps, expected) in [
+            (false, vec![], Ok(Some(Rejection::Disabled))),
+            (
+                true,
+                vec![(&verify, Ok(false))],
+                Ok(Some(Rejection::Unauthorized)),
+            ),
+            (
+                true,
+                vec![(&verify, Err("verification failed"))],
+                Err("verification failed"),
+            ),
+            (
+                true,
+                vec![(&verify, Ok(true)), (&configure, Ok(false))],
+                Ok(Some(Rejection::Unconfigured(provider))),
+            ),
+            (
+                true,
+                vec![
+                    (&verify, Ok(true)),
+                    (&configure, Err("configuration failed")),
+                ],
+                Err("configuration failed"),
+            ),
+            (
+                true,
+                vec![(&verify, Ok(true)), (&configure, Ok(true))],
+                Ok(None),
+            ),
+        ] {
+            let mut remaining = steps.into_iter();
+            let result = prepare(provider, enabled, |step| {
+                let (required, outcome) = remaining.next().expect("unexpected scheduler check");
+                assert_eq!(&step, required);
+                outcome
+            });
+            assert_eq!(result, expected, "{provider:?}");
+            assert_eq!(remaining.next(), None, "skipped a check for {provider:?}");
+        }
+    }
+}
