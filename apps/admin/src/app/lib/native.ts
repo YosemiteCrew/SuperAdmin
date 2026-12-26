@@ -82,7 +82,7 @@ type PendingInvitation = { usedAt: null; revokedAt: null; expiresAt: { gt: Date 
 
 type IntakeWork = { pending: unknown };
 
-type ApHeaders = { 'Cache-Control': string };
+type CacheHeaders = { 'Cache-Control': string };
 
 interface NativeApi {
   apRevocations(): {
@@ -91,14 +91,32 @@ interface NativeApi {
       select: { id: true };
       orderBy: { revokedAt: 'desc' };
     };
-    headers: ApHeaders;
+    headers: CacheHeaders;
   };
   apRevokedIds(rows: readonly { id: string }[]): string[];
   apSigningKey(
     configured: boolean
   ):
-    | { action: 'exportPublicKey'; headers: ApHeaders }
+    | { action: 'exportPublicKey'; headers: CacheHeaders }
     | { action: 'unavailable'; status: 503; error: string };
+  healthResponse(input: {
+    reason: { name: string; code: string | null } | null;
+    contact: boolean;
+    consent: boolean;
+    start: number;
+    now: number;
+    timestamp: string;
+    env: string | undefined;
+    buildSha: string | undefined;
+  }): {
+    body: Omit<ReturnType<NativeApi['publicHealth']>, 'httpStatus'> & {
+      reason?: { name: string; code: string | null };
+      timestamp: string;
+      env: string;
+      buildSha: string | null;
+    };
+    init: { status: 200 | 503; headers: CacheHeaders };
+  };
   publicHealth(
     up: boolean,
     contact: boolean,
@@ -243,7 +261,7 @@ interface NativeApi {
   };
   directoryResult(rows: DirectoryFields[]): {
     body: { clinics: DirectoryFields[] };
-    init: { headers: { 'Cache-Control': string } };
+    init: { headers: CacheHeaders };
   };
   directoryInvalidJson(): DirectoryFailure;
   directoryListing(
@@ -574,6 +592,7 @@ export const {
   apRevocations,
   apRevokedIds,
   apSigningKey,
+  healthResponse,
   publicHealth,
   serviceCheck,
   runtimeStats,

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@superadmin/database';
 
 import { serverEnv } from '@/app/config/env.server';
-import { publicHealth } from '@/app/lib/native';
+import { healthResponse } from '@/app/lib/native';
 
 const startedAt = Date.now();
 
@@ -65,20 +65,14 @@ function intakeStatus() {
 }
 
 /**
- * The commit this artifact was built from, or null when the build did not
- * supply one.
+ * The response reports the build label, or null when the build did not supply one.
  *
  * Published for the same reason `intake` is: it lets a check that reads this
  * body tell one deployment from another, so an assertion about the deployed
  * configuration can be tied to the artifact it was made against rather than
  * repeated on a timer.
  *
- * `||` rather than `??`, deliberately. The build writes NEXT_PUBLIC_BUILD_SHA
- * from its own commit id, so a build environment that does not supply one
- * yields the variable with an EMPTY value rather than no variable at all.
- * `??` passes `''` through and this field would publish an empty string as
- * though it were a sha - the same trap the intake fields avoid by treating an
- * empty key as unconfigured.
+ * Empty and whitespace-only labels also produce null.
  *
  * DISCLOSURE, weighed rather than assumed - this endpoint is unauthenticated
  * (proxy.ts:42 lists it as intentionally public) and this is the panel's
@@ -147,8 +141,8 @@ function intakeStatus() {
  * user - infrastructure a caller could then reach - which is why `reason` is
  * narrowed above to an error's class and code.
  */
-function buildSha(): string | null {
-  return process.env.NEXT_PUBLIC_BUILD_SHA?.trim() || null;
+function buildSha(): string | undefined {
+  return process.env.NEXT_PUBLIC_BUILD_SHA;
 }
 
 /**
@@ -175,25 +169,14 @@ export async function GET() {
     console.error('[health] database probe failed', error);
   }
 
-  const { contact, consent } = intakeStatus();
-  const health = publicHealth(reason === null, contact, consent, startedAt, Date.now());
-
-  return NextResponse.json(
-    {
-      status: health.status,
-      database: health.database,
-      ...(reason ? { reason } : {}),
-      intake: health.intake,
-      uptime: health.uptime,
-      timestamp: new Date().toISOString(),
-      env: process.env.NODE_ENV ?? 'development',
-      buildSha: buildSha(),
-    },
-    {
-      status: health.httpStatus,
-      headers: {
-        'Cache-Control': 'no-store, max-age=0',
-      },
-    }
-  );
+  const { body, init } = healthResponse({
+    reason,
+    ...intakeStatus(),
+    start: startedAt,
+    now: Date.now(),
+    timestamp: new Date().toISOString(),
+    env: process.env.NODE_ENV,
+    buildSha: buildSha(),
+  });
+  return NextResponse.json(body, init);
 }

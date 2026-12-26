@@ -1,6 +1,18 @@
 use superadmin::health::{
-    PublicHealth, format_uptime, public_health, runtime_stats, service_check,
+    CACHE_CONTROL, PublicHealth, build_info, format_uptime, public_health, runtime_stats,
+    service_check,
 };
+
+#[test]
+fn keeps_the_environment_and_normalizes_the_optional_build_label() {
+    assert_eq!(CACHE_CONTROL, "no-store, max-age=0");
+    assert_eq!(build_info(None, None), ("development", None));
+    assert_eq!(build_info(Some(""), Some("\u{feff}\t ")), ("", None));
+    assert_eq!(
+        build_info(Some("production"), Some("\u{feff} build-42 \n")),
+        ("production", Some("build-42"))
+    );
+}
 
 #[test]
 fn readiness_is_independent_of_each_intake() {

@@ -32,6 +32,18 @@ pub fn public_health(up: bool, contact: bool, consent: bool, start: f64, now: f6
     }
 }
 
+pub const CACHE_CONTROL: &str = "no-store, max-age=0";
+
+pub fn build_info<'a>(
+    env: Option<&'a str>,
+    revision: Option<&'a str>,
+) -> (&'a str, Option<&'a str>) {
+    (
+        env.unwrap_or("development"),
+        revision.map(crate::trim).filter(|s| !s.is_empty()),
+    )
+}
+
 pub fn service_check(ok: bool, start: f64, now: f64) -> (&'static str, f64) {
     (if ok { "ok" } else { "error" }, now - start)
 }

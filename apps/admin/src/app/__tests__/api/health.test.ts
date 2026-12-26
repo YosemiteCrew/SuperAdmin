@@ -209,6 +209,24 @@ describe('GET /api/health', () => {
       expect(json.buildSha).toBe('abc1234');
     });
 
+    it('keeps the exact response fields and cache policy on both probe outcomes', async () => {
+      process.env.NEXT_PUBLIC_BUILD_SHA = '\uFEFF build-42 \t';
+      const fields = ['status', 'database', 'intake', 'uptime', 'timestamp', 'env', 'buildSha'];
+      const ok = await GET();
+      const body = await ok.json();
+      expect(Object.keys(body)).toEqual(fields);
+      expect(body.buildSha).toBe('build-42');
+      expect(ok.headers.get('Cache-Control')).toBe('no-store, max-age=0');
+
+      mockQueryRaw.mockRejectedValueOnce(Object.assign(new Error('unavailable'), { code: 123 }));
+      const down = await GET();
+      const failed = await down.json();
+      expect(Object.keys(failed)).toEqual([...fields.slice(0, 2), 'reason', ...fields.slice(2)]);
+      expect(failed.reason).toEqual({ name: 'Error', code: null });
+      expect(failed.buildSha).toBe(body.buildSha);
+      expect(down.headers.get('Cache-Control')).toBe(ok.headers.get('Cache-Control'));
+    });
+
     it('publishes null when the build supplied no sha at all', async () => {
       delete process.env.NEXT_PUBLIC_BUILD_SHA;
       const json = (await (await GET()).json()) as HealthBody;
