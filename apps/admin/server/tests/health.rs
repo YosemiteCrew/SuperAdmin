@@ -21,6 +21,12 @@ struct Readiness {
     calls: Arc<AtomicUsize>,
 }
 
+impl admin_server::Revocations for Readiness {
+    async fn revoked_ids(&self) -> Option<Vec<String>> {
+        panic!("health must not read revocations")
+    }
+}
+
 impl Probe for Readiness {
     async fn ready(&self) -> bool {
         self.calls.fetch_add(1, Ordering::Relaxed);

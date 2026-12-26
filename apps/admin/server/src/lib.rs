@@ -1,4 +1,5 @@
 mod database;
+mod revocations;
 use axum::{
     Json, Router,
     extract::State,
@@ -9,6 +10,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{DateTime, SecondsFormat, Utc};
 pub use database::Database;
+pub use revocations::Revocations;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -116,8 +118,8 @@ struct Service<P, C> {
     start: i64,
 }
 
-impl<P: Probe, C: Fn() -> DateTime<Utc>> Service<P, C> {
-    async fn handle(&self, method: Method, headers: &HeaderMap) -> Response {
+impl<P: Probe + Revocations, C: Fn() -> DateTime<Utc>> Service<P, C> {
+    async fn handle(&self, uri: axum::http::Uri, method: Method, headers: &HeaderMap) -> Response {
         if method != Method::GET {
             if let Some(response) = self.settings.refusal(headers) {
                 return response;
@@ -132,6 +134,9 @@ impl<P: Probe, C: Fn() -> DateTime<Utc>> Service<P, C> {
             if method != Method::HEAD {
                 return StatusCode::METHOD_NOT_ALLOWED.into_response();
             }
+        }
+        if uri.path() == revocations::PATH {
+            return revocations::list(&self.probe).await;
         }
         let up = self.probe.ready().await;
         let s = &self.settings;
@@ -167,7 +172,7 @@ impl<P: Probe, C: Fn() -> DateTime<Utc>> Service<P, C> {
     }
 }
 
-pub fn router<P: Probe, C: Fn() -> DateTime<Utc> + Send + Sync + 'static>(
+pub fn router<P: Probe + Revocations, C: Fn() -> DateTime<Utc> + Send + Sync + 'static>(
     settings: Settings,
     probe: P,
     clock: C,
@@ -179,13 +184,17 @@ pub fn router<P: Probe, C: Fn() -> DateTime<Utc> + Send + Sync + 'static>(
         clock,
         start,
     });
-    let handler = |State(s): State<Arc<Service<P, C>>>, method: Method, headers: HeaderMap| async move {
-        let mut response = s.handle(method, &headers).await;
+    let handler = |State(s): State<Arc<Service<P, C>>>,
+                   uri: axum::http::Uri,
+                   method: Method,
+                   headers: HeaderMap| async move {
+        let mut response = s.handle(uri, method, &headers).await;
         secure(response.headers_mut(), s.settings.production());
         response
     };
     Router::new()
         .route("/api/health", any(handler))
+        .route(revocations::PATH, any(handler))
         .with_state(service)
 }
 

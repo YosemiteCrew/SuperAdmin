@@ -131,25 +131,124 @@ fn report(result: Result<(), ProbeFailure>, mut log: impl Write) -> bool {
     true
 }
 
-impl Probe for Database {
-    async fn ready(&self) -> bool {
-        let result = tokio::time::timeout(TIMEOUT, async {
+impl Database {
+    async fn query(&self, sql: &'static str) -> Result<Vec<tokio_postgres::Row>, ProbeFailure> {
+        tokio::time::timeout(TIMEOUT, async {
             let client = self.0.get().await.map_err(|_| ProbeFailure::Connection)?;
             client
-                .query_one("SELECT 1", &[])
+                .query(sql, &[])
                 .await
-                .map_err(|_| ProbeFailure::Query)?;
-            Ok(())
+                .map_err(|_| ProbeFailure::Query)
         })
         .await
-        .unwrap_or(Err(ProbeFailure::Timeout));
+        .unwrap_or(Err(ProbeFailure::Timeout))
+    }
+}
+
+async fn check_health<R, F: Future<Output = Result<Vec<R>, ProbeFailure>>>(
+    fetch: impl FnOnce(&'static str) -> F,
+) -> Result<(), ProbeFailure> {
+    let rows = fetch("SELECT 1").await?;
+    if rows.len() == 1 {
+        Ok(())
+    } else {
+        Err(ProbeFailure::Query)
+    }
+}
+
+impl Probe for Database {
+    async fn ready(&self) -> bool {
+        let result = check_health(|sql| self.query(sql)).await;
         report(result, io::stderr().lock())
+    }
+}
+
+const REVOKED_IDS: &str = r#"SELECT "id" FROM "superadmin"."APLicenseToken" WHERE "revokedAt" IS NOT NULL ORDER BY "revokedAt" DESC"#;
+
+async fn read_ids<R, E, F: Future<Output = Result<Vec<R>, ProbeFailure>>>(
+    fetch: impl FnOnce(&'static str) -> F,
+    column: fn(&R, usize) -> Result<String, E>,
+) -> Option<Vec<String>> {
+    let rows = fetch(REVOKED_IDS).await.ok()?;
+    let mut ids = Vec::with_capacity(rows.len());
+    for row in &rows {
+        ids.push(column(row, 0).ok()?);
+    }
+    Some(ids)
+}
+
+impl crate::Revocations for Database {
+    async fn revoked_ids(&self) -> Option<Vec<String>> {
+        read_ids(|sql| self.query(sql), |row, index| row.try_get(index)).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn health_still_requires_exactly_one_row() {
+        for count in [0, 1, 2] {
+            let result = check_health(|sql| async move {
+                assert_eq!(sql, "SELECT 1");
+                Ok(vec![(); count])
+            })
+            .await;
+            if count == 1 {
+                result.unwrap();
+            } else {
+                assert!(matches!(result, Err(ProbeFailure::Query)));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_only_revoked_ids_newest_first() {
+        let result = read_ids(
+            |sql| async move {
+                assert_eq!(
+                    sql.split_whitespace().collect::<Vec<_>>(),
+                    [
+                        "SELECT",
+                        r#""id""#,
+                        "FROM",
+                        r#""superadmin"."APLicenseToken""#,
+                        "WHERE",
+                        r#""revokedAt""#,
+                        "IS",
+                        "NOT",
+                        "NULL",
+                        "ORDER",
+                        "BY",
+                        r#""revokedAt""#,
+                        "DESC"
+                    ]
+                );
+                Ok(vec!["recent", "old", "old"])
+            },
+            |row, index| {
+                assert_eq!(index, 0);
+                Ok::<_, ()>(row.to_string())
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, ["recent", "old", "old"]);
+    }
+
+    #[tokio::test]
+    async fn discards_partial_results_on_decode_or_query_failure() {
+        let decode = |row: &Option<&str>, _: usize| row.map(str::to_owned).ok_or(());
+        assert_eq!(
+            read_ids(|_| async { Ok(vec![Some("first"), None]) }, decode).await,
+            None
+        );
+        assert_eq!(
+            read_ids(|_| async { Err(ProbeFailure::Query) }, decode).await,
+            None
+        );
+    }
 
     #[test]
     fn reports_only_the_failed_stage_and_keeps_the_probe_result() {
