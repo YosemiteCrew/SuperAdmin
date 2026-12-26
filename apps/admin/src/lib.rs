@@ -49,6 +49,7 @@ pub mod settings;
 pub mod signals;
 pub mod signout;
 pub mod social;
+pub mod socialpage;
 pub mod statistics;
 pub mod subject;
 pub mod subjectworkflow;

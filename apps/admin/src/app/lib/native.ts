@@ -120,6 +120,8 @@ export type BulkUserTarget = { id: string; step: BulkUserStep };
 type InviteFailure = { error: string };
 type TrimField = (value: string) => string;
 
+type DisconnectResult = { ok: boolean; message: string };
+
 type SocialProvider = 'instagram' | 'tiktok';
 
 export interface DirectoryRequest {
@@ -618,6 +620,26 @@ interface NativeApi {
       targetId: string;
       targetLabel: RequestType | DataRequestStatus;
     };
+  };
+  socialQuery(params: Record<string, string | string[] | undefined>): {
+    error: string | undefined;
+    connected: string | undefined;
+  };
+  socialErrorMessage(key: string): string;
+  socialConnectedMessage(key: string): string;
+  socialLoadStep(stage: 'config', present: boolean): 'unconfigured' | 'read';
+  socialLoadStep(stage: 'connection', present: boolean): 'disconnected' | 'connected';
+  instagramCard(expiresAt: number, now: number): 'lapsed' | 'connected';
+  socialDisconnectStart(network: SocialProvider, configured: boolean): DisconnectResult | null;
+  socialDisconnectFinish(
+    network: SocialProvider,
+    cleared: boolean,
+    actor: string,
+    existing: { id: string; handle: string } | null
+  ): {
+    event: Parameters<typeof import('@/app/features/audit/store').recordAuditEvent>[0] | null;
+    path: string;
+    result: DisconnectResult;
   };
   connectionStart(
     provider: SocialProvider,
@@ -1209,6 +1231,13 @@ export const {
   prepareRequestCreation,
   prepareRequestUpdate,
   finishRequestWrite,
+  socialQuery,
+  socialErrorMessage,
+  socialConnectedMessage,
+  socialLoadStep,
+  instagramCard,
+  socialDisconnectStart,
+  socialDisconnectFinish,
   connectionStart,
   connectionCompletion,
   connectionQuery,

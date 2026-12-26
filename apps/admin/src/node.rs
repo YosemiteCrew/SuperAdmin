@@ -43,6 +43,7 @@ mod session;
 mod settings;
 mod signout;
 mod social;
+mod socialpage;
 mod statistics;
 mod subject;
 mod subjectworkflow;

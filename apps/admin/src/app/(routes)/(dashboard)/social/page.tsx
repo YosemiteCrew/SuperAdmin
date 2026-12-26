@@ -16,6 +16,13 @@ import {
   toSummary,
 } from '@/app/features/social/store';
 import { fetchCreatorInfo } from '@/app/features/social/tiktok';
+import {
+  instagramCard,
+  socialConnectedMessage,
+  socialErrorMessage,
+  socialLoadStep,
+  socialQuery,
+} from '@/app/lib/native';
 import { getServerTimestamp } from '@/app/lib/serverTime';
 
 import {
@@ -30,41 +37,38 @@ export const metadata: Metadata = {
   title: 'Social',
 };
 
-const CALLBACK_ERRORS: Record<string, string> = {
-  unconfigured: 'That network is not configured on this host.',
-  missing_code: 'The network did not return an authorization code. Try connecting again.',
-  state_mismatch: 'That sign-in link had expired. Start the connection again.',
-  exchange_failed: 'The network rejected the authorization. Check the app credentials and retry.',
-  access_denied: 'The connection was cancelled.',
-  token_without_lifetime:
-    'TikTok returned a token that had already expired. Authorize again and approve the permissions on the TikTok page.',
-};
-
-/** Reads the TikTok side of the page, tolerating an unconfigured host. */
 async function loadTikTok() {
   const config = getTikTokConfig();
-  if (!config) return { kind: 'unconfigured' as const, missing: missingTikTokEnv() };
-  const connection = await readConnection(config);
-  if (!connection) return { kind: 'disconnected' as const };
+  const step = socialLoadStep('config', Boolean(config));
+  if (step === 'unconfigured') return { kind: step, missing: missingTikTokEnv() } as const;
+
+  const stored = await readConnection(config!);
+  const kind = socialLoadStep('connection', Boolean(stored));
+  if (kind === 'disconnected') return { kind } as const;
+
+  const connection = stored!;
   const creator = await fetchCreatorInfo(connection.accessToken).catch(() => null);
-  return { kind: 'connected' as const, connection: toSummary(connection), creator };
+  return { kind, connection: toSummary(connection), creator } as const;
 }
 
 async function loadInstagram() {
   const config = getInstagramConfig();
-  if (!config) return { kind: 'unconfigured' as const, missing: missingInstagramEnv() };
-  const connection = await readInstagramConnection(config);
-  if (!connection) return { kind: 'disconnected' as const };
-  // A lapsed token cannot renew itself, so posting is over until someone
-  // reconnects. Saying "connected" here would hide that.
-  if (connection.expiresAt <= getServerTimestamp()) {
-    return { kind: 'lapsed' as const, connection: toInstagramSummary(connection) };
-  }
+  const step = socialLoadStep('config', Boolean(config));
+  if (step === 'unconfigured') return { kind: step, missing: missingInstagramEnv() } as const;
+
+  const stored = await readInstagramConnection(config!);
+  const state = socialLoadStep('connection', Boolean(stored));
+  if (state === 'disconnected') return { kind: state } as const;
+
+  const connection = stored!;
+  const kind = instagramCard(connection.expiresAt, getServerTimestamp());
+  if (kind === 'lapsed') return { kind, connection: toInstagramSummary(connection) } as const;
+
   const limit = await fetchPublishingLimit({
     accessToken: connection.accessToken,
     igUserId: connection.userId,
   }).catch(() => null);
-  return { kind: 'connected' as const, connection: toInstagramSummary(connection), limit };
+  return { kind, connection: toInstagramSummary(connection), limit } as const;
 }
 
 function renderTikTok(state: Awaited<ReturnType<typeof loadTikTok>>) {
@@ -84,10 +88,7 @@ export default async function SocialPage({
   searchParams,
 }: Readonly<{ searchParams: Promise<Record<string, string | string[] | undefined>> }>) {
   await requireSuperAdmin('page');
-  const params = await searchParams;
-  const rawError = params.error;
-  const errorKey = Array.isArray(rawError) ? rawError[0] : rawError;
-  const connected = Array.isArray(params.connected) ? params.connected[0] : params.connected;
+  const { error: errorKey, connected } = socialQuery(await searchParams);
 
   // Both networks load independently so one being down cannot blank the other.
   const [tiktok, instagram] = await Promise.all([loadTikTok(), loadInstagram()]);
@@ -110,7 +111,7 @@ export default async function SocialPage({
           role="alert"
           className="rounded-xl border border-danger-600 bg-danger-100 px-4 py-3 text-sm text-danger-700"
         >
-          {CALLBACK_ERRORS[errorKey] ?? `The network returned an error: ${errorKey}`}
+          {socialErrorMessage(errorKey)}
         </p>
       ) : null}
 
@@ -119,7 +120,7 @@ export default async function SocialPage({
           role="status"
           className="rounded-xl border border-line bg-raised px-4 py-3 text-sm text-ink-2"
         >
-          {connected === 'instagram' ? 'Instagram connected.' : 'TikTok connected.'}
+          {socialConnectedMessage(connected)}
         </p>
       ) : null}
 
