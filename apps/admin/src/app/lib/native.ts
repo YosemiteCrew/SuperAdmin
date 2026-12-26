@@ -1,4 +1,43 @@
-const load = process.getBuiltinModule('node:module').createRequire(`${process.cwd()}/package.json`);
-const native: typeof import('../../../native/index') = load('./native/index.node');
+import 'server-only';
 
-export const { parseConsentSubmission, auditCsv, usersCsv, escapeCsvField, rowsToCsv } = native;
+import type { ConsentSubmission } from '@/app/features/consent/types';
+import type { ContactSubmission } from '@/app/features/contact/intake';
+
+interface NativeApi {
+  escapeCsvField(value: string): string;
+  rowsToCsv(headers: readonly string[], rows: string[][]): string;
+  usersCsv(rows: [string, string, string, string, string][]): string;
+  auditCsv(rows: [string, string, string, string, string, string][]): string;
+
+  parseConsentSubmission(
+    body: Record<string, unknown>,
+    userAgent?: string
+  ): ConsentSubmission | null;
+
+  parseContact(body: Record<string, unknown>): Omit<ContactSubmission, 'submittedAt'> | null;
+  isHoneypotTripped(body: Record<string, unknown>): boolean;
+  contactLimits(): Readonly<{
+    email: number;
+    name: number;
+    company: number;
+    phone: number;
+    subject: number;
+    message: number;
+    sourceUrl: number;
+    sourceRequestId: number;
+  }>;
+}
+
+const load = process.getBuiltinModule('node:module').createRequire(`${process.cwd()}/package.json`);
+const native: NativeApi = load('./native/index.node');
+
+export const {
+  contactLimits,
+  isHoneypotTripped,
+  parseContact,
+  parseConsentSubmission,
+  auditCsv,
+  usersCsv,
+  escapeCsvField,
+  rowsToCsv,
+} = native;

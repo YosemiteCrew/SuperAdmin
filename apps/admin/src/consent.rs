@@ -1,3 +1,4 @@
+use crate::text;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -35,11 +36,6 @@ pub struct Submission<'a> {
     pub policy_version: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_agent: Option<&'a str>,
-}
-
-fn text(input: Option<&str>, max: usize) -> Option<&str> {
-    let value = crate::trim(input?);
-    (!value.is_empty() && value.encode_utf16().count() <= max).then_some(value)
 }
 
 pub const MAX_DECISIONS: usize = 8;

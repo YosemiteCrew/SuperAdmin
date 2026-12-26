@@ -3,6 +3,9 @@ import 'server-only';
 import { prisma } from '@superadmin/database';
 
 import { isValidEmail } from '@/app/features/settings/email';
+import { contactLimits, parseContact } from '@/app/lib/native';
+
+export { isHoneypotTripped } from '@/app/lib/native';
 
 export interface ContactSubmission {
   email: string;
@@ -17,36 +20,9 @@ export interface ContactSubmission {
   submittedAt?: Date;
 }
 
-export const LIMITS = {
-  email: 254,
-  name: 200,
-  company: 200,
-  phone: 50,
-  subject: 300,
-  message: 5000,
-  sourceUrl: 500,
-  sourceRequestId: 100,
-} as const;
+export const LIMITS = contactLimits();
 
 const DEFAULT_CONSENT_SOURCE = 'contact-us';
-
-const TYPE_SUBJECTS = new Map<string, string>([
-  ['GENERAL_ENQUIRY', 'General Enquiry'],
-  ['FEATURE_REQUEST', 'Feature Request'],
-  ['DSAR', 'Data Subject Access Request'],
-  ['COMPLAINT', 'Complaint'],
-]);
-
-function subjectFromType(value: unknown): string | undefined {
-  return typeof value === 'string' ? TYPE_SUBJECTS.get(value) : undefined;
-}
-
-function optionalString(value: unknown, max: number): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  if (trimmed.length === 0 || trimmed.length > max) return undefined;
-  return trimmed;
-}
 
 /**
  * How far ahead of our clock a caller's `submittedAt` may sit before we treat
@@ -82,50 +58,10 @@ function optionalDate(value: unknown, now: number): Date | null | undefined {
  * both are present the explicit `name`/`subject` win.
  */
 export function parseSubmission(body: Record<string, unknown>): ContactSubmission | null {
-  const rawEmail = body.email;
-  if (typeof rawEmail !== 'string') return null;
-  const email = rawEmail.trim().toLowerCase();
-  if (!isValidEmail(email)) return null;
-
-  const rawMessage = body.message;
-  if (typeof rawMessage !== 'string') return null;
-  const message = rawMessage.trim();
-  if (message.length === 0 || message.length > LIMITS.message) return null;
-
+  const fields = parseContact(body);
+  if (!fields) return null;
   const submittedAt = optionalDate(body.submittedAt, Date.now());
-  if (submittedAt === null) return null;
-
-  // Present-but-unusable is rejected rather than dropped: this is the
-  // idempotency key, so silently continuing without it would turn a redelivery
-  // into a second stored request.
-  const rawSourceRequestId = body.sourceRequestId;
-  const sourceRequestId = optionalString(rawSourceRequestId, LIMITS.sourceRequestId);
-  if (rawSourceRequestId !== undefined && rawSourceRequestId !== null && !sourceRequestId) {
-    return null;
-  }
-
-  return {
-    email,
-    name: optionalString(body.name, LIMITS.name) ?? optionalString(body.fullName, LIMITS.name),
-    company: optionalString(body.company, LIMITS.company),
-    phone: optionalString(body.phone, LIMITS.phone),
-    subject: optionalString(body.subject, LIMITS.subject) ?? subjectFromType(body.type),
-    message,
-    newsletterConsent: body.newsletterConsent === true,
-    sourceUrl: optionalString(body.sourceUrl, LIMITS.sourceUrl),
-    sourceRequestId,
-    submittedAt,
-  };
-}
-
-/**
- * A hidden honeypot field is empty for humans; any value means a bot filled a
- * field it could not see. The caller returns a normal 200 so the bot gets no
- * signal, but nothing is stored.
- */
-export function isHoneypotTripped(body: Record<string, unknown>): boolean {
-  const trap = body.website;
-  return typeof trap === 'string' && trap.trim().length > 0;
+  return submittedAt === null ? null : { ...fields, submittedAt };
 }
 
 function consentSource(input: ContactSubmission): string {
