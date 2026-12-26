@@ -345,6 +345,17 @@ interface NativeApi {
   ): 'blocked' | 'retry' | 'active';
   disableChange(metadata: Record<string, unknown>): 'manual' | 'disable' | 'unchanged';
   isMfaComplete(payload: Record<string, unknown>): boolean;
+  bootstrapPolicy(
+    available: boolean,
+    configured: boolean,
+    verified: boolean
+  ): {
+    protected: boolean;
+    confirmed: boolean;
+  };
+  canChangeAccount(self: boolean, protectedAccount: boolean): boolean;
+  checkRoleHolders(ok: boolean, count: number): boolean;
+  hasConfirmedHolder(checks: boolean[]): boolean;
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1446,6 +1457,10 @@ export const {
   accountState,
   disableChange,
   isMfaComplete,
+  bootstrapPolicy,
+  canChangeAccount,
+  checkRoleHolders,
+  hasConfirmedHolder,
   invitePresentation,
   inviteReturnTo,
   accountNotification,

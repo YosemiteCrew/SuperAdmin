@@ -4,6 +4,7 @@ import SuperTokens from 'supertokens-node';
 import type { User } from 'supertokens-node/types';
 
 import { serverEnv } from '@/app/config/env.server';
+import { bootstrapPolicy, canChangeAccount } from '@/app/lib/native';
 
 export function isBootstrapAdminEmail(email: string | undefined): boolean {
   return Boolean(email && serverEnv.superadminBootstrapEmails.includes(email.toLowerCase()));
@@ -16,16 +17,24 @@ export function isBootstrapAdminEmail(email: string | undefined): boolean {
 export function hasVerifiedBootstrapEmail(
   user: Pick<User, 'emails' | 'loginMethods'> | undefined
 ): boolean {
+  return readBootstrapPolicy(user).confirmed;
+}
+
+function readBootstrapPolicy(user: Pick<User, 'emails' | 'loginMethods'> | undefined) {
   const email = user?.emails[0]?.toLowerCase();
-  if (!isBootstrapAdminEmail(email)) return false;
-  return user?.loginMethods.find((m) => m.email?.toLowerCase() === email)?.verified === true;
+  const configured = isBootstrapAdminEmail(email);
+  const method = configured
+    ? user?.loginMethods.find((m) => m.email?.toLowerCase() === email)
+    : undefined;
+  return bootstrapPolicy(true, configured, method?.verified === true);
 }
 
 export function canOfferUserDeletion(
   user: Pick<User, 'id' | 'emails' | 'loginMethods'>,
   actorId: string
 ): boolean {
-  return user.id !== actorId && !hasVerifiedBootstrapEmail(user);
+  const self = user.id === actorId;
+  return canChangeAccount(self, !self && hasVerifiedBootstrapEmail(user));
 }
 
 /**
@@ -36,9 +45,9 @@ export function canOfferUserDeletion(
  */
 export async function isBootstrapAdmin(userId: string): Promise<boolean> {
   try {
-    return hasVerifiedBootstrapEmail(await SuperTokens.getUser(userId));
+    return readBootstrapPolicy(await SuperTokens.getUser(userId)).protected;
   } catch {
-    return true;
+    return bootstrapPolicy(false, false, false).protected;
   }
 }
 
@@ -49,8 +58,8 @@ export async function isBootstrapAdmin(userId: string): Promise<boolean> {
  */
 export async function isConfirmedBootstrapAdmin(userId: string): Promise<boolean> {
   try {
-    return hasVerifiedBootstrapEmail(await SuperTokens.getUser(userId));
+    return readBootstrapPolicy(await SuperTokens.getUser(userId)).confirmed;
   } catch {
-    return false;
+    return bootstrapPolicy(false, false, false).confirmed;
   }
 }
