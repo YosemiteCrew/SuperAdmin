@@ -56,6 +56,7 @@ pub mod orgactions;
 pub mod organizationpage;
 pub mod organizations;
 pub mod orgdetail;
+pub mod orgmembers;
 pub mod orgnotes;
 pub mod platformrequest;
 pub mod privacypages;

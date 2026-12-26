@@ -554,6 +554,17 @@ interface NativeApi {
         revoke: string;
       };
   sessionExpiry(remainingMs: number): string;
+  organizationMembers(
+    available: boolean,
+    length: number,
+    count: number
+  ):
+    | { kind: 'unavailable'; message: string }
+    | { kind: 'empty'; message: string; notice: string }
+    | { kind: 'list'; separator: string; since: string };
+  memberUsesCode(isNull: boolean, isUndefined: boolean): boolean;
+  memberJoinDate(invalid: boolean): { locale: string } | { fallback: string };
+  organizationAvatarDimension(size: number, icon: boolean): number;
   documentView(): {
     titlePrefix: string;
     description: string;
@@ -1715,6 +1726,10 @@ export const {
   sessionRevokeAll,
   sessionBody,
   sessionExpiry,
+  organizationMembers,
+  memberUsesCode,
+  memberJoinDate,
+  organizationAvatarDimension,
   documentView,
   skipLink,
   invitePresentation,

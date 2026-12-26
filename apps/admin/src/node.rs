@@ -51,6 +51,7 @@ mod notifications;
 mod orgactions;
 mod organizationpage;
 mod orgdetail;
+mod orgmembers;
 mod orgnotes;
 mod platformrequest;
 mod privacypages;

@@ -1,11 +1,18 @@
 import Link from 'next/link';
 
 import type { SuperAdminOrganizationMember } from '@/app/features/organizations/types';
+import { memberJoinDate, memberUsesCode, organizationMembers } from '@/app/lib/native';
+
+function roleLabel(member: SuperAdminOrganizationMember) {
+  const display = member.roleDisplay;
+  return memberUsesCode(display === null, display === undefined) ? member.roleCode : display;
+}
 
 function formatDate(iso: string): string {
   const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return '—';
-  return new Date(ms).toLocaleDateString('en-US', {
+  const date = memberJoinDate(Number.isNaN(ms));
+  if ('fallback' in date) return date.fallback;
+  return new Date(ms).toLocaleDateString(date.locale, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -34,32 +41,32 @@ export function OrgMembers({
   members: SuperAdminOrganizationMember[] | null;
   memberCount: number;
 }>) {
-  if (!members) {
-    return (
-      <p className="p-5 text-sm text-ink-3">
-        Couldn&apos;t load the member list. The rest of this page is unaffected.
-      </p>
-    );
+  const length = members ? members.length : undefined;
+  const view = organizationMembers(
+    Boolean(members),
+    length ?? -1,
+    length === 0 ? Number(memberCount) : 0
+  );
+  if (view.kind === 'unavailable') {
+    return <p className="p-5 text-sm text-ink-3">{view.message}</p>;
   }
 
-  if (members.length === 0) {
+  if (view.kind === 'empty') {
     return (
       <p className="p-5 text-sm text-ink-3">
-        No active members.
-        {memberCount > 0
-          ? ' The count above disagrees, which means some memberships were not matched — worth reporting.'
-          : ''}
+        {view.message}
+        {view.notice}
       </p>
     );
   }
 
   return (
     <ul className="divide-y divide-line">
-      {members.map((member) => (
+      {members!.map((member) => (
         <li
           // Uniqueness on the membership table includes the role, so one
           // person holding two roles here is two rows and userId alone collides.
-          key={`${member.userId}\u0000${member.roleCode}`}
+          key={`${member.userId}${view.separator}${member.roleCode}`}
           className="flex flex-col gap-1 px-5 py-3 sm:flex-row sm:items-baseline sm:justify-between"
         >
           <Link
@@ -68,8 +75,11 @@ export function OrgMembers({
           >
             {member.userId}
           </Link>
-          <span className="text-sm text-ink-2">{member.roleDisplay ?? member.roleCode}</span>
-          <span className="text-xs text-ink-3">Member since {formatDate(member.since)}</span>
+          <span className="text-sm text-ink-2">{roleLabel(member)}</span>
+          <span className="text-xs text-ink-3">
+            {view.since}
+            {formatDate(member.since)}
+          </span>
         </li>
       ))}
     </ul>
