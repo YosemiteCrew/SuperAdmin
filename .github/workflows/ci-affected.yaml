@@ -112,7 +112,7 @@ jobs:
           cmp native/index.node .next/server/superadmin.node
           cargo run --locked --bin check-package -- "$(command -v node)" --routes
 
-      - name: Verify the release build with the request forms
+      - name: Verify request forms and exports in the release build
         working-directory: apps/admin
         run: |
           cmp .next/server/superadmin.node native/index.node
@@ -122,6 +122,7 @@ jobs:
             src/app/__tests__/features/dataRequests/prefill.test.ts \
             src/app/__tests__/privacy/RequestsTable.test.tsx \
             src/app/__tests__/privacy/contactLink.test.tsx \
+            src/app/__tests__/repo/exportAccess.test.ts \
             src/app/__tests__/features/social/nativeUploads.test.ts
 
       - name: Test
