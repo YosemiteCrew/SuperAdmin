@@ -16,6 +16,7 @@ mod connections;
 mod corroboration;
 mod deadlines;
 mod directory;
+mod directorysearch;
 mod downloads;
 mod evaluation;
 mod health;

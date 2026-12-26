@@ -5,6 +5,12 @@ import supertokens from 'supertokens-node';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { listOrganizations } from '@/app/features/organizations/services/organizationsService';
+import {
+  directoryLookup,
+  directoryOrganizationHits,
+  directoryUserHits,
+  type DirectoryRequest,
+} from '@/app/lib/native';
 
 export interface DirectoryHit {
   id: string;
@@ -13,23 +19,10 @@ export interface DirectoryHit {
   href: string;
 }
 
-const MIN_QUERY = 2;
-const MAX_QUERY = 100;
-const MAX_HITS_PER_KIND = 5;
-const DEFAULT_TENANT = 'public';
-
-async function searchUsers(q: string): Promise<DirectoryHit[]> {
+async function searchUsers(request: DirectoryRequest): Promise<DirectoryHit[]> {
   try {
-    const { users } = await supertokens.getUsersNewestFirst({
-      tenantId: DEFAULT_TENANT,
-      limit: MAX_HITS_PER_KIND,
-      query: { email: q },
-    });
-    return users.flatMap((u) =>
-      u.emails[0]
-        ? [{ id: u.id, kind: 'user' as const, title: u.emails[0], href: `/users/${u.id}` }]
-        : []
-    );
+    const { users } = await supertokens.getUsersNewestFirst(request);
+    return directoryUserHits(users);
   } catch {
     return [];
   }
@@ -39,16 +32,7 @@ async function searchOrgs(q: string): Promise<DirectoryHit[]> {
   try {
     const cookie = (await headers()).get('cookie') ?? '';
     const orgs = await listOrganizations({ headers: { cookie } });
-    const needle = q.toLowerCase();
-    return orgs
-      .filter((org) => org.name.toLowerCase().includes(needle))
-      .slice(0, MAX_HITS_PER_KIND)
-      .map((org) => ({
-        id: org.id,
-        kind: 'organization' as const,
-        title: org.name,
-        href: `/organizations/${org.id}`,
-      }));
+    return directoryOrganizationHits(orgs, q);
   } catch {
     // The businesses backend may be unreachable; user hits still return.
     return [];
@@ -64,10 +48,12 @@ export async function searchDirectoryAction(rawQuery: string): Promise<Directory
   ensureSuperTokensInit();
   await requireSuperAdmin();
 
-  if (typeof rawQuery !== 'string') return [];
-  const q = rawQuery.trim().slice(0, MAX_QUERY);
-  if (q.length < MIN_QUERY) return [];
+  const plan = directoryLookup(rawQuery);
+  if (!plan) return [];
 
-  const [users, orgs] = await Promise.all([searchUsers(q), searchOrgs(q)]);
+  const { request, order } = plan;
+  const q = request.query.email;
+  const searches = { users: searchUsers(request), organizations: searchOrgs(q) };
+  const [users, orgs] = await Promise.all([searches[order[0]], searches[order[1]]]);
   return [...users, ...orgs];
 }

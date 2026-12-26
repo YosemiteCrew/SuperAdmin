@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { DirectoryHit } from '@/app/ui/overlays/CommandPalette/searchAction';
 import type { AdminRow } from '@/app/(routes)/(dashboard)/admins/AdminsTable';
 import type { ApiEnvironment } from '@/app/config/apiEnvironment';
 import type { MFAStats } from '@/app/features/analytics';
@@ -120,6 +121,12 @@ type InviteFailure = { error: string };
 type TrimField = (value: string) => string;
 
 type SocialProvider = 'instagram' | 'tiktok';
+
+export interface DirectoryRequest {
+  tenantId: string;
+  limit: number;
+  query: { email: string };
+}
 
 type SubjectRow = { id: string; type: string; subjectEmail: string };
 type SubjectEvent = Parameters<typeof import('@/app/features/audit/store').tryRecordAuditEvent>[0];
@@ -479,6 +486,12 @@ interface NativeApi {
   ): CloudUsersStats;
   statisticsSuccess(): ResponseInit;
   statisticsUnavailable(): [{ error: 'unavailable' }, ResponseInit];
+  directoryLookup(raw: unknown): {
+    request: DirectoryRequest;
+    order: ['users', 'organizations'];
+  } | null;
+  directoryUserHits(rows: unknown): DirectoryHit[];
+  directoryOrganizationHits(rows: unknown, query: string): DirectoryHit[];
   directoryLicenses(now: Date): {
     where: { revokedAt: null; expiresAt: { gt: Date } };
     select: { orgId: true };
@@ -1164,6 +1177,9 @@ export const {
   statisticsSignup,
   statisticsSuccess,
   statisticsUnavailable,
+  directoryLookup,
+  directoryUserHits,
+  directoryOrganizationHits,
   directoryLicenses,
   directoryListings,
   directoryResult,
