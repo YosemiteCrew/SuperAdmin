@@ -105,6 +105,55 @@ fn reads_short_circuit_and_propagate_errors() {
 }
 
 #[test]
+fn structural_errors_stop_before_any_later_field_is_read() {
+    let fields = [
+        "healthAndSafetyCertNo",
+        "animalWelfareComplianceCertNo",
+        "fireAndEmergencyCertNo",
+        "phoneNo",
+        "phoneNo",
+        "address",
+        "address",
+        "taxId",
+        "taxId",
+        "googlePlacesId",
+        "googlePlacesId",
+    ];
+    for fail_at in 0..fields.len() {
+        let mut reads = Vec::new();
+        let result = structural_checks(|key| {
+            let index = reads.len();
+            reads.push(key.to_owned());
+            if index == fail_at {
+                Err(index)
+            } else {
+                Ok(false)
+            }
+        });
+        assert_eq!(result, Err(fail_at));
+        assert_eq!(reads, fields[..=fail_at]);
+    }
+}
+
+#[test]
+fn address_lookup_errors_are_distinct_from_absent_fields() {
+    let fields = ["addressLine", "city", "country"];
+    for (index, &missing) in fields.iter().enumerate() {
+        let mut reads = Vec::new();
+        let result = has_address(|key| {
+            reads.push(key.to_owned());
+            if key == missing {
+                Err(key.to_owned())
+            } else {
+                Ok(key == "city")
+            }
+        });
+        assert_eq!(result, Err(missing.to_owned()));
+        assert_eq!(reads, fields[..=index]);
+    }
+}
+
+#[test]
 fn plausibility_verdicts_preserve_status_and_copy() {
     let details = plausibility_details();
     assert_eq!(details.len(), 4);

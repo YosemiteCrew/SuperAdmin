@@ -60,6 +60,26 @@ fn failed_timestamp_stops_before_target_fields() {
 }
 
 #[test]
+fn incomplete_audit_rows_stop_at_the_first_unavailable_field() {
+    let fields = ["id", "action", "at", "targetType", "targetLabel"];
+    for (as_target, count) in [(false, 4), (true, 5)] {
+        for (index, &missing) in fields[..count].iter().enumerate() {
+            let mut reads = Vec::new();
+            let result = audit_row(
+                as_target,
+                |key| {
+                    reads.push(key);
+                    if key == missing { Err(key) } else { Ok(key) }
+                },
+                ADMIN_ROLE,
+            );
+            assert_eq!(result, Err(missing));
+            assert_eq!(reads, fields[..=index]);
+        }
+    }
+}
+
+#[test]
 fn actor_suffix_is_exact_even_after_an_unpaired_surrogate() {
     for name in ["By", "approvedBy", "🦀By"] {
         let key = name.encode_utf16().collect::<Vec<_>>();
