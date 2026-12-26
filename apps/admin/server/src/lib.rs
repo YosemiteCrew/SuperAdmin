@@ -1,5 +1,6 @@
 mod database;
 mod revocations;
+mod signing_key;
 use axum::{
     Json, Router,
     extract::State,
@@ -27,6 +28,7 @@ pub struct Settings {
     expected: Option<[u8; 32]>,
     contact: bool,
     consent: bool,
+    discovery: signing_key::Discovery,
     build: Option<String>,
 }
 
@@ -53,11 +55,17 @@ impl Settings {
             .map(str::to_owned);
         Self {
             environment,
+            discovery: signing_key::Discovery::Missing,
             expected,
             contact,
             consent,
             build,
         }
+    }
+
+    pub fn with_signing_key(mut self, value: &str, kid: Option<&str>) -> Self {
+        self.discovery = signing_key::Discovery::new(value, kid);
+        self
     }
 
     fn production(&self) -> bool {
@@ -135,6 +143,9 @@ impl<P: Probe + Revocations, C: Fn() -> DateTime<Utc>> Service<P, C> {
                 return StatusCode::METHOD_NOT_ALLOWED.into_response();
             }
         }
+        if uri.path() == signing_key::PATH {
+            return self.settings.discovery.response();
+        }
         if uri.path() == revocations::PATH {
             return revocations::list(&self.probe).await;
         }
@@ -195,6 +206,7 @@ pub fn router<P: Probe + Revocations, C: Fn() -> DateTime<Utc> + Send + Sync + '
     Router::new()
         .route("/api/health", any(handler))
         .route(revocations::PATH, any(handler))
+        .route(signing_key::PATH, any(handler))
         .with_state(service)
 }
 

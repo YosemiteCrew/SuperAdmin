@@ -29,6 +29,10 @@ async fn main() -> Result<(), &'static str> {
             .or_else(|| env::var("NEXT_PUBLIC_BUILD_SHA").ok())
             .as_deref(),
     );
+    let settings = settings.with_signing_key(
+        &env::var("AP_SIGNING_KEY").unwrap_or_default(),
+        env::var("AP_SIGNING_KEY_ID").ok().as_deref(),
+    );
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .await
         .map_err(|_| "Listener unavailable")?;

@@ -11,6 +11,7 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 deadpool-postgres = "0.14"
 native-tls = "0.2"
+openssl = "=0.10.83"
 percent-encoding = "2"
 postgres-native-tls = "0.5"
 serde = { version = "1", features = ["derive"] }
