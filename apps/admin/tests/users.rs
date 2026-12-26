@@ -1,4 +1,22 @@
-use superadmin::users::{is_mobile, methods, parse_filter};
+use superadmin::users::{export_page, is_mobile, methods, parse_filter};
+
+#[test]
+fn exports_every_requested_page_and_accepts_a_full_last_page() {
+    for completed in 0..200 {
+        let page = export_page(completed, completed != 0).unwrap().unwrap();
+        assert_eq!(
+            serde_json::to_value(page).unwrap(),
+            serde_json::json!({"tenantId":"public","limit":250})
+        );
+        assert_eq!(export_page(completed + 1, false), Ok(None));
+    }
+    for completed in [200, 201] {
+        assert_eq!(
+            export_page(completed, true),
+            Err("User export exceeded its pagination safety limit")
+        );
+    }
+}
 
 #[test]
 fn selects_sign_in_methods_before_paging_the_directory() {

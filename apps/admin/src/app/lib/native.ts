@@ -44,6 +44,7 @@ import type { PublishStatus, UploadTarget } from '@/app/features/social/tiktok';
 import type { TikTokCreatorInfo, TikTokPrivacyLevel } from '@/app/features/social/types';
 import type { SubjectAuditEntry } from '@/app/features/users/dataExport';
 import type { UserTypeFilter } from '@/app/features/users/filter';
+import type { UserCsvRow } from '@/app/features/users/usersCsv';
 import type { CloudUsersStats } from '@/app/lib/cloudUsers';
 
 type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
@@ -531,6 +532,14 @@ interface NativeApi {
   };
   escapeCsvField(value: string): string;
   rowsToCsv(headers: readonly string[], rows: string[][]): string;
+  userExportPage(completed: number, hasCursor: boolean): { tenantId: string; limit: number } | null;
+  userExportRow(user: {
+    id: string;
+    emails: readonly string[];
+    loginMethods: readonly { recipeId: string }[];
+    tenantIds: readonly string[];
+    timeJoined: number;
+  }): UserCsvRow;
   usersCsv(rows: [string, string, string, string, string][]): string;
   auditCsv(rows: [string, string, string, string, string, string][]): string;
 
@@ -709,6 +718,8 @@ export const {
   parseContact,
   parseConsentSubmission,
   auditCsv,
+  userExportPage,
+  userExportRow,
   usersCsv,
   escapeCsvField,
   rowsToCsv,

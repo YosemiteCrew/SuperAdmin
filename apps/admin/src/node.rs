@@ -11,6 +11,7 @@ mod clips;
 mod corroboration;
 mod deadlines;
 mod directory;
+mod downloads;
 mod evaluation;
 mod health;
 mod healthpage;
