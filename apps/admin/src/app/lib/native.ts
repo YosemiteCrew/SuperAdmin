@@ -505,6 +505,17 @@ interface NativeApi {
   } | null;
   firstLoginMethods(labels: number[]): number[];
   unreadableExportSection(): { error: string };
+  auditHistoryLimit(): 250;
+  auditHistory(size: number, limit: number): [boolean, number];
+  validAuditEvent(
+    kind: string,
+    check: (key: keyof AuditEvent, expected: 'string' | 'number' | 'known') => boolean
+  ): boolean;
+  auditResolvers(): [AuditEvent['action'], 'contact' | 'status' | 'request'][];
+  presentAuditEvent(
+    describe: boolean,
+    step: (key: 'label' | 'action' | 'prefix' | 'trim' | 'targetId' | 'resolve' | 'raw') => boolean
+  ): void;
   documentView(): {
     titlePrefix: string;
     description: string;
@@ -1653,6 +1664,11 @@ export const {
   accountReport,
   firstLoginMethods,
   unreadableExportSection,
+  auditHistoryLimit,
+  auditHistory,
+  validAuditEvent,
+  auditResolvers,
+  presentAuditEvent,
   documentView,
   skipLink,
   invitePresentation,

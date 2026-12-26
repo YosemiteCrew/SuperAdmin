@@ -11,6 +11,7 @@ mod approvals;
 mod audit_query;
 mod auditchain;
 mod auditdownload;
+mod auditevent;
 mod authroute;
 mod bulkusers;
 mod businesses;

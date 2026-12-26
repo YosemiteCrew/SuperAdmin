@@ -1,10 +1,17 @@
+import {
+  auditHistory,
+  auditHistoryLimit,
+  auditResolvers,
+  presentAuditEvent,
+  validAuditEvent,
+} from '@/app/lib/native';
 import { describeContactRequestStatus } from '../contact/labels';
 import { describeDataRequestStatus, describeDataRequestType } from '../dataRequests/types';
 import { AUDIT_TARGET_TYPES } from './types';
 import type { AuditAction, AuditEvent, AuditEventInput } from './types';
 
 /** How many events the audit screen renders at once (most-recent-first). */
-export const AUDIT_LOG_LIMIT = 250;
+export const AUDIT_LOG_LIMIT = auditHistoryLimit();
 
 export type AuditSeverity = 'info' | 'warning' | 'danger';
 
@@ -108,56 +115,72 @@ export function buildAuditEvent(
 }
 
 /** Prepends the newest event and trims the log to `limit` entries. */
-export function prependCapped<T>(log: T[], event: T, limit = AUDIT_LOG_LIMIT): T[] {
-  return [event, ...log].slice(0, limit);
+export function prependCapped<T>(log: T[], event: T, limit: number = AUDIT_LOG_LIMIT): T[] {
+  const previous = [...log];
+  const [include, retained] = auditHistory(previous.length, +limit);
+  if (!include) return [];
+  previous.length = retained;
+  previous.unshift(event);
+  return previous;
 }
 
 /** Type guard for events read back from untrusted stored JSON. */
 export function isValidAuditEvent(value: unknown): value is AuditEvent {
-  if (typeof value !== 'object' || value === null) return false;
-  const e = value as Record<string, unknown>;
-  return (
-    typeof e.id === 'string' &&
-    typeof e.action === 'string' &&
-    KNOWN_ACTIONS.has(e.action) &&
-    typeof e.actorId === 'string' &&
-    typeof e.actorEmail === 'string' &&
-    typeof e.targetType === 'string' &&
-    KNOWN_TARGET_TYPES.has(e.targetType) &&
-    typeof e.targetId === 'string' &&
-    typeof e.at === 'number'
-  );
+  const e = value as AuditEvent;
+  return validAuditEvent(value === null ? 'null' : typeof value, (key, expected) => {
+    if (expected === 'known' && key === 'action') return KNOWN_ACTIONS.has(e.action);
+    if (expected === 'known' && key === 'targetType') return KNOWN_TARGET_TYPES.has(e.targetType);
+    return typeof e[key] === expected;
+  });
 }
 
-/**
- * What an event points at, in words.
- *
- * Six actions complete their phrase with an enum value recorded as the
- * `targetLabel`, and the words for those enums live with the enums. Resolved
- * HERE, at display time, rather than at the point of writing: events recorded
- * before this existed already hold the raw value, and a hash-chained log with
- * no erasure workflow is not a thing to migrate.
- */
-const TARGET_LABEL_RESOLVERS: Partial<Record<AuditAction, (raw: string) => string>> = {
-  'contact.status_change': describeContactRequestStatus,
-  'privacy.request_update': describeDataRequestStatus,
-  // These four complete the phrase with the request TYPE, not its status: see
-  // the labels above. `access` and `erasure` are single lowercase words, so
-  // they read as ordinary prose in a sentence and were the last raw enum values
-  // left on this screen.
-  'privacy.request_create': describeDataRequestType,
-  'privacy.subject_export': describeDataRequestType,
-  'privacy.subject_erase_authorize': describeDataRequestType,
-  'privacy.subject_erase': describeDataRequestType,
+const resolvers = {
+  contact: describeContactRequestStatus,
+  status: describeDataRequestStatus,
+  request: describeDataRequestType,
 };
 
-export function auditTargetLabel(event: AuditEvent): string {
-  const raw = event.targetLabel?.trim() || event.targetId;
-  return TARGET_LABEL_RESOLVERS[event.action]?.(raw) ?? raw;
+const TARGET_LABEL_RESOLVERS: Partial<Record<AuditAction, (raw: string) => string>> =
+  Object.fromEntries(auditResolvers().map(([action, kind]) => [action, resolvers[kind]]));
+
+function present(event: AuditEvent, describe: boolean): string {
+  let label: string | undefined;
+  let raw: string | undefined;
+  let target: string | undefined;
+  let prefix = '';
+  presentAuditEvent(describe, (step) => {
+    switch (step) {
+      case 'label':
+        label = AUDIT_META[event.action]?.label;
+        return label != null;
+      case 'action':
+        label = event.action;
+        break;
+      case 'prefix':
+        prefix = `${label} `;
+        break;
+      case 'trim':
+        raw = event.targetLabel?.trim();
+        return Boolean(raw);
+      case 'targetId':
+        raw = event.targetId;
+        break;
+      case 'resolve':
+        target = TARGET_LABEL_RESOLVERS[event.action]?.(raw as string);
+        return target != null;
+      case 'raw':
+        target = raw;
+        break;
+    }
+    return true;
+  });
+  return describe ? `${prefix}${target}` : (target as string);
 }
 
-/** Human-readable phrase for an event, e.g. "Deleted user alice@x.com". */
+export function auditTargetLabel(event: AuditEvent): string {
+  return present(event, false);
+}
+
 export function describeAuditEvent(event: AuditEvent): string {
-  const label = AUDIT_META[event.action]?.label ?? event.action;
-  return `${label} ${auditTargetLabel(event)}`;
+  return present(event, true);
 }
