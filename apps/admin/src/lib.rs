@@ -52,6 +52,7 @@ pub mod requestactions;
 pub mod scheduled;
 pub mod session;
 pub mod settings;
+pub mod settingspage;
 pub mod signals;
 pub mod signout;
 pub mod social;

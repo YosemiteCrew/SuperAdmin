@@ -1157,6 +1157,10 @@ interface NativeApi {
   manualFinish(trimmedLength: number | null): ScheduledError | null;
   manualConnection(usable: boolean): ScheduledError | null;
   manualValidation(failure: ParseFailure): ScheduledError;
+  settingsSessionIndices(present: boolean[]): number[];
+  settingsDeviceLabel(verified: number | null): string;
+  settingsAdminLabel(count: number): string;
+  settingsBootstrapPlaceholder(count: number): string | null;
   scheduledStart(
     provider: 'instagram' | 'tiktok',
     enabled: boolean,
@@ -1574,6 +1578,10 @@ export const {
   manualFinish,
   manualConnection,
   manualValidation,
+  settingsSessionIndices,
+  settingsDeviceLabel,
+  settingsAdminLabel,
+  settingsBootstrapPlaceholder,
   scheduledStart,
   scheduledBodyError,
   scheduledContainer,

@@ -47,6 +47,7 @@ mod requestactions;
 mod scheduled;
 mod session;
 mod settings;
+mod settingspage;
 mod signout;
 mod social;
 mod socialpage;

@@ -13,6 +13,12 @@ import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
 import { AuditTimeline } from '@/app/features/audit/AuditTimeline';
 import { getAuditEventsForActor } from '@/app/features/audit/store';
 import { buildSystemInfo, maskCoreHost } from '@/app/features/settings/systemInfo';
+import {
+  settingsAdminLabel,
+  settingsBootstrapPlaceholder,
+  settingsDeviceLabel,
+  settingsSessionIndices,
+} from '@/app/lib/native';
 import { ThemeToggle } from '@/app/ui/components/ThemeToggle';
 
 import { SessionsSection } from '../users/[id]/SessionsSection';
@@ -54,11 +60,10 @@ async function loadNames(userId: string): Promise<{ firstName: string; lastName:
 async function loadSessions(userId: string): Promise<SessionInformation[]> {
   try {
     const handles = await SessionNode.getAllSessionHandlesForUser(userId);
-    return (
-      await Promise.all(
-        handles.map((handle) => SessionNode.getSessionInformation(handle).catch(() => undefined))
-      )
-    ).filter((session): session is SessionInformation => Boolean(session));
+    const sessions = await Promise.all(
+      handles.map((handle) => SessionNode.getSessionInformation(handle).catch(() => undefined))
+    );
+    return settingsSessionIndices(sessions.map(Boolean)).map((index) => sessions[index]!);
   } catch {
     return [];
   }
@@ -74,14 +79,14 @@ async function loadAdminCount(): Promise<number> {
 }
 
 async function loadTotpLabel(userId: string): Promise<string> {
+  let verified: number | null;
   try {
     const { devices } = await TotpNode.listDevices(userId);
-    const verified = devices.filter((device) => device.verified).length;
-    if (verified === 0) return 'No verified device';
-    return `${verified} verified ${verified === 1 ? 'device' : 'devices'}`;
+    verified = devices.filter((device) => device.verified).length;
   } catch {
-    return 'Status unavailable';
+    verified = null;
   }
+  return settingsDeviceLabel(verified);
 }
 
 export default async function SettingsPage() {
@@ -220,7 +225,8 @@ export default async function SettingsPage() {
                     Super admins
                   </dt>
                   <dd className={ROW_SUB}>
-                    {adminCount} {adminCount === 1 ? 'account holds' : 'accounts hold'} the
+                    {adminCount}{' '}
+                    {settingsAdminLabel(typeof adminCount === 'number' ? adminCount : NaN)} the
                     superadmin role.
                   </dd>
                 </div>
@@ -233,9 +239,8 @@ export default async function SettingsPage() {
                   Bootstrap allowlist
                 </dt>
                 <dd className={`mt-0.5 break-words ${ROW_SUB}`}>
-                  {bootstrapEmails.length > 0
-                    ? bootstrapEmails.join(', ')
-                    : 'None configured (set SUPERADMIN_BOOTSTRAP_EMAILS).'}
+                  {settingsBootstrapPlaceholder(bootstrapEmails.length) ??
+                    bootstrapEmails.join(', ')}
                 </dd>
               </div>
             </dl>
