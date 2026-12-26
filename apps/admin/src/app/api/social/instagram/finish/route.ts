@@ -5,6 +5,7 @@ import { instagramFailure, instagramOutcomeResponse } from '@/app/features/socia
 import { getInstagramConfig, missingInstagramEnv } from '@/app/features/social/config';
 import { isSameOrigin, withSuperAdmin } from '@/app/features/social/guard';
 import { finishReel } from '@/app/features/social/instagramPublisher';
+import { manualFinish, manualOrigin, manualStart } from '@/app/lib/native';
 
 /**
  * Publishes a container whose transcoding outran the POST that created it.
@@ -16,36 +17,37 @@ import { finishReel } from '@/app/features/social/instagramPublisher';
  * checked for the same reason.
  */
 export function POST(request: NextRequest): Promise<Response> {
-  if (!isSameOrigin(request)) {
-    return Promise.resolve(
-      NextResponse.json({ error: 'Cross-origin request refused' }, { status: 403 })
-    );
+  const refused = manualOrigin(isSameOrigin(request));
+  if (refused) {
+    return Promise.resolve(NextResponse.json(refused.body, { status: refused.status }));
   }
 
   return withSuperAdmin(request, async (actor) => {
-    const config = getInstagramConfig();
-    if (!config) {
-      return NextResponse.json(
-        { error: 'Instagram posting is not configured', missing: missingInstagramEnv() },
-        { status: 503 }
-      );
-    }
+    let config: ReturnType<typeof getInstagramConfig>;
+    const denied = manualStart(
+      'instagram',
+      () => {
+        config = getInstagramConfig();
+        return Boolean(config);
+      },
+      missingInstagramEnv
+    );
+    if (denied) return NextResponse.json(denied.body, { status: denied.status });
 
-    let containerId: string;
+    let containerId: string | undefined;
     try {
       const body: unknown = await request.json();
       const value = (body as { containerId?: unknown })?.containerId;
       containerId = typeof value === 'string' ? value.trim() : '';
     } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+      containerId = undefined;
     }
-    if (!containerId) {
-      return NextResponse.json({ error: 'containerId is required' }, { status: 400 });
-    }
+    const invalid = manualFinish(containerId?.length ?? null);
+    if (invalid) return NextResponse.json(invalid.body, { status: invalid.status });
 
     try {
       return instagramOutcomeResponse(
-        await finishReel(config, { actorId: actor.userId }, containerId)
+        await finishReel(config!, { actorId: actor.userId }, containerId!)
       );
     } catch (error) {
       return instagramFailure(error);

@@ -1,4 +1,6 @@
-use superadmin::scheduled::{ACTOR, Check, Provider, Rejection, prepare};
+use superadmin::scheduled::{
+    ACTOR, Check, ManualRequest, Provider, Rejection, prepare, prepare_manual,
+};
 
 #[test]
 fn disabled_and_rejected_requests_stop_before_configuration() {
@@ -112,4 +114,72 @@ fn both_providers_enforce_the_same_checks_and_propagate_the_original_error() {
             assert_eq!(remaining.next(), None, "skipped a check for {provider:?}");
         }
     }
+}
+
+fn configure_manual(
+    request: ManualRequest,
+    expected: Option<Result<bool, &'static str>>,
+) -> Result<Option<Rejection>, &'static str> {
+    let mut remaining = expected;
+    let result = prepare_manual(request, || {
+        remaining.take().expect("unexpected configuration")
+    });
+    assert_eq!(remaining, None, "configuration was skipped");
+    result
+}
+
+#[test]
+fn manual_posts_refuse_cross_origin_and_require_the_selected_configuration() {
+    use superadmin::scheduled::manual_origin;
+    assert_eq!(
+        manual_origin(false).unwrap().response(),
+        (403, "Cross-origin request refused")
+    );
+    assert_eq!(manual_origin(true), None);
+    for provider in [Provider::Instagram, Provider::TikTok] {
+        let post = || ManualRequest::Post(provider);
+        assert_eq!(
+            configure_manual(post(), Some(Ok(false))),
+            Ok(Some(Rejection::Unconfigured(provider)))
+        );
+        assert_eq!(configure_manual(post(), Some(Ok(true))), Ok(None));
+        assert_eq!(configure_manual(post(), Some(Err("config"))), Err("config"));
+    }
+}
+
+#[test]
+fn status_requires_an_id_before_configuration_and_a_usable_connection() {
+    use superadmin::scheduled::manual_connection;
+    let status = |publish_id_length| ManualRequest::Status { publish_id_length };
+    let missing = configure_manual(status(0), None).unwrap().unwrap();
+    assert_eq!(missing.response(), (400, "publishId is required"));
+    assert_eq!(
+        configure_manual(status(1), Some(Ok(false))),
+        Ok(Some(Rejection::Unconfigured(Provider::TikTok)))
+    );
+    assert_eq!(configure_manual(status(2), Some(Ok(true))), Ok(None));
+    assert_eq!(
+        manual_connection(false).unwrap().response(),
+        (409, "TikTok is not connected")
+    );
+    assert_eq!(manual_connection(true), None);
+    assert_eq!(
+        configure_manual(status(1), Some(Err("status config"))),
+        Err("status config")
+    );
+}
+
+#[test]
+fn finish_distinguishes_malformed_json_from_a_missing_or_blank_container() {
+    use superadmin::scheduled::manual_finish;
+    assert_eq!(
+        manual_finish(None).unwrap().response(),
+        (400, "Invalid JSON body")
+    );
+    assert_eq!(
+        manual_finish(Some(0)).unwrap().response(),
+        (400, "containerId is required")
+    );
+    assert_eq!(manual_finish(Some(1)), None);
+    assert_eq!(manual_finish(Some(3)), None);
 }

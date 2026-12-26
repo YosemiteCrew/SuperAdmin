@@ -1,13 +1,18 @@
+use crate::scheduled::{self, ManualRequest};
 use crate::scheduled::{ACTOR, Check, Provider, Rejection, prepare};
 use neon::prelude::*;
 
-fn rejection<'a>(cx: &mut FunctionContext<'a>, reason: Rejection) -> JsResult<'a, JsObject> {
+fn rejection<'a>(
+    cx: &mut FunctionContext<'a>,
+    reason: Rejection,
+    missing_index: usize,
+) -> JsResult<'a, JsObject> {
     let (status, message) = reason.response();
     let result = cx.empty_object();
     let body = cx.empty_object();
     body.prop(cx, "error").set(message)?;
     if let Rejection::Unconfigured(_) = reason {
-        let missing = cx.argument::<JsFunction>(4)?;
+        let missing = cx.argument::<JsFunction>(missing_index)?;
         let receiver = cx.undefined();
         let names = missing.call(cx, receiver, [])?;
         body.set(cx, "missing", names)?;
@@ -42,7 +47,7 @@ fn scheduled_start<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
         Ok(value.downcast_or_throw::<JsBoolean, _>(cx)?.value(cx))
     })?;
     if let Some(reason) = denied {
-        return rejection(cx, reason);
+        return rejection(cx, reason, 4);
     }
     let result = cx.empty_object();
     let actor = cx.empty_object();
@@ -53,7 +58,7 @@ fn scheduled_start<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
 
 #[neon::export]
 fn scheduled_body_error<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
-    rejection(cx, Rejection::Multipart)
+    rejection(cx, Rejection::Multipart, 4)
 }
 
 #[neon::export]
@@ -108,4 +113,64 @@ fn scheduled_upload<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> 
         request.set(cx, field, value)?;
     }
     Ok(request)
+}
+
+fn manual_result<'a>(
+    cx: &mut FunctionContext<'a>,
+    denied: Option<Rejection>,
+) -> JsResult<'a, JsValue> {
+    match denied {
+        Some(reason) => Ok(rejection(cx, reason, 2)?.upcast()),
+        None => Ok(cx.null().upcast()),
+    }
+}
+
+#[neon::export]
+fn manual_origin<'a>(cx: &mut FunctionContext<'a>, same_origin: bool) -> JsResult<'a, JsValue> {
+    manual_result(cx, scheduled::manual_origin(same_origin))
+}
+
+#[neon::export]
+fn manual_start<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let request = match cx.argument::<JsValue>(0)?.downcast::<JsNumber, _>(cx) {
+        Ok(length) => ManualRequest::Status {
+            publish_id_length: length.value(cx) as usize,
+        },
+        Err(_) => ManualRequest::Post(provider(cx)?),
+    };
+    let denied = scheduled::prepare_manual(request, || -> NeonResult<bool> {
+        let receiver = cx.undefined();
+        let configured = cx.argument::<JsFunction>(1)?.call(cx, receiver, [])?;
+        Ok(configured.downcast_or_throw::<JsBoolean, _>(cx)?.value(cx))
+    })?;
+    manual_result(cx, denied)
+}
+
+#[neon::export]
+fn manual_finish<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let value = cx.argument::<JsValue>(0)?;
+    let length = if value.is_a::<JsNull, _>(cx) {
+        None
+    } else {
+        Some(value.downcast_or_throw::<JsNumber, _>(cx)?.value(cx) as usize)
+    };
+    manual_result(cx, scheduled::manual_finish(length))
+}
+
+#[neon::export]
+fn manual_connection<'a>(cx: &mut FunctionContext<'a>, usable: bool) -> JsResult<'a, JsValue> {
+    manual_result(cx, scheduled::manual_connection(usable))
+}
+
+#[neon::export]
+fn manual_validation<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+    let failure = cx.argument::<JsObject>(0)?;
+    let body = cx.empty_object();
+    let message = failure.get_value(cx, "message")?;
+    body.set(cx, "error", message)?;
+    let status = failure.get_value(cx, "status")?;
+    let result = cx.empty_object();
+    result.set(cx, "body", body)?;
+    result.set(cx, "status", status)?;
+    Ok(result)
 }

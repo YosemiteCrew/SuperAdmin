@@ -936,6 +936,15 @@ interface NativeApi {
     uptime: (seconds: number) => string
   ): React.ReactElement;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
+  manualOrigin(sameOrigin: boolean): ScheduledError | null;
+  manualStart(
+    providerOrPublishIdLength: 'instagram' | 'tiktok' | number,
+    configure: () => boolean,
+    missing: () => string[]
+  ): ScheduledError | null;
+  manualFinish(trimmedLength: number | null): ScheduledError | null;
+  manualConnection(usable: boolean): ScheduledError | null;
+  manualValidation(failure: ParseFailure): ScheduledError;
   scheduledStart(
     provider: 'instagram' | 'tiktok',
     enabled: boolean,
@@ -1275,6 +1284,11 @@ export const {
   healthPage,
   healthReport,
   checkVideo,
+  manualOrigin,
+  manualStart,
+  manualFinish,
+  manualConnection,
+  manualValidation,
   scheduledStart,
   scheduledBodyError,
   scheduledContainer,
