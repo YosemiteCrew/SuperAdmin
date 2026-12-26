@@ -29,6 +29,7 @@ mod recipients;
 mod reels;
 mod requestactions;
 mod scheduled;
+mod settings;
 mod signout;
 mod social;
 mod statistics;

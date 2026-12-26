@@ -91,6 +91,8 @@ type RequestPlan<T> = { ok: true; input: T } | { ok: false; error: string };
 
 type ScheduledError = { body: { error: string; missing?: string[] }; status: number };
 
+type SettingsFailure = { ok: false; message: string };
+
 interface NativeApi {
   apRevocations(): {
     query: {
@@ -441,6 +443,34 @@ interface NativeApi {
     requestOrigin: (origin: string) => string,
     publicOrigin: () => string
   ): boolean;
+  clearSettingsSession(remove: (name: string) => void): string;
+  settingsEmail(
+    raw: unknown,
+    normalize: (value: string) => string,
+    validate: (value: string) => boolean
+  ): SettingsFailure | { email: string };
+  settingsUpdate<T extends { recipeUserId: unknown; email?: string }>(
+    email: string,
+    find: (recipe: string) => T | undefined,
+    current: (method: T) => string | undefined
+  ): SettingsFailure | { recipeUserId: T['recipeUserId']; email: string };
+  settingsOutcome(
+    matches: (status: string) => boolean,
+    caller: string,
+    email: string
+  ):
+    | { result: SettingsFailure }
+    | {
+        result: { ok: true; message: string };
+        audit: {
+          action: 'user.email_change';
+          actorId: string;
+          targetType: 'user';
+          targetId: string;
+          targetLabel: string;
+        };
+        path: string;
+      };
   signoutResponse<T>(
     allowed: boolean,
     production: boolean,
@@ -764,6 +794,10 @@ export const {
   caseloadLookup,
   caseloadTransition,
   sameAppOrigin,
+  clearSettingsSession,
+  settingsEmail,
+  settingsOutcome,
+  settingsUpdate,
   signoutResponse,
   orgNotesBatch,
   orgNotesCheck,

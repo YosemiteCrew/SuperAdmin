@@ -34,6 +34,7 @@ pub mod recipients;
 pub mod reels;
 pub mod requestactions;
 pub mod scheduled;
+pub mod settings;
 pub mod signals;
 pub mod signout;
 pub mod social;
