@@ -1,3 +1,5 @@
+#[path = "check-package/exports.rs"]
+mod exports;
 #[path = "check-package/routes.rs"]
 mod routes;
 
@@ -14,7 +16,42 @@ const CALL: &str = r#"
   const file = process.cwd() + '/' + process.argv[1];
   const addon = routed ? require.cache[file].exports : require(file);
   const calls = JSON.parse(process.argv[2]);
-  process.stdout.write(JSON.stringify([results, calls.map(([method, ...args]) => addon[method](...args))]));
+  const exportCalls = JSON.parse(process.argv[4], (_, value) => {
+    if (value && Object.hasOwn(value, '$date')) return new Date(value.$date);
+    if (value && Object.hasOwn(value, '$spread')) {
+      return source => Array.isArray(source) ? [...source] : { ...source };
+    }
+    if (value && Object.hasOwn(value, '$depth')) {
+      let node = value.leaf;
+      for (let i = 0; i < value.$depth; i++) node = { [value.key]: node };
+      return node;
+    }
+    return value;
+  });
+  const submissions = calls.map(([method, ...args]) => addon[method](...args));
+  const reports = exportCalls.map(([method, ...args]) => {
+    let result;
+    try {
+      result = addon[method](...args);
+    } catch (error) {
+      return { name: error.name, message: error.message };
+    }
+    const pending = [result], fields = [];
+    while (pending.length) {
+      const item = pending.pop();
+      if (item === null || typeof item !== 'object') {
+        const scalar = item === null || typeof item === 'string' ||
+          typeof item === 'boolean' || Number.isFinite(item);
+        fields.push(scalar ? item : { type: typeof item });
+        continue;
+      }
+      const keys = Reflect.ownKeys(item);
+      fields.push(Array.isArray(item) ? { array: keys } : keys);
+      for (let i = keys.length - 1; i >= 0; i--) pending.push(item[keys[i]]);
+    }
+    return fields;
+  });
+  process.stdout.write(JSON.stringify([results, submissions, reports]));
 })().catch(error => { console.error(error.message); process.exitCode = 1; });
 "#;
 
@@ -54,6 +91,7 @@ fn verify(node: &Path, root: &Path, routed: bool) -> io::Result<()> {
         ["requestLink", {"fromContact":"case_123","type":"erasure"}],
         ["requestLink", {"fromContact":["x","y"],"type":["access","erasure"]}]
     ]);
+    let checks = exports::checks();
     let output = command
         .current_dir(working)
         .args(["--no-global-search-paths", "--permission", "--allow-addons"])
@@ -65,6 +103,7 @@ fn verify(node: &Path, root: &Path, routed: bool) -> io::Result<()> {
             ADDON,
             &calls.to_string(),
             &entries,
+            &exports::calls(&checks)?,
         ])
         .output()?;
     if !output.status.success() {
@@ -73,7 +112,8 @@ fn verify(node: &Path, root: &Path, routed: bool) -> io::Result<()> {
             "Cannot load packaged submissions and downloads",
         ));
     }
-    let result: Value = serde_json::from_slice(&output.stdout)?;
+    let (pages, submissions, reports): (Value, Value, Vec<Value>) =
+        serde_json::from_slice(&output.stdout)?;
     let expected = json!([
         {"email":"reader@example.test", "message":"Test", "newsletterConsent":false},
         consent,
@@ -83,12 +123,12 @@ fn verify(node: &Path, root: &Path, routed: bool) -> io::Result<()> {
         ["case_123","erasure"],
         [null,null]
     ]);
-    if result != json!([responses, expected]) {
+    if pages != responses || submissions != expected {
         return Err(io::Error::other(
             "Unexpected packaged submission or download",
         ));
     }
-    Ok(())
+    exports::verify(&checks, &reports)
 }
 
 fn main() -> io::Result<()> {
@@ -110,5 +150,6 @@ fn main() -> io::Result<()> {
         println!("Compiled forms and download pages passed.");
     }
     println!("Packaged contact, consent and both CSV downloads passed.");
+    println!("Packaged account and subject exports passed.");
     Ok(())
 }
