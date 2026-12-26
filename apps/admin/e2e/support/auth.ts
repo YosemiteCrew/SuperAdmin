@@ -98,3 +98,27 @@ export const submitTotp = async (page: Page, secret: string) => {
 export const waitForRouteAwayFrom = async (page: Page, fromPath: string) => {
   await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).not.toBe(fromPath);
 };
+
+/**
+ * Ends the session a spec opened, on the server as well as in the browser.
+ *
+ * A browser context that is thrown away takes its cookies with it and leaves
+ * the session itself alive until it expires. Every signed-in spec ends here so
+ * a run leaves nothing behind. It runs after a failed test too, including one
+ * that stopped between the password and the code, where a session already
+ * exists.
+ */
+export const endSession = async (page: Page) => {
+  const cookies = await page.context().cookies();
+  if (!cookies.some((cookie) => cookie.name === 'sAccessToken')) return;
+
+  const response = await page.request.post('/api/auth/signout', {
+    headers: { rid: 'session', 'st-auth-mode': 'cookie' },
+  });
+  expect(response.status(), 'sign-out response').toBe(200);
+
+  // The cookies being gone proves nothing about the server. A protected page
+  // sending the browser back to sign-in does.
+  await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+  await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe(SIGN_IN_PATH);
+};

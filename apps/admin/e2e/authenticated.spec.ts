@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   DASHBOARD_ROUTE_PATTERN,
   SIGN_IN_PATH,
+  endSession,
   getRequiredEnv,
   submitSignIn,
   submitTotp,
@@ -14,6 +15,10 @@ import {
 // The AI error-context snapshot is a separate sink, disabled in the job env via
 // PLAYWRIGHT_NO_COPY_PROMPT. The job also uploads no artifacts.
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
+
+test.afterEach(async ({ page }) => {
+  await endSession(page);
+});
 
 test('a super admin signs in, clears TOTP, and reaches the dashboard', async ({ page }) => {
   test.setTimeout(120_000);

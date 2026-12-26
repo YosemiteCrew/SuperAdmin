@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   DASHBOARD_ROUTE_PATTERN,
   SIGN_IN_PATH,
+  endSession,
   getRequiredEnv,
   submitSignIn,
   submitTotp,
@@ -17,6 +18,10 @@ import {
 
 // This spec types a real credential — same artifact rules as authenticated.spec.
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
+
+test.afterEach(async ({ page }) => {
+  await endSession(page);
+});
 
 const signIn = async (page: Page) => {
   const email = getRequiredEnv('SA_E2E_EMAIL');
