@@ -1,6 +1,7 @@
 mod access;
 mod account_export;
 mod accountpolicy;
+mod accountreport;
 mod actionguard;
 mod adminpage;
 mod adoption;

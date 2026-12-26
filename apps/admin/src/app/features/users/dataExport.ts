@@ -7,7 +7,12 @@ import UserRolesNode from 'supertokens-node/recipe/userroles';
 
 import { DEFAULT_TENANT_ID } from '@/app/constants';
 import { section } from '@/app/lib/exportSection';
-import { projectAccountAudit, reduceActorsToRole } from '@/app/lib/native';
+import {
+  accountReport,
+  firstLoginMethods,
+  projectAccountAudit,
+  reduceActorsToRole,
+} from '@/app/lib/native';
 import { readAuditEventsInvolving } from '@/app/features/audit/store';
 
 /**
@@ -53,7 +58,16 @@ export interface AccountDataExport {
     | { error: string };
 }
 
-const AUDIT_EXPORT_LIMIT = 250;
+function loginMethods(methods: string[]): string[] {
+  const labels = new Map<string, number>();
+  const values = Array.from(methods);
+  const keys = values.map((method) => {
+    const label = labels.get(method) ?? labels.size;
+    labels.set(method, label);
+    return label;
+  });
+  return firstLoginMethods(keys).map((index) => values[index]);
+}
 
 function spreadMetadata(source: object): object {
   return Array.isArray(source) ? [...source] : { ...source };
@@ -61,28 +75,38 @@ function spreadMetadata(source: object): object {
 
 export async function collectAccountData(userId: string): Promise<AccountDataExport | null> {
   const user = await SuperTokens.getUser(userId);
-  if (!user) return null;
+  const plan = accountReport(Boolean(user));
+  if (!user || !plan) return null;
 
-  const [metadata, roles, activeSessionCount, auditTrail] = await Promise.all([
-    section(async () => {
+  const readers = {
+    metadata: async () => {
       const { metadata: m } = await UserMetadataNode.getUserMetadata(userId);
       return reduceActorsToRole(m, spreadMetadata) as Record<string, unknown>;
-    }),
-    section(async () => {
+    },
+    roles: async () => {
       const { roles: r } = await UserRolesNode.getRolesForUser(DEFAULT_TENANT_ID, userId);
       return r;
-    }),
-    section(async () => {
+    },
+    activeSessionCount: async () => {
       const handles = await SessionNode.getAllSessionHandlesForUser(userId);
       return handles.length;
-    }),
-    section(async () => {
-      const { asTarget, asActor } = await readAuditEventsInvolving(userId, AUDIT_EXPORT_LIMIT);
-      return {
-        asTarget: asTarget.map((event) => projectAccountAudit(true, event)),
-        asActor: asActor.map((event) => projectAccountAudit(false, event)),
+    },
+    auditTrail: async () => {
+      const { asTarget, asActor } = await readAuditEventsInvolving(userId, plan.auditLimit);
+      const project = {
+        asTarget: () => asTarget.map((event) => projectAccountAudit(true, event)),
+        asActor: () => asActor.map((event) => projectAccountAudit(false, event)),
       };
-    }),
+      const [target, actor] = plan.auditOrder;
+      return { [target]: project[target](), [actor]: project[actor]() };
+    },
+  };
+  const [metadata, roles, sessions, audit] = plan.sections;
+  const [profile, assigned, count, trail] = await Promise.all([
+    section(readers[metadata]),
+    section(readers[roles]),
+    section(readers[sessions]),
+    section(readers[audit]),
   ]);
 
   return {
@@ -91,12 +115,12 @@ export async function collectAccountData(userId: string): Promise<AccountDataExp
       id: user.id,
       emails: user.emails,
       timeJoined: new Date(user.timeJoined).toISOString(),
-      loginMethods: Array.from(new Set(user.loginMethods.map((m) => m.recipeId))),
+      loginMethods: loginMethods(user.loginMethods.map((m) => m.recipeId)),
       tenantIds: user.tenantIds,
     },
-    metadata,
-    roles,
-    activeSessionCount,
-    auditTrail,
+    [metadata]: profile,
+    [roles]: assigned,
+    [sessions]: count,
+    [audit]: trail,
   };
 }

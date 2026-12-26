@@ -1,3 +1,5 @@
+import { unreadableExportSection } from '@/app/lib/native';
+
 /**
  * Runs one section of a subject-access export, turning a failure into an error
  * string for that section alone rather than rejecting the whole export. A
@@ -11,7 +13,7 @@ export async function section<T>(read: () => Promise<T>): Promise<T | { error: s
   try {
     return await read();
   } catch {
-    return { error: 'This section could not be read at export time.' };
+    return unreadableExportSection();
   }
 }
 

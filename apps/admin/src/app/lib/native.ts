@@ -498,6 +498,13 @@ interface NativeApi {
   ):
     | { kind: 'check'; next: ActionStage | 'lookup' }
     | { kind: 'deny'; status: 401 | 403 | 500; error: string };
+  accountReport(present: boolean): {
+    sections: ['metadata', 'roles', 'activeSessionCount', 'auditTrail'];
+    auditLimit: number;
+    auditOrder: ['asTarget', 'asActor'];
+  } | null;
+  firstLoginMethods(labels: number[]): number[];
+  unreadableExportSection(): { error: string };
   documentView(): {
     titlePrefix: string;
     description: string;
@@ -1643,6 +1650,9 @@ export const {
   validEmailShape,
   systemInfoRows,
   actionGuard,
+  accountReport,
+  firstLoginMethods,
+  unreadableExportSection,
   documentView,
   skipLink,
   invitePresentation,
