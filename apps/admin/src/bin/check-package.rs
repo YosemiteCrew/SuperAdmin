@@ -26,7 +26,10 @@ fn verify(node: &Path, root: &Path) -> io::Result<()> {
         ["parseContact", {"email":" Reader@Example.test ", "message":" Test "}],
         ["parseConsentSubmission", consent],
         ["usersCsv", [["a,b","x","y","z","1"]]],
-        ["auditCsv", [["a","b","c","d","e","f"]]]
+        ["auditCsv", [["a","b","c","d","e","f"]]],
+        ["requestSignals", "", "Please delete\u{2003}my account."],
+        ["requestLink", {"fromContact":"case_123","type":"erasure"}],
+        ["requestLink", {"fromContact":["x","y"],"type":["access","erasure"]}]
     ]);
     let output = Command::new(node)
         .env_clear()
@@ -52,7 +55,10 @@ fn verify(node: &Path, root: &Path) -> io::Result<()> {
         {"email":"reader@example.test", "message":"Test", "newsletterConsent":false},
         consent,
         "Email,Login methods,Tenants,Joined,User ID\n\"a,b\",x,y,z,1",
-        "Timestamp,Action,Actor,Target type,Target,Target ID\na,b,c,d,e,f"
+        "Timestamp,Action,Actor,Target type,Target,Target ID\na,b,c,d,e,f",
+        [{"type":"erasure","phrases":["delete my account"]}],
+        ["case_123","erasure"],
+        [null,null]
     ]);
     if result != expected {
         return Err(io::Error::other(
