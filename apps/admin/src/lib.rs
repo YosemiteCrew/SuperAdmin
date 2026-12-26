@@ -76,6 +76,7 @@ pub mod socialstore;
 pub mod statistics;
 pub mod subject;
 pub mod subjectworkflow;
+pub mod systemstatus;
 pub mod useractions;
 pub mod userpages;
 pub mod users;

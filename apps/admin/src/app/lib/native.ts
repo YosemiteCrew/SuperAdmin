@@ -466,6 +466,23 @@ interface NativeApi {
   consentEventRow(
     values: ConsentRow & { policyVersion: string | undefined; userAgent: string | undefined }
   ): ConsentRow & { policyVersion: string | null; userAgent: string | null };
+  latestSubmissionQuery(): { _max: { createdAt: true } };
+  systemReport(
+    users: 'available' | 'failed' | 'unknown',
+    rolesAvailable: boolean,
+    intakeAvailable: boolean,
+    samples: Pick<HealthCheck, 'status' | 'latencyMs'> &
+      Pick<SystemHealth, 'memory' | 'uptimeSec' | 'nodeVersion'> & {
+        message: string | undefined;
+        totalUsers: number | undefined;
+        adminCount: number | undefined;
+        contactConfigured: boolean;
+        consentConfigured: boolean;
+        newest: Date | null | undefined;
+        env: string | undefined;
+        buildSha: string | undefined;
+      }
+  ): SystemHealth;
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1597,6 +1614,8 @@ export const {
   consentActivity,
   consentFill,
   consentEventRow,
+  latestSubmissionQuery,
+  systemReport,
   invitePresentation,
   inviteReturnTo,
   accountNotification,
