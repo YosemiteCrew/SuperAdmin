@@ -29,6 +29,7 @@ pub mod dashboard;
 pub mod deadlines;
 pub mod directory;
 pub mod directorysearch;
+pub mod documentview;
 pub mod evaluation;
 pub mod forbidden;
 pub mod health;

@@ -483,6 +483,15 @@ interface NativeApi {
         buildSha: string | undefined;
       }
   ): SystemHealth;
+  documentView(): {
+    titlePrefix: string;
+    description: string;
+    icons: { icon: string; shortcut: string; apple: string };
+    lang: string;
+    suppressHydrationWarning: boolean;
+    body: ['skip', 'provider'];
+  };
+  skipLink(): { href: string; label: string };
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1616,6 +1625,8 @@ export const {
   consentEventRow,
   latestSubmissionQuery,
   systemReport,
+  documentView,
+  skipLink,
   invitePresentation,
   inviteReturnTo,
   accountNotification,

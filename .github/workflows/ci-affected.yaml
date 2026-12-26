@@ -110,7 +110,7 @@ jobs:
             --file src/auditchain.rs --file src/invitepages.rs --file src/accountpolicy.rs --file src/shellpages.rs \
             --file src/licenseaccess.rs --file src/mailverification.rs --file src/socialconfig.rs --file src/forbidden.rs \
             --file src/auditdownload.rs --file src/signinview.rs --file src/contactlinks.rs --file src/requestaddress.rs \
-            --file src/consentwrite.rs --file src/systemstatus.rs
+            --file src/consentwrite.rs --file src/systemstatus.rs --file src/documentview.rs
           if ! git diff --quiet "$BASE_COMMIT"...HEAD -- server; then
             cd server
             cargo mutants --jobs 2 --jobserver-tasks 2 --cargo-arg=--locked --file 'src/*.rs'

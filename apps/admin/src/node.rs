@@ -26,6 +26,7 @@ mod dashboard;
 mod deadlines;
 mod directory;
 mod directorysearch;
+mod documentview;
 mod downloads;
 mod evaluation;
 mod forbidden;
