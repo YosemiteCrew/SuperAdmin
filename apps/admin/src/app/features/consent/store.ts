@@ -2,6 +2,8 @@ import 'server-only';
 
 import { prisma } from '@superadmin/database';
 
+import { ledgerHistoryEntry, ledgerStates, ledgerSubject } from '@/app/lib/native';
+
 import {
   CONSENT_CATEGORIES,
   type ConsentCategory,
@@ -115,18 +117,7 @@ function toSubjectSummary(
   },
   states: Map<string, Record<ConsentCategory, CategoryState>>
 ): SubjectSummary {
-  return {
-    id: row.id,
-    consentId: row.consentId,
-    userId: row.userId,
-    email: row.email,
-    updatedAt: row.updatedAt,
-    state: states.get(row.id) ?? emptyState(),
-  };
-}
-
-function emptyState(): Record<ConsentCategory, CategoryState> {
-  return { analytics: 'unset', marketing: 'unset' };
+  return ledgerSubject(row, states, CONSENT_CATEGORIES);
 }
 
 /**
@@ -154,13 +145,7 @@ async function currentStateFor(
 
   const events = await prisma.consentEvent.findMany({ where: { seq: { in: maxSeqs } } });
 
-  for (const ev of events) {
-    const state = result.get(ev.subjectId) ?? emptyState();
-    if ((CONSENT_CATEGORIES as readonly string[]).includes(ev.category)) {
-      state[ev.category as ConsentCategory] = ev.granted ? 'granted' : 'withdrawn';
-    }
-    result.set(ev.subjectId, state);
-  }
+  ledgerStates(events, result, CONSENT_CATEGORIES);
   return result;
 }
 
@@ -285,13 +270,6 @@ export async function getSubjectDetail(subjectId: string): Promise<SubjectDetail
 
   return {
     subject: toSubjectSummary(row, states),
-    history: events.map((e) => ({
-      id: e.id,
-      category: e.category as ConsentCategory,
-      granted: e.granted,
-      source: e.source as ConsentSource,
-      policyVersion: e.policyVersion,
-      createdAt: e.createdAt,
-    })),
+    history: events.map(ledgerHistoryEntry),
   };
 }

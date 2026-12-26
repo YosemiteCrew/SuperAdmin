@@ -1,11 +1,17 @@
 mod access;
 mod account_export;
+mod adoption;
 mod campaign;
+mod clips;
 mod corroboration;
+mod deadlines;
 mod evaluation;
 mod health;
+mod inbox;
+mod ledger;
 mod notifications;
 mod publishing;
+mod reels;
 mod social;
 mod subject;
 mod views;
@@ -304,6 +310,28 @@ fn iso<'a>(cx: &mut FunctionContext<'a>, value: Handle<'a, JsValue>) -> JsResult
     let date = value.downcast_or_throw::<JsObject, _>(cx)?;
     date.get::<JsFunction, _, _>(cx, "toISOString")?
         .call(cx, date, [])
+}
+
+fn property<'a>(
+    cx: &mut FunctionContext<'a>,
+    value: Handle<'a, JsValue>,
+    key: &str,
+) -> JsResult<'a, JsValue> {
+    if let Ok(object) = value.downcast::<JsObject, _>(cx) {
+        return object.get_value(cx, key);
+    }
+    if let Ok(function) = value.downcast::<JsFunction, _>(cx) {
+        return function.get_value(cx, key);
+    }
+    if value.is_a::<JsNull, _>(cx) || value.is_a::<JsUndefined, _>(cx) {
+        let kind = value.to_string(cx)?.value(cx);
+        return cx.throw_type_error(format!(
+            "Cannot read properties of {kind} (reading '{key}')"
+        ));
+    }
+    cx.global::<JsFunction>("Object")?
+        .construct(cx, [value])?
+        .get_value(cx, key)
 }
 
 fn export_row<'a>(

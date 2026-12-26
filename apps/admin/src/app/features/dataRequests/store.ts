@@ -1,9 +1,10 @@
 import 'server-only';
 import { prisma } from '@superadmin/database';
 
+import { computeDueAtMs, partitionDataRequests } from '@/app/lib/native';
+
 import {
   isDataRequestStatus,
-  isOpenStatus,
   RESPONSE_WINDOW_MONTHS,
   type DataRequestStatus,
   type RequestType,
@@ -31,19 +32,7 @@ import {
  * local zone.
  */
 export function computeDueAt(receivedAt: Date): Date {
-  const due = new Date(receivedAt.getTime());
-  const dayOfMonth = due.getUTCDate();
-
-  due.setUTCMonth(due.getUTCMonth() + RESPONSE_WINDOW_MONTHS);
-
-  // The target month was shorter than the starting one, so setUTCMonth rolled
-  // the surplus into the month after. Day 0 is the last day of the month before
-  // the one we landed in, which is the clamped date the Regulation asks for.
-  if (due.getUTCDate() !== dayOfMonth) {
-    due.setUTCDate(0);
-  }
-
-  return due;
+  return new Date(computeDueAtMs(receivedAt.getTime(), RESPONSE_WINDOW_MONTHS));
 }
 
 export interface CreateDataRequestInput {
@@ -80,9 +69,7 @@ export async function createDataRequest(input: CreateDataRequestInput) {
  */
 export async function listDataRequests() {
   const all = await prisma.dataRequest.findMany({ orderBy: { dueAt: 'asc' } });
-  const open = all.filter((r) => isOpenStatus(r.status as DataRequestStatus));
-  const closed = all.filter((r) => !isOpenStatus(r.status as DataRequestStatus));
-  return [...open, ...closed];
+  return partitionDataRequests(all);
 }
 
 /** One request by id, for the dossier view. Null when the id does not resolve. */

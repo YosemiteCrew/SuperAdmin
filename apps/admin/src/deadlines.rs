@@ -1,0 +1,75 @@
+const DAY: i64 = 86_400_000;
+const LIMIT: i64 = 100_000_000 * DAY;
+const FIRST_YEAR: i64 = -271_821;
+const LAST_YEAR: i64 = 275_760;
+
+// Days since 1970-01-01. Euclidean division counts leap days before year zero too.
+fn january_first(year: i64) -> i64 {
+    let y = year - 1;
+    365 * y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) - 719_162
+}
+
+fn month_length(year: i64, month: i64) -> i64 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+pub fn compute_due_at_ms(received_at: f64, months: f64) -> f64 {
+    if received_at.abs() > LIMIT as f64 || !received_at.is_finite() {
+        return f64::NAN;
+    }
+    let ms = received_at as i64;
+    let day = ms.div_euclid(DAY);
+    // A Gregorian cycle has 146097 days. The mean year length places
+    // January 1 within a few days of its true date, even before the epoch.
+    let estimate = 1970 + (day * 400).div_euclid(146_097);
+    let year = (estimate - 1..=estimate + 1)
+        .rfind(|&y| january_first(y) <= day)
+        .expect("Gregorian year within one year of estimate");
+    let mut offset = day - january_first(year);
+    let mut month = 1;
+    for next in 2..=12 {
+        let length = month_length(year, month);
+        if offset < length {
+            break;
+        }
+        offset -= length;
+        month = next;
+    }
+
+    let target = ((month - 1) as f64 + months).trunc();
+    let target_year = year as f64 + (target / 12.0).floor();
+    if !(FIRST_YEAR as f64..=LAST_YEAR as f64).contains(&target_year) {
+        return f64::NAN;
+    }
+    let year = target_year as i64;
+    let month = (target as i64).rem_euclid(12) + 1;
+    let first = january_first(year) + (1..month).map(|m| month_length(year, m)).sum::<i64>();
+    // setUTCMonth clips the rolled date before setUTCDate can clamp overflow.
+    let rolled = (first + offset) * DAY + ms.rem_euclid(DAY);
+    if rolled.abs() > LIMIT {
+        return f64::NAN;
+    }
+    let overflow = (offset + 1 - month_length(year, month)).max(0);
+    (rolled - overflow * DAY) as f64
+}
+
+pub fn partition_data_requests<T, E>(
+    len: u32,
+    mut read: impl FnMut(u32) -> Result<(T, Option<String>), E>,
+) -> Result<Vec<T>, E> {
+    let mut result = Vec::new();
+    for open in [true, false] {
+        for index in 0..len {
+            let (row, status) = read(index)?;
+            if matches!(status.as_deref(), Some("received" | "in_progress")) == open {
+                result.push(row);
+            }
+        }
+    }
+    Ok(result)
+}

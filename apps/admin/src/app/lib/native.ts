@@ -1,8 +1,11 @@
 import 'server-only';
 
+import type { MFAStats } from '@/app/features/analytics';
 import type { AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditEvent } from '@/app/features/audit/types';
+import type { ConsentHistoryEntry, SubjectSummary } from '@/app/features/consent/store';
 import type { ConsentSubmission } from '@/app/features/consent/types';
+import type { ContactRequestView, RequestStatus } from '@/app/features/contact/store';
 import type { ContactSubmission } from '@/app/features/contact/intake';
 import type { DataRequestSignal } from '@/app/features/contact/dataRequestSignal';
 import type {
@@ -32,7 +35,8 @@ import type {
   ParsedReel,
   UploadedVideo,
 } from '@/app/features/social/postRequest';
-import type { TikTokPrivacyLevel } from '@/app/features/social/types';
+import type { PublishStatus, UploadTarget } from '@/app/features/social/tiktok';
+import type { TikTokCreatorInfo, TikTokPrivacyLevel } from '@/app/features/social/types';
 import type { SubjectAuditEntry } from '@/app/features/users/dataExport';
 import type { UserTypeFilter } from '@/app/features/users/filter';
 
@@ -117,6 +121,53 @@ interface NativeApi {
     levels: readonly PlausibilityLevel[],
     probabilities: () => unknown
   ): { level: PlausibilityLevel; probability: number } | null;
+  adoptionStats(): MFAStats;
+  adoptionStats(results: readonly PromiseSettledResult<unknown>[], length: () => number): MFAStats;
+  clipsUploadBody(
+    options: [string, TikTokPrivacyLevel, boolean, boolean, boolean, number] | null,
+    size: number,
+    chunk: number
+  ): Record<string, unknown>;
+  clipsContentRange(size: number): string;
+  clipsCreatorInfo(
+    data: Record<string, unknown>,
+    filter: (options: unknown[]) => TikTokPrivacyLevel[]
+  ): TikTokCreatorInfo;
+  clipsUploadTarget(data: Record<string, unknown>): UploadTarget;
+  clipsPublishStatus(
+    data: Record<string, unknown>,
+    filter: (ids: unknown) => string[]
+  ): PublishStatus;
+  computeDueAtMs(receivedAt: number, months: number): number;
+  partitionDataRequests<T extends { status: string }>(rows: T[]): T[];
+  inboxCursor(value: unknown): string | undefined;
+  inboxTake(): number;
+  inboxFallback(rows: number, resolved: boolean): boolean;
+  inboxPage(
+    rows: readonly object[],
+    statuses: readonly RequestStatus[]
+  ): { requests: ContactRequestView[]; nextCursor: string | null };
+  inboxCounts(
+    rows: readonly object[],
+    statuses: readonly RequestStatus[]
+  ): Record<RequestStatus, number>;
+  ledgerSubject(
+    row: object,
+    states: Map<string, SubjectSummary['state']>,
+    categories: readonly string[]
+  ): SubjectSummary;
+  ledgerHistoryEntry(row: object): ConsentHistoryEntry;
+  ledgerStates(
+    events: readonly object[],
+    states: Map<string, SubjectSummary['state']>,
+    categories: readonly string[]
+  ): void;
+  reelsProfile(payload: Record<string, unknown>): { userId: string; username: string };
+  reelsUploadTarget(payload: Record<string, unknown>): { containerId: string; uploadUri: string };
+  reelsContainerStatus(payload: Record<string, unknown>): { statusCode: string; error: string };
+  reelsPublishingLimit(data: unknown): { used: number; cap: number };
+  reelsResumableFields(caption: string, share: string): Record<string, string>;
+  reelsUrlFields(url: string, caption: string, share: string): Record<string, string>;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -209,6 +260,28 @@ export const {
   getStatusDetail,
   buildPlausibilityState,
   parsePlausibilityAnswer,
+  adoptionStats,
+  clipsUploadBody,
+  clipsContentRange,
+  clipsCreatorInfo,
+  clipsUploadTarget,
+  clipsPublishStatus,
+  computeDueAtMs,
+  partitionDataRequests,
+  inboxCursor,
+  inboxTake,
+  inboxFallback,
+  inboxPage,
+  inboxCounts,
+  ledgerSubject,
+  ledgerHistoryEntry,
+  ledgerStates,
+  reelsContainerStatus,
+  reelsProfile,
+  reelsPublishingLimit,
+  reelsResumableFields,
+  reelsUploadTarget,
+  reelsUrlFields,
   checkVideo,
   parsePostForm,
   parseReelForm,

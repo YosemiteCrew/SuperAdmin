@@ -2,6 +2,8 @@ import 'server-only';
 
 import { prisma } from '@superadmin/database';
 
+import { inboxCounts, inboxCursor, inboxFallback, inboxPage, inboxTake } from '@/app/lib/native';
+
 export type RequestStatus = 'new' | 'in_progress' | 'closed' | 'spam';
 
 export const REQUEST_STATUSES: RequestStatus[] = ['new', 'in_progress', 'closed', 'spam'];
@@ -25,8 +27,6 @@ export interface ContactRequestView {
   createdAt: Date;
 }
 
-const PAGE_SIZE = 25;
-
 /**
  * Narrows an untrusted `cursor` search param to something Prisma will accept.
  *
@@ -38,7 +38,7 @@ const PAGE_SIZE = 25;
  * means "no cursor", i.e. the first page.
  */
 export function normalizeCursor(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value : undefined;
+  return inboxCursor(value);
 }
 
 export async function listContactRequests(params: {
@@ -89,7 +89,7 @@ export async function listContactRequests(params: {
     // exotic one, and a dropped lead is invisible: the page simply does not
     // contain it.
     orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
-    take: PAGE_SIZE + 1,
+    take: inboxTake(),
   };
 
   let rows = await prisma.contactRequest.findMany(query);
@@ -100,30 +100,11 @@ export async function listContactRequests(params: {
   // fall back to the first page. A cursor that resolved to no row at all does
   // not reach here: its `cursorFilter` is already empty, so the query above
   // IS the first page and re-running it would only cost a second round trip.
-  if (rows.length === 0 && cursorRow) {
+  if (inboxFallback(rows.length, Boolean(cursorRow))) {
     rows = await prisma.contactRequest.findMany({ ...query, where: statusFilter });
   }
 
-  const hasMore = rows.length > PAGE_SIZE;
-  const page = hasMore ? rows.slice(0, PAGE_SIZE) : rows;
-
-  return {
-    requests: page.map((r) => ({
-      id: r.id,
-      email: r.lead.email,
-      name: r.lead.name,
-      company: r.lead.company,
-      phone: r.lead.phone,
-      subject: r.subject,
-      message: r.message,
-      sourceUrl: r.sourceUrl,
-      status: (isRequestStatus(r.status) ? r.status : 'new') as RequestStatus,
-      newsletterConsent: r.lead.newsletterConsent,
-      consentAt: r.lead.consentAt,
-      createdAt: r.createdAt,
-    })),
-    nextCursor: hasMore ? page[page.length - 1].id : null,
-  };
+  return inboxPage(rows, REQUEST_STATUSES);
 }
 
 /**
@@ -147,11 +128,7 @@ export async function countRequestsByStatus(): Promise<Record<RequestStatus, num
     by: ['status'],
     _count: { _all: true },
   });
-  const counts: Record<RequestStatus, number> = { new: 0, in_progress: 0, closed: 0, spam: 0 };
-  for (const g of grouped) {
-    if (isRequestStatus(g.status)) counts[g.status] = g._count._all;
-  }
-  return counts;
+  return inboxCounts(grouped, REQUEST_STATUSES);
 }
 
 export type SetStatusResult = { ok: true } | { ok: false; currentStatus: RequestStatus | null };

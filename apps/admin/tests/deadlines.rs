@@ -1,0 +1,116 @@
+use superadmin::deadlines::{compute_due_at_ms, partition_data_requests};
+
+const DAY: f64 = 86_400_000.0;
+const LIMIT: f64 = 100_000_000.0 * DAY;
+
+#[test]
+fn invalid_dates_stay_invalid() {
+    for ms in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        LIMIT + 1.0,
+        -LIMIT - 1.0,
+    ] {
+        assert!(compute_due_at_ms(ms, 1.0).is_nan());
+    }
+}
+
+#[test]
+fn time_clip_at_both_limits() {
+    assert_eq!(compute_due_at_ms(LIMIT, -1.0), LIMIT - 31.0 * DAY);
+    assert_eq!(compute_due_at_ms(-LIMIT + 30.0 * DAY, -1.0), -LIMIT);
+    assert!(compute_due_at_ms(-LIMIT + 30.0 * DAY - 1.0, -1.0).is_nan());
+    assert!(compute_due_at_ms(-LIMIT, -1.0).is_nan());
+    assert_eq!(compute_due_at_ms(-LIMIT, 1.0), -LIMIT + 30.0 * DAY);
+    assert_eq!(compute_due_at_ms(LIMIT - 31.0 * DAY, 1.0), LIMIT);
+    assert!(compute_due_at_ms(LIMIT - 31.0 * DAY + 1.0, 1.0).is_nan());
+    assert!(compute_due_at_ms(LIMIT, 1.0).is_nan());
+}
+
+#[test]
+fn leap_centuries_and_short_months() {
+    for (start, end) in [
+        (-2_206_396_800_000.0, -2_203_977_600_000.0), // January 31, 1900
+        (1_706_659_200_000.0, 1_709_164_800_000.0),   // January 31, 2024
+        (949_276_800_000.0, 951_782_400_000.0),       // January 31, 2000
+        (1_711_843_200_000.0, 1_714_435_200_000.0),   // March 31, 2024
+    ] {
+        let time = 45_296_789.0;
+        assert_eq!(compute_due_at_ms(start + time, 1.0), end + time);
+    }
+}
+
+#[test]
+fn astronomical_years_and_rollover() {
+    for (start, end) in [
+        (-62_167_305_600_000.0, -62_164_627_200_000.0), // -1 to 0
+        (-62_164_627_200_000.0, -62_162_121_600_000.0), // leap year 0
+        (-59_011_545_600_000.0, -59_008_867_200_000.0), // 99 to 100
+    ] {
+        assert_eq!(compute_due_at_ms(start, 1.0), end);
+    }
+}
+
+#[test]
+fn pre_epoch_and_fractional_milliseconds() {
+    assert_eq!(compute_due_at_ms(-1.9, 1.0), 31.0 * DAY - 1.0);
+    assert_eq!(compute_due_at_ms(0.9, 2.0), 59.0 * DAY);
+}
+
+#[test]
+fn year_boundaries_and_month_offsets() {
+    // January 1, 1971 and December 31, 2072 straddle opposite rounding boundaries.
+    assert_eq!(compute_due_at_ms(31_536_000_000.0, 1.0), 34_214_400_000.0);
+    assert_eq!(
+        compute_due_at_ms(3_250_368_000_000.0, 2.0),
+        3_255_465_600_000.0
+    );
+    assert_eq!(compute_due_at_ms(0.0, -1.0), -31.0 * DAY);
+    assert_eq!(compute_due_at_ms(0.0, -12.0), -365.0 * DAY);
+    assert_eq!(compute_due_at_ms(31.0 * DAY, -1.5), 0.0);
+    for months in [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        -4_000_000.0,
+        4_000_000.0,
+    ] {
+        assert!(compute_due_at_ms(0.0, months).is_nan());
+    }
+}
+
+#[test]
+fn stable_order_including_unknown_statuses() {
+    let rows = [
+        "fulfilled",
+        "in_progress",
+        "Received",
+        "received",
+        "rejected",
+        "received",
+        "other",
+    ];
+    let original = rows;
+    let order = partition_data_requests(rows.len() as u32, |i| {
+        Ok::<_, ()>((i, Some(rows[i as usize].to_owned())))
+    })
+    .unwrap();
+    assert_eq!(order, [1, 3, 5, 0, 2, 4, 6]);
+    assert_eq!(rows, original);
+}
+
+#[test]
+fn reads_each_pass_independently() {
+    let mut reads = vec![];
+    let order = partition_data_requests(2, |i| {
+        reads.push(i);
+        Ok::<_, ()>((
+            i,
+            (reads.len() == 1 || reads.len() == 4).then(|| "received".to_owned()),
+        ))
+    })
+    .unwrap();
+    assert_eq!(reads, [0, 1, 0, 1]);
+    assert_eq!(order, [0, 0]);
+}

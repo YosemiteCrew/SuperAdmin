@@ -1,3 +1,12 @@
+import {
+  reelsContainerStatus,
+  reelsProfile,
+  reelsPublishingLimit,
+  reelsResumableFields,
+  reelsUploadTarget,
+  reelsUrlFields,
+} from '@/app/lib/native';
+
 import type { InstagramProfile } from './types';
 
 const AUTH_URL = 'https://www.instagram.com/oauth/authorize';
@@ -176,10 +185,7 @@ export async function fetchProfile(accessToken: string): Promise<InstagramProfil
     access_token: accessToken,
   });
   const payload = await readJson(await fetch(`${GRAPH}/${GRAPH_VERSION}/me?${query.toString()}`));
-  return {
-    userId: readString(payload, 'user_id'),
-    username: readString(payload, 'username'),
-  };
+  return reelsProfile(payload);
 }
 
 export interface ReelUploadTarget {
@@ -198,13 +204,10 @@ export async function createResumableReel(params: {
   caption: string;
   shareToFeed: boolean;
 }): Promise<ReelUploadTarget> {
-  const body = new URLSearchParams({
-    media_type: 'REELS',
-    upload_type: 'resumable',
-    caption: params.caption,
-    share_to_feed: String(params.shareToFeed),
-    access_token: params.accessToken,
-  });
+  const body = new URLSearchParams(
+    reelsResumableFields(params.caption, String(params.shareToFeed))
+  );
+  body.append('access_token', params.accessToken);
   const payload = await readJson(
     await fetch(`${GRAPH}/${GRAPH_VERSION}/${safeGraphId(params.igUserId, ACCOUNT_ID)}/media`, {
       method: 'POST',
@@ -212,10 +215,7 @@ export async function createResumableReel(params: {
       body,
     })
   );
-  return {
-    containerId: readString(payload, 'id'),
-    uploadUri: readString(payload, 'uri'),
-  };
+  return reelsUploadTarget(payload);
 }
 
 /**
@@ -233,13 +233,10 @@ export async function createReelFromUrl(params: {
   caption: string;
   shareToFeed: boolean;
 }): Promise<string> {
-  const body = new URLSearchParams({
-    media_type: 'REELS',
-    video_url: params.videoUrl,
-    caption: params.caption,
-    share_to_feed: String(params.shareToFeed),
-    access_token: params.accessToken,
-  });
+  const body = new URLSearchParams(
+    reelsUrlFields(params.videoUrl, params.caption, String(params.shareToFeed))
+  );
+  body.append('access_token', params.accessToken);
   const payload = await readJson(
     await fetch(`${GRAPH}/${GRAPH_VERSION}/${safeGraphId(params.igUserId, ACCOUNT_ID)}/media`, {
       method: 'POST',
@@ -292,10 +289,7 @@ export async function fetchContainerStatus(params: {
       `${GRAPH}/${GRAPH_VERSION}/${safeGraphId(params.containerId, 'container id')}?${query.toString()}`
     )
   );
-  return {
-    statusCode: readString(payload, 'status_code'),
-    error: readString(payload, 'status'),
-  };
+  return reelsContainerStatus(payload);
 }
 
 export async function publishContainer(params: {
@@ -333,9 +327,5 @@ export async function fetchPublishingLimit(params: {
       `${GRAPH}/${GRAPH_VERSION}/${safeGraphId(params.igUserId, ACCOUNT_ID)}/content_publishing_limit?${query.toString()}`
     )
   );
-  const first = asRecord(Array.isArray(payload.data) ? payload.data[0] : {});
-  return {
-    used: readNumber(first, 'quota_usage'),
-    cap: readNumber(asRecord(first.config), 'quota_total', 50),
-  };
+  return reelsPublishingLimit(payload.data);
 }
