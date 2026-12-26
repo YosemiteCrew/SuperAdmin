@@ -584,6 +584,57 @@ interface NativeApi {
     timeline: boolean,
     showTarget: boolean
   ): { severity: 'info' | 'warning' | 'danger' | null; badge: boolean; describe: boolean };
+  socialInstructions(network: 'instagram' | 'tiktok'): {
+    prompt: string;
+    before: string;
+    emphasis: string;
+    after: string;
+  };
+  socialDisconnected(network: 'instagram' | 'tiktok'): string;
+  instagramReel(
+    named: boolean,
+    limited: boolean
+  ): {
+    fallback: string | null;
+    renewal: string;
+    lapse: string;
+    quota: string | null;
+    title: string;
+  };
+  instagramLapsed(named: boolean): { fallback: string | null; notice: string };
+  tiktokPost(
+    named: boolean,
+    creator: boolean
+  ): {
+    fallback: string | null;
+    renewal: string;
+    warning: string | null;
+    title: string;
+    audience: [];
+    disabled: boolean;
+  };
+  organizationChecksPanel(): {
+    heading: string;
+    reminder: string;
+    icons: Record<'pass' | 'warn' | 'fail' | 'skipped', string>;
+  };
+  organizationCheckBadge(corroborated: boolean): { title: string; prefix: string };
+  organizationBackendTab(
+    configured: boolean,
+    selected: boolean,
+    production: boolean
+  ): { kind: 'disabled'; title: string } | { kind: 'current'; aria: 'page' } | { kind: 'link' };
+  requestFlag(
+    labels: string[],
+    groups: number[][]
+  ): {
+    kinds: string;
+    phrases: [number, number][];
+    separator: string;
+    contactPrefix: string;
+    typePrefix: string;
+    prefillIndex: number;
+  } | null;
   documentView(): {
     titlePrefix: string;
     description: string;
@@ -1754,6 +1805,15 @@ export const {
   auditViewWording,
   auditViewEmpty,
   auditViewRow,
+  socialInstructions,
+  socialDisconnected,
+  instagramReel,
+  instagramLapsed,
+  tiktokPost,
+  organizationChecksPanel,
+  organizationCheckBadge,
+  organizationBackendTab,
+  requestFlag,
   documentView,
   skipLink,
   invitePresentation,

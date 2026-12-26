@@ -6,6 +6,7 @@ import {
   type ApiEnvironment,
   isApiEnvironmentConfigured,
 } from '@/app/config/apiEnvironment';
+import { organizationBackendTab } from '@/app/lib/native';
 
 /**
  * Lets a reviewer read the same screen against either platform backend. The
@@ -23,13 +24,12 @@ export function EnvironmentTabs({
         const isActive = key === active;
         const configured = isApiEnvironmentConfigured(key);
         const meta = API_ENVIRONMENT_META[key];
-        if (!configured) {
+        const tab = organizationBackendTab(Boolean(configured), isActive, key === 'production');
+        if (tab.kind === 'disabled') {
           return (
             <span
               key={key}
-              title={`Not configured on this host — set ${
-                key === 'production' ? 'NEXT_PUBLIC_API_URL' : 'NEXT_PUBLIC_DEV_API_URL'
-              }`}
+              title={tab.title}
               className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm font-medium text-ink-3 opacity-60"
             >
               {meta.label}
@@ -40,10 +40,10 @@ export function EnvironmentTabs({
           <Link
             key={key}
             href={hrefFor(key)}
-            aria-current={isActive ? 'page' : undefined}
+            aria-current={tab.kind === 'current' ? tab.aria : undefined}
             title={meta.hint}
             className={
-              isActive
+              tab.kind === 'current'
                 ? 'inline-flex items-center gap-2 rounded-full border border-btn bg-btn px-3.5 py-1.5 text-sm font-medium text-btn-ink'
                 : 'inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm font-medium text-ink-2 transition-colors hover:bg-raised'
             }

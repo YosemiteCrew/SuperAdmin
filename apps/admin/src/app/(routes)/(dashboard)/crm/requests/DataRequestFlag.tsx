@@ -2,6 +2,7 @@ import Link from 'next/link';
 
 import { detectDataRequestSignal } from '@/app/features/contact/dataRequestSignal';
 import { REQUEST_TYPE_LABELS } from '@/app/features/dataRequests/types';
+import { requestFlag } from '@/app/lib/native';
 
 /**
  * The marker a contact card shows when its wording reads like a request about
@@ -19,23 +20,23 @@ export function DataRequestFlag({
   message,
 }: Readonly<{ contactId: string; email: string; subject: string | null; message: string }>) {
   const signals = detectDataRequestSignal({ subject, message });
-  if (signals.length === 0) return null;
+  const labels = signals.map((signal) => REQUEST_TYPE_LABELS[signal.type]);
+  const groups = signals.map((signal) => signal.phrases.map((phrase) => `"${phrase}"`));
+  const flag = requestFlag(
+    labels,
+    groups.map((group) => group.map((_, index) => index))
+  );
+  if (!flag) return null;
 
-  const kinds = signals.map((s) => REQUEST_TYPE_LABELS[s.type]).join(', ');
-  const phrases = signals.flatMap((s) => s.phrases.map((p) => `"${p}"`));
-  // The link carries this request's own id, never the sender's address: a URL
-  // is written into the operator's browser history and the deployment's access
-  // logs, and neither has an erasure path. The form resolves the address from
-  // the id on the server.
-  const href = `/privacy/requests?fromContact=${encodeURIComponent(contactId)}&type=${signals[0].type}`;
+  const href = `${flag.contactPrefix}${encodeURIComponent(contactId)}${flag.typePrefix}${signals[flag.prefillIndex].type}`;
 
   return (
     <div className="flex flex-col gap-[6px] rounded-[12px] border border-[color:var(--warn-border)] bg-[var(--warn-bg)] px-[12px] py-[10px]">
       <p className="text-[10.5px] font-bold uppercase tracking-[0.09em] text-[color:var(--warn-text)]">
-        Reads like a data request · {kinds}
+        Reads like a data request · {flag.kinds}
       </p>
       <p className="text-[12px] leading-[1.5] text-[color:var(--ink-muted)]">
-        Matched {phrases.join(', ')}
+        Matched {flag.phrases.map(([group, index]) => groups[group][index]).join(flag.separator)}
       </p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Link
