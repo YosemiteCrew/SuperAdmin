@@ -1,0 +1,210 @@
+use serde::Deserialize;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::{fs, io};
+
+const ROUTES: [&str; 8] = [
+    "api/contact/route.js",
+    "api/consent/route.js",
+    "api/social/instagram/scheduled/route.js",
+    "api/social/tiktok/scheduled/route.js",
+    "api/social/instagram/post/route.js",
+    "api/social/tiktok/post/route.js",
+    "(routes)/(dashboard)/audit/page.js",
+    "(routes)/(dashboard)/users/page.js",
+];
+
+#[derive(Deserialize)]
+struct Trace {
+    files: Vec<String>,
+}
+
+fn relative_file(workspace: &Path, file: &Path) -> io::Result<PathBuf> {
+    let source = fs::canonicalize(file)?;
+    let relative = source
+        .strip_prefix(workspace)
+        .map_err(|_| io::Error::other("File outside package"))?;
+    if relative
+        .components()
+        .any(|part| part.as_os_str().to_string_lossy().starts_with(".env"))
+    {
+        return Err(io::Error::other("Unexpected settings file"));
+    }
+    let manifest = relative
+        .file_name()
+        .is_some_and(|name| name == "package.json");
+    if manifest
+        || relative.starts_with("node_modules")
+        || relative.starts_with("apps/admin/node_modules")
+        || relative.starts_with("apps/admin/.next/server")
+    {
+        return Ok(relative.to_path_buf());
+    }
+    Err(io::Error::other("Unexpected file in package"))
+}
+
+fn collect(workspace: &Path, manifest: &Path, files: &mut BTreeSet<PathBuf>) -> io::Result<()> {
+    let base = manifest.parent().unwrap();
+    let trace: Trace = serde_json::from_slice(&fs::read(manifest)?)?;
+    for entry in trace.files {
+        files.insert(relative_file(workspace, &base.join(entry))?);
+    }
+    Ok(())
+}
+
+pub fn stage(app: &Path, destination: &Path) -> io::Result<PathBuf> {
+    let workspace = fs::canonicalize(app.join("../.."))?;
+    let next = app.join(".next");
+    let mut files = BTreeSet::new();
+    for manifest in ["next-server.js.nft.json", "next-minimal-server.js.nft.json"] {
+        collect(&workspace, &next.join(manifest), &mut files)?;
+    }
+    for route in ROUTES {
+        let pages = next.join("server/app");
+        files.insert(relative_file(&workspace, &pages.join(route))?);
+        collect(
+            &workspace,
+            &pages.join(format!("{route}.nft.json")),
+            &mut files,
+        )?;
+    }
+    let package = destination.join("apps/admin");
+    if !files.contains(Path::new("apps/admin/.next/server/superadmin.node")) {
+        return Err(io::Error::other("Missing file in package traces"));
+    }
+    for file in files {
+        let output = destination.join(&file);
+        fs::create_dir_all(output.parent().unwrap())?;
+        fs::copy(workspace.join(file), output)?;
+    }
+    Ok(package)
+}
+
+pub fn configure(command: &mut Command) {
+    for name in [
+        "SUPERTOKENS_API_KEY",
+        "CONTACT_INTAKE_KEY",
+        "CONSENT_INTAKE_KEY",
+        "SOCIAL_SCHEDULER_KEY",
+        "TIKTOK_CLIENT_KEY",
+        "TIKTOK_CLIENT_SECRET",
+        "INSTAGRAM_APP_ID",
+        "INSTAGRAM_APP_SECRET",
+    ] {
+        command.env(name, "synthetic");
+    }
+    for name in [
+        "NEXT_PUBLIC_APP_ORIGIN",
+        "TIKTOK_REDIRECT_URI",
+        "INSTAGRAM_REDIRECT_URI",
+    ] {
+        command.env(name, "https://example.test");
+    }
+    command
+        .env("NODE_ENV", "production")
+        .env("SUPERADMIN_BOOTSTRAP_EMAILS", "admin@example.test")
+        .env("DATABASE_URL", "postgresql://127.0.0.1:1/synthetic")
+        .env("SUPERTOKENS_CONNECTION_URI", "http://127.0.0.1:1")
+        .env("SOCIAL_TOKEN_KEY", "00".repeat(32));
+}
+
+pub const EXERCISE: &str = r#"
+async function exercise() {
+  const offline = () => { throw Error('Unexpected network request'); };
+  require('node:net').Socket.prototype.connect = offline;
+  global.fetch = offline;
+  const results = [];
+  for (const entry of JSON.parse(process.argv[3])) {
+    const route = require('./.next/server/app/' + entry).routeModule;
+    if (!route) throw Error('Missing page');
+    if (!entry.startsWith('api/')) continue;
+    await route.ensureUserland();
+    const name = entry.split('/')[1];
+    const social = name === 'social';
+    const headers = social
+      ? { 'x-scheduler-key': 'synthetic', origin: 'https://outside.example.test' }
+      : { 'content-type': 'application/json', ['x-' + name + '-key']: 'synthetic' };
+    const request = new Request('https://example.test/' + entry.slice(0, -9), {
+      method: 'POST', headers, body: social ? new FormData() : '{}'
+    });
+    const res = await route.userland.POST(request);
+    results.push([res.status, await res.json()]);
+  }
+  return results;
+}
+"#;
+
+pub fn entries() -> String {
+    serde_json::json!(ROUTES).to_string()
+}
+
+pub fn expected() -> serde_json::Value {
+    serde_json::json!([
+        [400,{"message":"A valid email and message are required"}],
+        [400,{"message":"A consentId, a valid source, and at least one category decision are required"}],
+        [400,{"error":"A video file is required"}],
+        [400,{"error":"A video file is required"}],
+        [403,{"error":"Cross-origin request refused"}],
+        [403,{"error":"Cross-origin request refused"}]
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::env;
+
+    #[test]
+    fn copies_traced_entries_only_and_requires_the_shipped_binary() -> io::Result<()> {
+        let root = env::temp_dir().join(format!("admin-trace-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let app = root.join("source/apps/admin");
+        let next = app.join(".next");
+        let addon = "server/superadmin.node";
+        let empty = r#"{"files":[]}"#;
+        for route in ROUTES {
+            let file = next.join("server/app").join(route);
+            fs::create_dir_all(file.parent().unwrap())?;
+            fs::write(&file, route)?;
+            fs::write(file.with_extension("js.nft.json"), empty)?;
+        }
+        let trace = next.join("next-server.js.nft.json");
+        fs::write(next.join("next-minimal-server.js.nft.json"), empty)?;
+        fs::write(next.join(addon), "sample")?;
+        fs::write(next.join("server/unlisted"), "unused")?;
+        fs::write(&trace, empty)?;
+        let output = root.join("output");
+        assert!(stage(&app, &output).is_err());
+        fs::write(&trace, serde_json::json!({"files":[addon,"../package.json","../../../node_modules/provider.js"]}).to_string())?;
+        fs::write(app.join("package.json"), "{}")?;
+        fs::create_dir_all(root.join("source/node_modules"))?;
+        fs::write(root.join("source/node_modules/provider.js"), "module")?;
+        let staged = stage(&app, &output)?;
+        assert_eq!(
+            fs::read_to_string(staged.join(".next").join(addon))?,
+            "sample"
+        );
+        assert_eq!(fs::read_to_string(staged.join("package.json"))?, "{}");
+        assert_eq!(
+            fs::read_to_string(output.join("node_modules/provider.js"))?,
+            "module"
+        );
+        assert!(!staged.join(".next/server/unlisted").exists());
+        for route in ROUTES {
+            assert_eq!(
+                fs::read_to_string(staged.join(".next/server/app").join(route))?,
+                route
+            );
+        }
+        for file in ["../../../../outside", "../unrelated", "server/.env.sample"] {
+            fs::write(next.join(file), "excluded")?;
+            fs::write(
+                &trace,
+                serde_json::json!({"files":[addon,file]}).to_string(),
+            )?;
+            assert!(stage(&app, &output).is_err());
+        }
+        fs::remove_dir_all(&root)
+    }
+}

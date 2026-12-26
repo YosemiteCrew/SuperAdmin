@@ -97,7 +97,7 @@ jobs:
 
       - name: Check packaged submissions and downloads
         working-directory: apps/admin
-        run: cargo run --locked --bin check-package -- "$(command -v node)"
+        run: cargo run --locked --bin check-package -- "$(command -v node)" --routes
 
       - name: Verify the release build with the request forms
         working-directory: apps/admin

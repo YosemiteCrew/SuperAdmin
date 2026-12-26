@@ -11,7 +11,7 @@ import nextConfig from '../../../../next.config';
 const projectDir = path.resolve(__dirname, '../../../..');
 const addon = path.join(projectDir, 'native/index.node');
 const manifest = path.join(projectDir, 'Cargo.toml');
-const gate = 'cargo run --locked --bin check-package -- "$(command -v node)"';
+const gate = 'cargo run --locked --bin check-package -- "$(command -v node)" --routes';
 
 function check(root: string) {
   return spawnSync(
