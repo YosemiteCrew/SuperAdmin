@@ -27,6 +27,7 @@ mod profile;
 mod publishing;
 mod recipients;
 mod reels;
+mod scheduled;
 mod signout;
 mod social;
 mod statistics;

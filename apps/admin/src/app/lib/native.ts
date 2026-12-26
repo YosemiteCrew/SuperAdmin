@@ -87,6 +87,8 @@ type IntakeWork = { pending: unknown };
 
 type CacheHeaders = { 'Cache-Control': string };
 
+type ScheduledError = { body: { error: string; missing?: string[] }; status: number };
+
 interface NativeApi {
   apRevocations(): {
     query: {
@@ -521,6 +523,26 @@ interface NativeApi {
     uptime: (seconds: number) => string
   ): React.ReactElement;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
+  scheduledStart(
+    provider: 'instagram' | 'tiktok',
+    enabled: boolean,
+    verify: (header: string) => boolean,
+    configure: () => boolean,
+    missing: () => string[]
+  ): ScheduledError | { actor: { actorId: string } };
+  scheduledBodyError(): ScheduledError;
+  scheduledContainer(form: FormData, trim: (id: string) => string): string | null;
+  scheduledReelUrl(parsed: ParsedReel): Required<Pick<ParsedReel, 'videoUrl' | 'options'>> | null;
+  scheduledUpload(
+    provider: 'instagram',
+    parsed: ParsedReel,
+    bytes: Uint8Array
+  ): Pick<ParsedReel, 'options'> & { bytes: Uint8Array };
+  scheduledUpload(
+    provider: 'tiktok',
+    parsed: ParsedPost,
+    bytes: Uint8Array
+  ): Omit<ParsedPost, 'video'> & { bytes: Uint8Array };
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
   isPrivacyLevel(value: unknown): value is TikTokPrivacyLevel;
@@ -739,6 +761,11 @@ export const {
   healthPage,
   healthReport,
   checkVideo,
+  scheduledStart,
+  scheduledBodyError,
+  scheduledContainer,
+  scheduledReelUrl,
+  scheduledUpload,
   parsePostForm,
   parseReelForm,
   isPrivacyLevel,
