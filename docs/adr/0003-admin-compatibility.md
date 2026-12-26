@@ -18,6 +18,17 @@ Each step must reproduce the existing results for the same inputs, including emp
 
 Browser bindings and generated assets require separate compatibility checks. A screen remains on its current implementation until the entire workflow is available.
 
+## Compatibility checklist
+
+- [ ] Every role can reach the same screens and perform the same actions. A restricted action still returns the same result.
+- [ ] Sign-in, renewal, expiry and sign-out preserve the current destinations and messages, including invitations and open tabs.
+- [ ] History keeps the same entries and order after simultaneous updates, restarts and upgrades. Filters and downloads agree.
+- [ ] Existing clients receive the same fields, types, status codes, headers and error responses for valid and invalid requests.
+- [ ] An older version can read and update records that the new version created without losing fields or repeating an action.
+- [ ] Existing forms, downloads and integrations produce the same results with synthetic records, including retries and failed submissions.
+- [ ] In a browser, compare navigation, focus, loading and error states, both themes, and small and large screens before and after each change.
+- [ ] Compare response times, interaction delays and download sizes on the same inputs.
+
 ## Alternatives considered
 
 Switching all screens together would make differences harder to isolate and reverse.
