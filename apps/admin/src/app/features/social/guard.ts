@@ -11,6 +11,7 @@ import {
   isPanelSession,
   isSuperAdminUser,
 } from '@/app/config/backend';
+import { isMfaComplete } from '@/app/lib/native';
 import { publicEnv } from '@/app/config/env.public';
 
 export interface AdminActor {
@@ -36,10 +37,7 @@ export function withSuperAdmin(
     if (!(await isPanelSession(payload))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const mfa = payload['st-mfa'];
-    const mfaComplete =
-      typeof mfa === 'object' && mfa !== null && (mfa as { v?: boolean }).v === true;
-    if (!mfaComplete) {
+    if (!isMfaComplete(payload)) {
       return NextResponse.json({ error: 'Second factor required' }, { status: 403 });
     }
 

@@ -14,6 +14,7 @@ import { TypeInput } from 'supertokens-node/types';
 import { getSSRSession } from 'supertokens-node/nextjs';
 
 import { DEFAULT_TENANT_ID, SIGN_IN_AGAIN_PARAM, SUPERADMIN_ROLE } from '@/app/constants';
+import { accountState, isMfaComplete, inviteReturnTo } from '@/app/lib/native';
 import { hasVerifiedBootstrapEmail } from '@/app/features/users/bootstrap';
 
 import { appInfo } from './appInfo';
@@ -29,23 +30,20 @@ async function touchLastSignIn(userId: string): Promise<void> {
   }
 }
 
-/** A disabled account carries a numeric `disabledAt` timestamp in its metadata. */
-async function isUserDisabled(userId: string): Promise<boolean> {
-  try {
-    const { metadata } = await UserMetadataNode.getUserMetadata(userId);
-    return typeof metadata.disabledAt === 'number';
-  } catch {
-    /* one retry to absorb a transient metadata blip before deciding */
-  }
-  try {
-    const { metadata } = await UserMetadataNode.getUserMetadata(userId);
-    return typeof metadata.disabledAt === 'number';
-  } catch {
-    // Fail CLOSED: this gates a security control (disabled accounts). Treating a
-    // persistent read error as "enabled" would let an attacker ride out a disable
-    // by inducing errors; blocking sign-in is the safe default.
-    return true;
-  }
+async function accountDisabled(
+  userId: string,
+  scope: 'signin' | 'page' | 'mutation'
+): Promise<boolean> {
+  const read = async (retried: boolean) => {
+    try {
+      const { metadata } = await UserMetadataNode.getUserMetadata(userId);
+      return accountState(scope, metadata, retried);
+    } catch {
+      return accountState(scope, null, retried);
+    }
+  };
+  const state = await read(false);
+  return (state === 'retry' ? await read(true) : state) !== 'active';
 }
 
 export const backendConfig = (): TypeInput => {
@@ -66,7 +64,7 @@ export const backendConfig = (): TypeInput => {
             // lingering session and account enumeration.
             signIn: async (input) => {
               const response = await originalImplementation.signIn(input);
-              if (response.status === 'OK' && (await isUserDisabled(response.user.id))) {
+              if (response.status === 'OK' && (await accountDisabled(response.user.id, 'signin'))) {
                 return { status: 'WRONG_CREDENTIALS_ERROR' };
               }
               return response;
@@ -156,29 +154,6 @@ export async function isPanelSession(payload: Record<string, unknown>): Promise<
   return payload.iss === issuer;
 }
 
-function isMfaComplete(payload: Record<string, unknown>): boolean {
-  const mfa = payload['st-mfa'];
-  return typeof mfa === 'object' && mfa !== null && (mfa as { v?: boolean }).v === true;
-}
-
-function inviteReturnTo(value?: string): string | null {
-  if (!value) return null;
-  try {
-    const parsed = new URL(value, 'https://internal.invalid');
-    const token = parsed.searchParams.get('token');
-    if (
-      parsed.origin !== 'https://internal.invalid' ||
-      parsed.pathname !== '/accept-invite' ||
-      !token
-    ) {
-      return null;
-    }
-    return `/accept-invite?token=${encodeURIComponent(token)}`;
-  } catch {
-    return null;
-  }
-}
-
 export async function getAuthenticatedSession(
   returnTo?: string
 ): Promise<{ userId: string; mfaComplete: boolean }> {
@@ -211,39 +186,8 @@ export async function assertSuperAdmin(userId: string): Promise<void> {
   }
 }
 
-/**
- * Confirms a disabled flag for the per-request authorization gate. Fails OPEN
- * (a metadata read error is treated as "not disabled") so a transient outage
- * can't lock every admin out of every page — unlike the sign-in check, which
- * fails closed. The sign-in block + session revocation remain the primary
- * controls; this only catches a disabled account whose session outlived them.
- */
-async function isConfirmedDisabled(userId: string): Promise<boolean> {
-  try {
-    const { metadata } = await UserMetadataNode.getUserMetadata(userId);
-    return typeof metadata.disabledAt === 'number';
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Whether an account is disabled, for a caller that must FAIL CLOSED.
- *
- * `isConfirmedDisabled` above deliberately fails open: a metadata blip must not
- * lock every admin out of every page. That trade is right for rendering a page
- * and wrong for handing out a role, so this reports "treat as disabled" when the
- * read fails rather than when it succeeds and says no.
- *
- * Returns true when the account is disabled OR when we could not find out.
- */
-export async function isDisabledOrUnknown(userId: string): Promise<boolean> {
-  try {
-    const { metadata } = await UserMetadataNode.getUserMetadata(userId);
-    return typeof metadata.disabledAt === 'number';
-  } catch {
-    return true;
-  }
+export function isDisabledOrUnknown(userId: string): Promise<boolean> {
+  return accountDisabled(userId, 'mutation');
 }
 
 export async function requireSuperAdmin(
@@ -255,8 +199,7 @@ export async function requireSuperAdmin(
     redirect('/auth/mfa/totp');
   }
   await assertSuperAdmin(userId);
-  const disabledOrUnknown =
-    access === 'page' ? await isConfirmedDisabled(userId) : await isDisabledOrUnknown(userId);
+  const disabledOrUnknown = await accountDisabled(userId, access);
   if (disabledOrUnknown) {
     try {
       await SessionNode.revokeAllSessionsForUser(userId);

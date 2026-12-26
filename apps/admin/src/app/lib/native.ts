@@ -21,6 +21,14 @@ import type { UserTypeFilter } from '@/app/features/users/filter';
 type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
 
 interface NativeApi {
+  accountState(
+    scope: 'signin' | 'page' | 'mutation',
+    metadata: Record<string, unknown> | null,
+    retried: boolean
+  ): 'blocked' | 'retry' | 'active';
+  disableChange(metadata: Record<string, unknown>): 'manual' | 'disable' | 'unchanged';
+  isMfaComplete(payload: Record<string, unknown>): boolean;
+  inviteReturnTo(value?: string): string | null;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -80,6 +88,10 @@ const native: NativeApi = load(
 );
 
 export const {
+  accountState,
+  disableChange,
+  isMfaComplete,
+  inviteReturnTo,
   checkVideo,
   parsePostForm,
   parseReelForm,
