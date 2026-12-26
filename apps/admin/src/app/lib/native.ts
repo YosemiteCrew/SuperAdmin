@@ -78,6 +78,18 @@ type CampaignDraw<Slot extends string> = (
 
 type LicenseDenial = { kind: 'deny'; status: 401 | 503; error: string };
 
+type ConsentIdentity = {
+  consentId: string;
+  userId: string | undefined;
+  email: string | undefined;
+};
+type ConsentGuard<K extends string> =
+  Record<K, null> | { OR: [Record<K, null>, Record<K, { equals: string }>] };
+type ConsentRow = ConsentSubmission['decisions'][number] & {
+  subjectId: string;
+  source: ConsentSubmission['source'];
+};
+
 type CampaignDraft = Pick<CampaignRecord, 'subject' | 'preview' | 'audience'> & { body: string };
 
 type CampaignRun = { readonly campaign: unique symbol };
@@ -429,6 +441,31 @@ interface NativeApi {
     read: (name: 'x-forwarded-for' | 'x-real-ip') => string | null,
     slice: (value: string, start: number, end: number) => string
   ): string;
+  consentWrites(
+    userId: boolean,
+    email: boolean
+  ): (
+    { kind: 'activity' } | { kind: 'fill'; userId: boolean; email: boolean } | { kind: 'append' }
+  )[];
+  consentActivity(values: ConsentIdentity & { updatedAt: Date }): {
+    where: { consentId: string };
+    create: { consentId: string; userId: string | null; email: string | null };
+    update: { updatedAt: Date };
+  };
+  consentFill(
+    values: ConsentIdentity,
+    userId: boolean,
+    email: boolean
+  ): {
+    where: {
+      consentId: { equals: string };
+      AND: [ConsentGuard<'userId'>, ConsentGuard<'email'>];
+    };
+    data: { userId?: string; email?: string };
+  };
+  consentEventRow(
+    values: ConsentRow & { policyVersion: string | undefined; userAgent: string | undefined }
+  ): ConsentRow & { policyVersion: string | null; userAgent: string | null };
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1556,6 +1593,10 @@ export const {
   contactSelect,
   contactLinked,
   requestAddress,
+  consentWrites,
+  consentActivity,
+  consentFill,
+  consentEventRow,
   invitePresentation,
   inviteReturnTo,
   accountNotification,

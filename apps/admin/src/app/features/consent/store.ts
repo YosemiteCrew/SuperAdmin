@@ -2,7 +2,15 @@ import 'server-only';
 
 import { prisma } from '@superadmin/database';
 
-import { ledgerHistoryEntry, ledgerStates, ledgerSubject } from '@/app/lib/native';
+import {
+  consentActivity,
+  consentEventRow,
+  consentFill,
+  consentWrites,
+  ledgerHistoryEntry,
+  ledgerStates,
+  ledgerSubject,
+} from '@/app/lib/native';
 
 import {
   CONSENT_CATEGORIES,
@@ -36,58 +44,46 @@ export async function recordConsent(input: ConsentSubmission): Promise<void> {
   const userId = typeof input.userId === 'string' && input.userId ? input.userId : undefined;
   const email = typeof input.email === 'string' && input.email ? input.email : undefined;
 
-  const subject = await prisma.consentSubject.upsert({
-    where: { consentId },
-    create: {
-      consentId,
-      userId: userId ?? null,
-      email: email ?? null,
-    },
-    // Every decision is activity on the subject, including fully anonymous
-    // submissions. Never touch identity here — see the fill-only-if-absent
-    // writes below.
-    update: { updatedAt: new Date() },
-  });
-
-  // Fill identity in one conditional write. Separate userId/email updates can
-  // interleave and combine two concurrent submissions into one false identity.
-  // Each supplied value may fill a null or confirm the same value; an omitted
-  // half requires the stored half to be null so a partial submission cannot be
-  // attached to an identity somebody else already established.
-  //
-  // `consentId: { equals }` for the same reason as the contact intake: updateMany's
-  // where accepts FILTERS, so a value that turned out to be an object at runtime
-  // would be read as one — `{ not: 'x' }` would stop identifying this subject and
-  // start matching every other one, writing an identity onto strangers' rows.
-  // parseConsentSubmission already rejects a non-string consentId and is the only
-  // path here today, but that makes this function's safety a property of its
-  // caller; this makes it a property of the query.
-  if (userId || email) {
-    await prisma.consentSubject.updateMany({
-      where: {
-        consentId: { equals: consentId },
-        AND: [
-          userId ? { OR: [{ userId: null }, { userId: { equals: userId } }] } : { userId: null },
-          email ? { OR: [{ email: null }, { email: { equals: email } }] } : { email: null },
-        ],
-      },
-      data: {
-        ...(userId ? { userId } : {}),
-        ...(email ? { email } : {}),
-      },
-    });
+  const identity = { consentId, userId, email };
+  let subject: { id: string };
+  for (const step of consentWrites(Boolean(userId), Boolean(email))) {
+    switch (step.kind) {
+      case 'activity':
+        subject = await prisma.consentSubject.upsert(
+          consentActivity({ ...identity, updatedAt: new Date() })
+        );
+        break;
+      case 'fill':
+        await prisma.consentSubject.updateMany(consentFill(identity, step.userId, step.email));
+        break;
+      case 'append':
+        await prisma.consentEvent.createMany({
+          data: input.decisions.map((d) =>
+            consentEventRow({
+              get subjectId() {
+                return subject.id;
+              },
+              get category() {
+                return d.category;
+              },
+              get granted() {
+                return d.granted;
+              },
+              get source() {
+                return input.source;
+              },
+              get policyVersion() {
+                return input.policyVersion;
+              },
+              get userAgent() {
+                return input.userAgent;
+              },
+            })
+          ),
+        });
+        break;
+    }
   }
-
-  await prisma.consentEvent.createMany({
-    data: input.decisions.map((d) => ({
-      subjectId: subject.id,
-      category: d.category,
-      granted: d.granted,
-      source: input.source,
-      policyVersion: input.policyVersion ?? null,
-      userAgent: input.userAgent ?? null,
-    })),
-  });
 }
 
 export type CategoryState = 'granted' | 'withdrawn' | 'unset';

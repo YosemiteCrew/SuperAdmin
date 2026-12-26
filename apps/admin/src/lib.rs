@@ -19,6 +19,7 @@ pub mod compose;
 pub mod connections;
 pub mod consent;
 pub mod consentpages;
+pub mod consentwrite;
 pub mod contact;
 pub mod contactlinks;
 pub mod corroboration;
