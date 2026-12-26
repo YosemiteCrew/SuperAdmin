@@ -5,6 +5,11 @@ import type { AuditEvent } from '@/app/features/audit/types';
 import type { ConsentSubmission } from '@/app/features/consent/types';
 import type { ContactSubmission } from '@/app/features/contact/intake';
 import type { DataRequestSignal } from '@/app/features/contact/dataRequestSignal';
+import type {
+  SubjectConsentRecord,
+  SubjectDataRequest,
+  SubjectLead,
+} from '@/app/features/dataRequests/subjectData';
 import type { RequestType } from '@/app/features/dataRequests/types';
 import type { HealthCheck, SystemHealth } from '@/app/features/health/types';
 import type {
@@ -25,6 +30,7 @@ import type {
   UploadedVideo,
 } from '@/app/features/social/postRequest';
 import type { TikTokPrivacyLevel } from '@/app/features/social/types';
+import type { SubjectAuditEntry } from '@/app/features/users/dataExport';
 import type { UserTypeFilter } from '@/app/features/users/filter';
 
 type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
@@ -62,6 +68,11 @@ interface NativeApi {
   accountNotification(decision: string, email: string, actor: string, timestamp: string): unknown;
   bulkNotification(decision: string, count: string, actor: string, timestamp: string): unknown;
   campaignNotification(subject: string, count: string, sender: string, timestamp: string): unknown;
+  projectSubjectLead(row: object): SubjectLead;
+  projectSubjectConsent(row: object): SubjectConsentRecord;
+  projectSubjectRequest(row: object): SubjectDataRequest;
+  projectAccountAudit(asTarget: boolean, event: AuditEvent): SubjectAuditEntry;
+  reduceActorsToRole(value: unknown, spread: (source: object) => object): unknown;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -135,6 +146,11 @@ export const {
   accountNotification,
   bulkNotification,
   campaignNotification,
+  projectSubjectLead,
+  projectSubjectConsent,
+  projectSubjectRequest,
+  projectAccountAudit,
+  reduceActorsToRole,
   checkVideo,
   parsePostForm,
   parseReelForm,

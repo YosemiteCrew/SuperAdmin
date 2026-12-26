@@ -1,4 +1,5 @@
 pub mod access;
+pub mod account_export;
 pub mod audit;
 pub mod consent;
 pub mod contact;
@@ -24,4 +25,5 @@ pub mod notifications;
 pub mod organizations;
 pub mod signals;
 pub mod social;
+pub mod subject;
 pub mod users;

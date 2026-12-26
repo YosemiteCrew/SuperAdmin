@@ -7,11 +7,8 @@ import UserRolesNode from 'supertokens-node/recipe/userroles';
 
 import { DEFAULT_TENANT_ID } from '@/app/constants';
 import { section } from '@/app/lib/exportSection';
+import { projectAccountAudit, reduceActorsToRole } from '@/app/lib/native';
 import { readAuditEventsInvolving } from '@/app/features/audit/store';
-import type { AuditEvent } from '@/app/features/audit/types';
-
-/** The role that stands in for an admin identity anywhere in the export. */
-const ADMIN_ROLE = 'super-admin';
 
 /**
  * An audit entry as disclosed to the data subject. Third-party identifiers are
@@ -28,7 +25,7 @@ export interface SubjectAuditEntry {
   /** Only on asTarget entries — the subject's own label at record time. */
   subjectLabel?: string;
   /** Only on asTarget entries — always the role, never an identity. */
-  performedBy?: typeof ADMIN_ROLE;
+  performedBy?: 'super-admin';
 }
 
 /**
@@ -58,57 +55,8 @@ export interface AccountDataExport {
 
 const AUDIT_EXPORT_LIMIT = 250;
 
-function redactAsTarget(event: AuditEvent): SubjectAuditEntry {
-  return {
-    id: event.id,
-    action: event.action,
-    at: new Date(event.at).toISOString(),
-    targetType: event.targetType,
-    subjectLabel: event.targetLabel,
-    performedBy: ADMIN_ROLE,
-  };
-}
-
-/**
- * Reduces every actor reference in the account metadata to the role. Admin
- * actions record who acted under a key ending in `By` (`approvedBy`,
- * `rejectedBy`, `disabledBy`), at any depth. Every other key is the subject's
- * own data and passes through unchanged, including keys other apps sharing
- * this metadata write, which is why this is a deny rule and not an allow-list.
- */
-function reduceActorsToRole(value: unknown): unknown {
-  // A work list instead of recursion, so metadata of any depth cannot exhaust
-  // the call stack. Each container is copied before it is rewritten; the
-  // stored metadata is never mutated.
-  type Slot = Record<string, unknown>;
-  const root: Slot = { value };
-  const pending: Array<[Slot, string]> = [[root, 'value']];
-  for (let next = pending.pop(); next; next = pending.pop()) {
-    const [parent, key] = next;
-    const inner = parent[key];
-    if (typeof inner !== 'object' || inner === null) continue;
-    const copy: Slot = Array.isArray(inner) ? ([...inner] as unknown as Slot) : { ...inner };
-    parent[key] = copy;
-    for (const [childKey, child] of Object.entries(copy)) {
-      if (!Array.isArray(copy) && childKey.endsWith('By') && child !== null) {
-        copy[childKey] = ADMIN_ROLE;
-      } else {
-        pending.push([copy, childKey]);
-      }
-    }
-  }
-  return root.value;
-}
-
-function redactAsActor(event: AuditEvent): SubjectAuditEntry {
-  // The subject performed this action; who it was performed ON is another
-  // data subject and is deliberately not disclosed.
-  return {
-    id: event.id,
-    action: event.action,
-    at: new Date(event.at).toISOString(),
-    targetType: event.targetType,
-  };
+function spreadMetadata(source: object): object {
+  return Array.isArray(source) ? [...source] : { ...source };
 }
 
 export async function collectAccountData(userId: string): Promise<AccountDataExport | null> {
@@ -118,7 +66,7 @@ export async function collectAccountData(userId: string): Promise<AccountDataExp
   const [metadata, roles, activeSessionCount, auditTrail] = await Promise.all([
     section(async () => {
       const { metadata: m } = await UserMetadataNode.getUserMetadata(userId);
-      return reduceActorsToRole(m) as Record<string, unknown>;
+      return reduceActorsToRole(m, spreadMetadata) as Record<string, unknown>;
     }),
     section(async () => {
       const { roles: r } = await UserRolesNode.getRolesForUser(DEFAULT_TENANT_ID, userId);
@@ -131,8 +79,8 @@ export async function collectAccountData(userId: string): Promise<AccountDataExp
     section(async () => {
       const { asTarget, asActor } = await readAuditEventsInvolving(userId, AUDIT_EXPORT_LIMIT);
       return {
-        asTarget: asTarget.map(redactAsTarget),
-        asActor: asActor.map(redactAsActor),
+        asTarget: asTarget.map((event) => projectAccountAudit(true, event)),
+        asActor: asActor.map((event) => projectAccountAudit(false, event)),
       };
     }),
   ]);

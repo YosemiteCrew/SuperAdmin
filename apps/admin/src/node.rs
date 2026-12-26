@@ -1,8 +1,10 @@
 mod access;
+mod account_export;
 mod corroboration;
 mod health;
 mod notifications;
 mod social;
+mod subject;
 use crate::{audit, consent, contact, csv, organizations, signals, users};
 use neon::prelude::*;
 use neon::types::extract::Json;
@@ -292,4 +294,29 @@ fn request_link(cx: &mut FunctionContext) -> NeonResult<Json<[Option<String>; 2]
         string(cx, id).filter(|v| signals::valid_contact_id(v)),
         string(cx, kind).filter(|v| signals::valid_request_type(v)),
     ]))
+}
+
+fn iso<'a>(cx: &mut FunctionContext<'a>, value: Handle<'a, JsValue>) -> JsResult<'a, JsValue> {
+    let date = value.downcast_or_throw::<JsObject, _>(cx)?;
+    date.get::<JsFunction, _, _>(cx, "toISOString")?
+        .call(cx, date, [])
+}
+
+fn export_row<'a>(
+    cx: &mut FunctionContext<'a>,
+    fields: Vec<(&'static str, Handle<'a, JsValue>)>,
+) -> JsResult<'a, JsObject> {
+    let entries = JsArray::new(cx, fields.len());
+    for (index, (key, value)) in fields.into_iter().enumerate() {
+        let pair = JsArray::new(cx, 2);
+        let name = cx.string(key);
+        pair.set(cx, 0, name)?;
+        pair.set(cx, 1, value)?;
+        entries.set(cx, index as u32, pair)?;
+    }
+    let object = cx.global::<JsFunction>("Object")?;
+    object
+        .get::<JsFunction, _, _>(cx, "fromEntries")?
+        .call(cx, object, [entries.upcast()])?
+        .downcast_or_throw(cx)
 }

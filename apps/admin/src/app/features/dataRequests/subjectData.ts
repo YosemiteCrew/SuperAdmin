@@ -4,6 +4,7 @@ import { prisma } from '@superadmin/database';
 
 import { isErasedSubjectKey } from '@/app/constants';
 import { section } from '@/app/lib/exportSection';
+import { projectSubjectConsent, projectSubjectLead, projectSubjectRequest } from '@/app/lib/native';
 
 /**
  * A contact-form submission as disclosed to the data subject. `handledBy` is
@@ -111,10 +112,6 @@ export function normalizeSubjectEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-function iso(value: Date | null): string | null {
-  return value === null ? null : value.toISOString();
-}
-
 export async function collectSubjectData(rawEmail: string): Promise<SubjectDataExport> {
   const subjectEmail = normalizeSubjectEmail(rawEmail);
 
@@ -138,25 +135,7 @@ export async function collectSubjectData(rawEmail: string): Promise<SubjectDataE
         include: { requests: { orderBy: { createdAt: 'desc' }, take: SECTION_LIMIT } },
       });
       if (!row) return null;
-      return {
-        id: row.id,
-        email: row.email,
-        name: row.name,
-        company: row.company,
-        phone: row.phone,
-        newsletterConsent: row.newsletterConsent,
-        consentAt: iso(row.consentAt),
-        consentSource: row.consentSource,
-        createdAt: row.createdAt.toISOString(),
-        requests: row.requests.map((r) => ({
-          id: r.id,
-          subject: r.subject,
-          message: r.message,
-          sourceUrl: r.sourceUrl,
-          status: r.status,
-          createdAt: r.createdAt.toISOString(),
-        })),
-      };
+      return projectSubjectLead(row);
     }),
     section(async (): Promise<SubjectConsentRecord[]> => {
       const rows = await prisma.consentSubject.findMany({
@@ -165,20 +144,7 @@ export async function collectSubjectData(rawEmail: string): Promise<SubjectDataE
         take: SECTION_LIMIT,
         include: { events: { orderBy: { seq: 'desc' }, take: SECTION_LIMIT } },
       });
-      return rows.map((s) => ({
-        id: s.id,
-        consentId: s.consentId,
-        userId: s.userId,
-        createdAt: s.createdAt.toISOString(),
-        events: s.events.map((e) => ({
-          category: e.category,
-          granted: e.granted,
-          source: e.source,
-          policyVersion: e.policyVersion,
-          userAgent: e.userAgent,
-          at: e.createdAt.toISOString(),
-        })),
-      }));
+      return rows.map(projectSubjectConsent);
     }),
     section(async (): Promise<SubjectDataRequest[]> => {
       const rows = await prisma.dataRequest.findMany({
@@ -186,15 +152,7 @@ export async function collectSubjectData(rawEmail: string): Promise<SubjectDataE
         orderBy: { receivedAt: 'desc' },
         take: SECTION_LIMIT,
       });
-      return rows.map((r) => ({
-        id: r.id,
-        type: r.type,
-        status: r.status,
-        notes: r.notes,
-        receivedAt: r.receivedAt.toISOString(),
-        dueAt: r.dueAt.toISOString(),
-        fulfilledAt: iso(r.fulfilledAt),
-      }));
+      return rows.map(projectSubjectRequest);
     }),
   ]);
 
