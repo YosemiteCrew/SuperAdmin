@@ -2,7 +2,15 @@ import 'server-only';
 
 import { prisma } from '@superadmin/database';
 
-import { inboxCounts, inboxCursor, inboxFallback, inboxPage, inboxTake } from '@/app/lib/native';
+import {
+  contactStatusApplied,
+  contactStatusWrite,
+  inboxCounts,
+  inboxCursor,
+  inboxFallback,
+  inboxPage,
+  inboxTake,
+} from '@/app/lib/native';
 
 export type RequestStatus = 'new' | 'in_progress' | 'closed' | 'spam';
 
@@ -147,11 +155,8 @@ export async function setRequestStatus(params: {
   expectedStatus: RequestStatus;
   actorId: string;
 }): Promise<SetStatusResult> {
-  const { count } = await prisma.contactRequest.updateMany({
-    where: { id: { equals: params.requestId }, status: { equals: params.expectedStatus } },
-    data: { status: params.status, handledBy: params.actorId },
-  });
-  if (count > 0) return { ok: true };
+  const { count } = await prisma.contactRequest.updateMany(contactStatusWrite(params));
+  if (contactStatusApplied(count)) return { ok: true };
 
   const current = await prisma.contactRequest.findUnique({ where: { id: params.requestId } });
   const currentStatus = current && isRequestStatus(current.status) ? current.status : null;

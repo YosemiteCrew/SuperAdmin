@@ -38,6 +38,59 @@ beforeEach(() => {
 });
 
 describe('updateRequestStatusAction', () => {
+  it('does not inspect the submission before access is granted', async () => {
+    const form = fd({ requestId: 'r1', status: 'closed', expectedStatus: 'new' });
+    const read = jest.spyOn(form, 'get');
+    mockRequireSuperAdmin.mockRejectedValueOnce(new Error('denied'));
+    await expect(updateRequestStatusAction(form)).rejects.toThrow('denied');
+    expect(read).not.toHaveBeenCalled();
+    expect(mockRevalidate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original id and refreshes the list only after recording the change', async () => {
+    const requestId = ' team/🌲 ';
+    const result = await updateRequestStatusAction(
+      fd({ requestId, status: 'spam', expectedStatus: 'closed' })
+    );
+    expect(result).toStrictEqual({ status: 'spam' });
+    expect(mockUpdateMany).toHaveBeenCalledWith({
+      where: { id: { equals: requestId }, status: { equals: 'closed' } },
+      data: { status: 'spam', handledBy: 'admin-1' },
+    });
+    expect(mockFindUnique).not.toHaveBeenCalled();
+    expect(mockAudit).toHaveBeenCalledWith({
+      action: 'contact.status_change',
+      actorId: 'admin-1',
+      targetType: 'contact_request',
+      targetId: requestId,
+      targetLabel: 'spam',
+    });
+    expect(mockUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      mockAudit.mock.invocationCallOrder[0]
+    );
+    expect(mockAudit.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRevalidate.mock.invocationCallOrder[0]
+    );
+    expect(mockRevalidate).toHaveBeenCalledWith('/crm/requests');
+  });
+
+  it('propagates a failed write without reporting a conflict or recording a change', async () => {
+    mockUpdateMany.mockRejectedValueOnce(new Error('write failed'));
+    const form = fd({ requestId: 'r1', status: 'closed', expectedStatus: 'new' });
+    await expect(updateRequestStatusAction(form)).rejects.toThrow('write failed');
+    expect(mockFindUnique).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+    expect(mockRevalidate).not.toHaveBeenCalled();
+  });
+
+  it('propagates a failed event without repeating the write or refreshing the list', async () => {
+    mockAudit.mockRejectedValueOnce(new Error('event failed'));
+    const form = fd({ requestId: 'r1', status: 'closed', expectedStatus: 'new' });
+    await expect(updateRequestStatusAction(form)).rejects.toThrow('event failed');
+    expect(mockUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mockRevalidate).not.toHaveBeenCalled();
+  });
+
   it('does not update or audit when the caller is not a super admin', async () => {
     mockRequireSuperAdmin.mockRejectedValueOnce(new Error('NEXT_REDIRECT'));
 

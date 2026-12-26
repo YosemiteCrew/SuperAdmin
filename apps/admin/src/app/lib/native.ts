@@ -148,6 +148,13 @@ type UserEffect =
   | { kind: 'refresh'; path: string }
   | { kind: 'download'; indent: number };
 
+type ContactChange = {
+  requestId: string;
+  status: RequestStatus;
+  expectedStatus: RequestStatus;
+  actorId: string;
+};
+
 interface NativeApi {
   apRevocations(): {
     query: {
@@ -297,6 +304,31 @@ interface NativeApi {
   ): PublishStatus;
   computeDueAtMs(receivedAt: number, months: number): number;
   partitionDataRequests<T extends { status: string }>(rows: T[]): T[];
+  contactStatusPlan(
+    id: unknown,
+    status: unknown,
+    expected: unknown,
+    actorId: string,
+    known: (value: unknown) => boolean
+  ):
+    | { error: string }
+    | {
+        input: ContactChange;
+        audit: {
+          action: 'contact.status_change';
+          actorId: string;
+          targetType: 'contact_request';
+          targetId: string;
+          targetLabel: RequestStatus;
+        };
+        path: string;
+        conflict: string;
+      };
+  contactStatusWrite(input: ContactChange): {
+    where: { id: { equals: string }; status: { equals: RequestStatus } };
+    data: { status: RequestStatus; handledBy: string };
+  };
+  contactStatusApplied(count: number): boolean;
   inboxCursor(value: unknown): string | undefined;
   inboxTake(): number;
   inboxFallback(rows: number, resolved: boolean): boolean;
@@ -863,6 +895,9 @@ export const {
   clipsPublishStatus,
   computeDueAtMs,
   partitionDataRequests,
+  contactStatusPlan,
+  contactStatusWrite,
+  contactStatusApplied,
   inboxCursor,
   inboxTake,
   inboxFallback,

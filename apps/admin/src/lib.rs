@@ -24,6 +24,7 @@ pub mod inbox;
 pub mod intake;
 pub mod inviteactions;
 pub mod invitations;
+pub mod leadstatus;
 pub mod ledger;
 #[cfg(feature = "node")]
 mod node;

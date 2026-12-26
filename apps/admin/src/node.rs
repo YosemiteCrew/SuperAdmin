@@ -22,6 +22,7 @@ mod inbox;
 mod intake;
 mod inviteactions;
 mod invitations;
+mod leadstatus;
 mod ledger;
 mod notifications;
 mod orgnotes;
