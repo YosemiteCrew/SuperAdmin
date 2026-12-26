@@ -75,6 +75,8 @@ type CampaignDraw<Slot extends string> = (
     | ['h1' | 'p' | 'header' | 'div', { className: string; children?: string }, ...number[]]
 ) => number;
 
+type LicenseDenial = { kind: 'deny'; status: 401 | 503; error: string };
+
 type CampaignDraft = Pick<CampaignRecord, 'subject' | 'preview' | 'audience'> & { body: string };
 
 type CampaignRun = { readonly campaign: unique symbol };
@@ -373,6 +375,20 @@ interface NativeApi {
   ): number;
   composeScreen(draw: CampaignDraw<'ComposeForm'>): number;
   discordScreen(draw: CampaignDraw<'DiscordSettings'>): number;
+  licenseLookup(
+    configured: boolean,
+    checks: { bearer(): boolean; verify(): boolean }
+  ): LicenseDenial | { kind: 'lookup' };
+  licenseAccess(
+    found: boolean,
+    checks: { unrevoked(): boolean; organization(): boolean; domain(): boolean }
+  ): LicenseDenial | { kind: 'accept' };
+  mailTarget(found: boolean, verified: boolean): 'createToken' | 'checkVerified' | null;
+  mailTenantIndex(hasEmail: boolean): 0 | null;
+  mailUseDefault(isNull: boolean, isUndefined: boolean): boolean;
+  mailAccepted(status: string | undefined): boolean;
+  mailAfterCheck(verified: boolean): 'clear' | 'unchanged';
+  mailChanged(results: readonly boolean[]): boolean;
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1481,6 +1497,14 @@ export const {
   dashboardShell,
   composeScreen,
   discordScreen,
+  licenseLookup,
+  licenseAccess,
+  mailTarget,
+  mailTenantIndex,
+  mailUseDefault,
+  mailAccepted,
+  mailAfterCheck,
+  mailChanged,
   invitePresentation,
   inviteReturnTo,
   accountNotification,

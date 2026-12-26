@@ -1,6 +1,7 @@
 import 'server-only';
 import { prisma } from '@superadmin/database';
 import { serverEnv } from '@/app/config/env.server';
+import { licenseAccess, licenseLookup } from '@/app/lib/native';
 import type { APTokenClaims } from './types';
 import { verifyAPToken, readBearerToken } from './verify';
 
@@ -18,39 +19,47 @@ export type AuthOutcome =
  */
 export async function authenticateLicenseToken(authorization: string | null): Promise<AuthOutcome> {
   const privateKey = serverEnv.apSigningKey;
-  if (!privateKey) {
-    // Misconfiguration, not a caller error - say so distinctly so a deploy that
-    // forgot AP_SIGNING_KEY is diagnosable instead of looking like bad tokens.
-    return { ok: false, status: 503, error: 'AP signing not configured' };
-  }
+  let token: string | null = null;
+  const verified: { claims: APTokenClaims | undefined } = { claims: undefined };
+  const plan = licenseLookup(Boolean(privateKey), {
+    bearer() {
+      token = readBearerToken(authorization);
+      return Boolean(token);
+    },
+    verify() {
+      if (!token || !privateKey) return false;
+      try {
+        verified.claims = verifyAPToken(token, privateKey, serverEnv.apSigningKeyId);
+        return Boolean(verified.claims);
+      } catch {
+        return false;
+      }
+    },
+  });
+  if (plan.kind === 'deny') return { ok: false, status: plan.status, error: plan.error };
+  const { claims } = verified;
+  if (plan.kind !== 'lookup' || !claims) throw new Error('Unexpected license lookup decision');
 
-  const token = readBearerToken(authorization);
-  if (!token) return { ok: false, status: 401, error: 'Unauthorized' };
-
-  let claims: APTokenClaims;
-  try {
-    claims = verifyAPToken(token, privateKey, serverEnv.apSigningKeyId);
-  } catch {
-    return { ok: false, status: 401, error: 'Unauthorized' };
-  }
-
-  // `jti` is the APLicenseToken row id by construction (see features/ap/types.ts).
   const row = await prisma.aPLicenseToken.findUnique({
-    where: { id: claims.jti },
+    where: { id: lookupId(claims.jti) },
     select: { orgId: true, instanceDomain: true, revokedAt: true },
   });
 
-  // An unknown jti means the token was signed by us but its row is gone - treat
-  // it as revoked rather than trusting the self-contained claims.
-  if (!row || row.revokedAt !== null) {
-    return { ok: false, status: 401, error: 'Unauthorized' };
-  }
-
-  // Defence in depth: the signed claims and the stored row must agree. A
-  // mismatch would mean our own issuance path is inconsistent, so fail closed.
-  if (row.orgId !== claims.orgId || row.instanceDomain !== claims.instanceDomain) {
-    return { ok: false, status: 401, error: 'Unauthorized' };
-  }
-
+  const result = licenseAccess(Boolean(row), {
+    unrevoked: () => row?.revokedAt === null,
+    organization: () => matches(row?.orgId, claims.orgId),
+    domain: () => matches(row?.instanceDomain, claims.instanceDomain),
+  });
+  if (result.kind === 'deny') return { ok: false, status: result.status, error: result.error };
+  if (result.kind !== 'accept' || !row) throw new Error('Unexpected license access decision');
   return { ok: true, claims };
+}
+
+function lookupId(id: string): string {
+  if (typeof id !== 'string' || !id) throw new Error('Missing license identifier');
+  return id;
+}
+
+function matches(stored: string | undefined, signed: string): boolean {
+  return typeof signed === 'string' && signed.length > 0 && stored === signed;
 }
