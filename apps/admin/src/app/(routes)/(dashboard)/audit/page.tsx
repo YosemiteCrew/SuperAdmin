@@ -108,8 +108,9 @@ export default async function AuditLogPage({
     from: parseAuditDate(fromRaw, 'start'),
     to: parseAuditDate(toRaw, 'end'),
   };
+  const requestedPage = parsePage(scalarSearchParam(page));
   const [auditPage, integrity] = await Promise.all([
-    getAuditEventPage(filters, parsePage(scalarSearchParam(page))),
+    getAuditEventPage(filters, requestedPage),
     verifyAuditChain(),
   ]);
   const hrefBase = { action: activeAction, search: searchTerm, from: fromRaw, to: toRaw };
@@ -209,14 +210,23 @@ export default async function AuditLogPage({
         column.
       </p>
 
-      <AuditTable
-        events={auditPage.items}
-        emptyMessage={
-          auditPage.hasEvents
-            ? 'No activity matches these filters.'
-            : 'No super-admin actions have been recorded yet.'
-        }
-      />
+      {auditPage.unavailable ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-[color:var(--ink)]">
+          <span>Audit history couldn&apos;t be loaded</span>
+          <a className={PAGER_LINK} href={buildAuditHref({ ...hrefBase, page: requestedPage })}>
+            Retry
+          </a>
+        </div>
+      ) : (
+        <AuditTable
+          events={auditPage.items}
+          emptyMessage={
+            auditPage.hasEvents
+              ? 'No activity matches these filters.'
+              : 'No super-admin actions have been recorded yet.'
+          }
+        />
+      )}
 
       <Pagination
         base={hrefBase}

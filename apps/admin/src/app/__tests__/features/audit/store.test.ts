@@ -378,7 +378,11 @@ describe('audit readers', () => {
 
   it('returns an empty page when legacy history is unavailable', async () => {
     getUserMetadataMock.mockRejectedValueOnce(new Error('unavailable'));
-    await expect(getAuditEventPage({}, 1)).resolves.toMatchObject({ total: 0, totalPages: 1 });
+    await expect(getAuditEventPage({}, 1)).resolves.toMatchObject({
+      total: 0,
+      totalPages: 1,
+      unavailable: true,
+    });
   });
 
   it('does not use legacy rows when a filtered database query has no matches', async () => {
@@ -451,6 +455,7 @@ describe('audit readers', () => {
       page: 1,
       totalPages: 1,
       total: 0,
+      unavailable: true,
       hasEvents: false,
     });
   });
