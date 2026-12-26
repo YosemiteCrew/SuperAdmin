@@ -58,6 +58,7 @@ mod settingspage;
 mod shellpages;
 mod signout;
 mod social;
+mod socialconfig;
 mod socialpage;
 mod socialstore;
 mod statistics;

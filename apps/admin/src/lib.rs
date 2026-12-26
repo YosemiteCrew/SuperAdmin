@@ -64,6 +64,7 @@ pub mod shellpages;
 pub mod signals;
 pub mod signout;
 pub mod social;
+pub mod socialconfig;
 pub mod socialpage;
 pub mod socialstore;
 pub mod statistics;

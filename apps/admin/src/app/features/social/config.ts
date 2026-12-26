@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { serverEnv } from '@/app/config/env.server';
+import { socialConfigMissing, socialConfigReady } from '@/app/lib/native';
 
 import { parseKey, SecretKeyError } from './secrets';
 
@@ -22,85 +23,86 @@ export interface InstagramConfig {
 /** Retained for callers that only need the sealing key. */
 export type SocialConfig = TikTokConfig;
 
-const TOKEN_KEY_ENV = 'SOCIAL_TOKEN_KEY';
+type Fields = [string | null, string | null, string | null];
+type Inputs = [...Fields, string | null];
 
-/** Absent, or present but not a usable 32-byte key. */
-function tokenKeyProblem(): string | null {
-  if (!serverEnv.socialTokenKey) return TOKEN_KEY_ENV;
+function ready(inputs: Inputs): inputs is [string, string, string, string] {
+  const [first, second, redirect, key] = inputs;
+  return socialConfigReady([Boolean(first), Boolean(second), Boolean(redirect)], Boolean(key));
+}
+
+// Diagnostics check the shared setting even when other fields are absent.
+function inspectKey(value: string | null): value is string {
+  return socialConfigReady(null, Boolean(value));
+}
+
+function keyProblem(): string | null {
+  if (!inspectKey(serverEnv.socialTokenKey)) return '';
   try {
     parseKey(serverEnv.socialTokenKey);
     return null;
   } catch (error) {
-    // A malformed key is as unusable as an absent one, but the reason is worth
-    // showing: it is the difference between "set this" and "you set it wrong".
-    const reason = error instanceof SecretKeyError ? `: ${error.message}` : '';
-    return `${TOKEN_KEY_ENV}${reason}`;
+    return error instanceof SecretKeyError ? `: ${error.message}` : '';
   }
 }
 
-function collectMissing(required: Array<[string, string | null]>): string[] {
-  const missing: string[] = [];
-  for (const [name, value] of required) {
-    if (!value) missing.push(name);
-  }
-  const keyProblem = tokenKeyProblem();
-  if (keyProblem) missing.push(keyProblem);
+function collectMissing(
+  network: 'tiktok' | 'instagram',
+  [first, second, redirect]: Fields
+): string[] {
+  const problem = keyProblem();
+  const missing = socialConfigMissing(
+    network,
+    [Boolean(first), Boolean(second), Boolean(redirect)],
+    problem === null
+  );
+  if (problem) missing[missing.length - 1] += problem;
   return missing;
 }
 
-/** Names of the TikTok env vars that are absent or unusable, in declaration order. */
 export function missingTikTokEnv(): string[] {
-  return collectMissing([
-    ['TIKTOK_CLIENT_KEY', serverEnv.tiktokClientKey],
-    ['TIKTOK_CLIENT_SECRET', serverEnv.tiktokClientSecret],
-    ['TIKTOK_REDIRECT_URI', serverEnv.tiktokRedirectUri],
+  return collectMissing('tiktok', [
+    serverEnv.tiktokClientKey,
+    serverEnv.tiktokClientSecret,
+    serverEnv.tiktokRedirectUri,
   ]);
 }
 
-/** Names of the Instagram env vars that are absent or unusable. */
 export function missingInstagramEnv(): string[] {
-  return collectMissing([
-    ['INSTAGRAM_APP_ID', serverEnv.instagramAppId],
-    ['INSTAGRAM_APP_SECRET', serverEnv.instagramAppSecret],
-    ['INSTAGRAM_REDIRECT_URI', serverEnv.instagramRedirectUri],
+  return collectMissing('instagram', [
+    serverEnv.instagramAppId,
+    serverEnv.instagramAppSecret,
+    serverEnv.instagramRedirectUri,
   ]);
 }
 
-/**
- * The resolved TikTok config, or null when anything is missing. Destructured
- * first so the checks narrow each value to a string - the fields are nullable by
- * design, and re-asserting them later would be a lie the type system could not
- * catch.
- */
 export function getTikTokConfig(): TikTokConfig | null {
-  const { tiktokClientKey, tiktokClientSecret, tiktokRedirectUri, socialTokenKey } = serverEnv;
-  if (!tiktokClientKey || !tiktokClientSecret || !tiktokRedirectUri || !socialTokenKey) {
-    return null;
-  }
+  const inputs: Inputs = [
+    serverEnv.tiktokClientKey,
+    serverEnv.tiktokClientSecret,
+    serverEnv.tiktokRedirectUri,
+    serverEnv.socialTokenKey,
+  ];
+  if (!ready(inputs)) return null;
+  const [clientKey, clientSecret, redirectUri, key] = inputs;
   try {
-    return {
-      clientKey: tiktokClientKey,
-      clientSecret: tiktokClientSecret,
-      redirectUri: tiktokRedirectUri,
-      tokenKey: parseKey(socialTokenKey),
-    };
+    return { clientKey, clientSecret, redirectUri, tokenKey: parseKey(key) };
   } catch {
     return null;
   }
 }
 
 export function getInstagramConfig(): InstagramConfig | null {
-  const { instagramAppId, instagramAppSecret, instagramRedirectUri, socialTokenKey } = serverEnv;
-  if (!instagramAppId || !instagramAppSecret || !instagramRedirectUri || !socialTokenKey) {
-    return null;
-  }
+  const inputs: Inputs = [
+    serverEnv.instagramAppId,
+    serverEnv.instagramAppSecret,
+    serverEnv.instagramRedirectUri,
+    serverEnv.socialTokenKey,
+  ];
+  if (!ready(inputs)) return null;
+  const [appId, appSecret, redirectUri, key] = inputs;
   try {
-    return {
-      appId: instagramAppId,
-      appSecret: instagramAppSecret,
-      redirectUri: instagramRedirectUri,
-      tokenKey: parseKey(socialTokenKey),
-    };
+    return { appId, appSecret, redirectUri, tokenKey: parseKey(key) };
   } catch {
     return null;
   }

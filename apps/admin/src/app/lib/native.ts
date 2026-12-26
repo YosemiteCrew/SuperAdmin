@@ -389,6 +389,12 @@ interface NativeApi {
   mailAccepted(status: string | undefined): boolean;
   mailAfterCheck(verified: boolean): 'clear' | 'unchanged';
   mailChanged(results: readonly boolean[]): boolean;
+  socialConfigReady(fields: [boolean, boolean, boolean] | null, keyPresent: boolean): boolean;
+  socialConfigMissing(
+    network: 'tiktok' | 'instagram',
+    fields: [boolean, boolean, boolean],
+    keyUsable: boolean
+  ): string[];
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1505,6 +1511,8 @@ export const {
   mailAccepted,
   mailAfterCheck,
   mailChanged,
+  socialConfigReady,
+  socialConfigMissing,
   invitePresentation,
   inviteReturnTo,
   accountNotification,
