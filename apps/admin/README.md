@@ -15,8 +15,13 @@ State is local React (`useState`, Server Components, URL params). No client stat
 ## Quick start
 
 Install stable Rust with Cargo and a native linker before running the panel or its tests.
-The development, build and test commands compile the Rust module for consent submissions
-and CSV downloads. Restart the development server after editing Rust source.
+The panel uses Rust to prepare dashboard summaries, filter lists, process submissions
+and generate downloads. The web application still uses TypeScript to serve pages and
+handle browser interactions.
+
+Development, build and test commands compile the native module for the current platform.
+Restart the development server after editing Rust source. Finish a build before starting
+tests in the same checkout.
 
 ```bash
 pnpm install
