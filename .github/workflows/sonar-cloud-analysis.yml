@@ -121,7 +121,8 @@ jobs:
             ../../scripts/ci/branch-drift.test.mjs \
             ../../scripts/ci/fold-traffic.test.mjs \
             ../../scripts/ci/intake-readiness.test.mjs \
-            ../../scripts/ci/release-tag.test.mjs
+            ../../scripts/ci/release-tag.test.mjs \
+            ../../scripts/ci/sbom.test.mjs
           cargo llvm-cov report --object native/index.node --fail-under-lines 95 --lcov --output-path coverage/rust.lcov
 
       - name: Sonar Scan

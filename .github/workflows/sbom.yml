@@ -2,8 +2,8 @@ name: SBOM
 
 # A software bill of materials for every commit that deploys. main is the
 # branch the panel is built from, so each push to main keeps a CycloneDX and an
-# SPDX file for that commit as the `sbom-<sha>` artifact. What goes into it and
-# why is at the top of scripts/ci/sbom.sh, which does the work.
+# SPDX file for that commit as the `sbom-<sha>` artifact. The report covers the installed
+# production packages used by the panel.
 #
 # Pull requests run it only when they change the SBOM itself, so a change to
 # the script or this file is proven before it merges.
@@ -16,6 +16,11 @@ on:
       - .github/workflows/sbom.yml
       - scripts/ci/sbom.sh
       - scripts/ci/sbom.test.mjs
+      - apps/admin/Cargo.toml
+      - apps/admin/Cargo.lock
+      - apps/admin/rust-toolchain.toml
+      - apps/admin/src/bin/sbom.rs
+      - apps/admin/tests/sbom.rs
   workflow_dispatch: {}
 
 permissions:
@@ -49,6 +54,10 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '22'
+
+      - name: Build the dependency inventory command
+        working-directory: apps/admin
+        run: cargo build --locked --bin sbom --jobs 2
 
       - name: Test the SBOM script
         run: node --test scripts/ci/sbom.test.mjs
