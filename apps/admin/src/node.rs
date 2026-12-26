@@ -54,6 +54,7 @@ mod publishing;
 mod recipients;
 mod reels;
 mod requestactions;
+mod requestaddress;
 mod scheduled;
 mod session;
 mod settings;

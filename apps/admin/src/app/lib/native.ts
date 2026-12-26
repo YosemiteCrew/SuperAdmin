@@ -425,6 +425,10 @@ interface NativeApi {
     project: () => void
   ): void;
   contactLinked(present: boolean[]): number[];
+  requestAddress(
+    read: (name: 'x-forwarded-for' | 'x-real-ip') => string | null,
+    slice: (value: string, start: number, end: number) => string
+  ): string;
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1551,6 +1555,7 @@ export const {
   contactLookups,
   contactSelect,
   contactLinked,
+  requestAddress,
   invitePresentation,
   inviteReturnTo,
   accountNotification,

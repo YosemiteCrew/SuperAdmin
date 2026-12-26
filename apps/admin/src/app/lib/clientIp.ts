@@ -1,6 +1,8 @@
 import 'server-only';
 import type { NextRequest } from 'next/server';
 
+import { requestAddress } from '@/app/lib/native';
+
 /**
  * The caller's address, for rate-limit bucketing.
  *
@@ -21,22 +23,8 @@ import type { NextRequest } from 'next/server';
  * gets fixed and its twin is left behind.
  */
 export function clientIp(request: NextRequest): string {
-  const forwarded = request.headers.get('x-forwarded-for');
-  if (forwarded) {
-    // Trailing empty entries ("1.2.3.4, ") must not be selected as the address;
-    // an empty bucket key would collapse unrelated callers into one bucket.
-    let nearest = '';
-    for (const hop of forwarded.split(',')) {
-      const address = hop.trim();
-      if (address) nearest = address;
-    }
-    if (nearest) return nearest;
-  }
-
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-
-  // Everything unattributable shares one bucket. That is the safe direction: it
-  // over-limits rather than handing out an unlimited allowance per caller.
-  return 'unknown';
+  return requestAddress(
+    (name) => request.headers.get(name),
+    (value, start, end) => value.slice(start, end)
+  );
 }

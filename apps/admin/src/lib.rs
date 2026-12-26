@@ -59,6 +59,7 @@ pub mod publishing;
 pub mod recipients;
 pub mod reels;
 pub mod requestactions;
+pub mod requestaddress;
 pub mod scheduled;
 pub mod session;
 pub mod settings;
