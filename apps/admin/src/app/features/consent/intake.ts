@@ -1,1 +1,1 @@
-export { parseConsentSubmission } from '@superadmin/native';
+export { parseConsentSubmission } from '@/app/lib/native';

@@ -1,4 +1,4 @@
-import { auditCsv } from '@superadmin/native';
+import { auditCsv } from '@/app/lib/native';
 
 import { AUDIT_META } from './audit';
 import type { AuditEvent } from './types';

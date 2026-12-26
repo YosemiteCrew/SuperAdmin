@@ -1,4 +1,4 @@
-import { usersCsv } from '@superadmin/native';
+import { usersCsv } from '@/app/lib/native';
 
 export interface UserCsvRow {
   email: string;

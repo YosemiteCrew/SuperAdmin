@@ -1,6 +1,6 @@
-import { rowsToCsv as encode } from '@superadmin/native';
+import { rowsToCsv as encode } from '@/app/lib/native';
 
-export { escapeCsvField } from '@superadmin/native';
+export { escapeCsvField } from '@/app/lib/native';
 
 export function rowsToCsv(
   headers: readonly string[],

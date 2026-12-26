@@ -94,9 +94,6 @@ importers:
       '@superadmin/database':
         specifier: workspace:^
         version: link:../../packages/database
-      '@superadmin/native':
-        specifier: link:./native
-        version: link:native
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
