@@ -170,7 +170,7 @@ type IntakeGate =
 
 type AnalyticsDay = { label: string; count: number; width: string };
 
-type DirectoryFields = readonly ('search' | 'cursor' | 'type')[];
+type UserDirectoryQueryFields = readonly ('search' | 'cursor' | 'type')[];
 
 type AuditChainCheck =
   | 'inBounds'
@@ -1250,10 +1250,10 @@ interface NativeApi {
   ): {
     search: boolean;
     keepType: boolean;
-    current: DirectoryFields;
-    first: DirectoryFields | null;
-    clear: DirectoryFields | null;
-    next: DirectoryFields;
+    current: UserDirectoryQueryFields;
+    first: UserDirectoryQueryFields | null;
+    clear: UserDirectoryQueryFields | null;
+    next: UserDirectoryQueryFields;
   };
   userRowDisplay(
     idUnits: number,
