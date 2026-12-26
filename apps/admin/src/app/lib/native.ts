@@ -418,6 +418,13 @@ interface NativeApi {
     image: typeof import('next/image').default,
     main: (props: { id: string; className: string; tabIndex: number }) => React.ReactElement
   ): React.ReactElement;
+  contactLookups(keys: number[]): number[];
+  contactSelect(
+    wanted: number,
+    find: (matches: (key: number | undefined) => boolean) => boolean,
+    project: () => void
+  ): void;
+  contactLinked(present: boolean[]): number[];
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1541,6 +1548,9 @@ export const {
   auditDownloadRow,
   signInView,
   guestLayout,
+  contactLookups,
+  contactSelect,
+  contactLinked,
   invitePresentation,
   inviteReturnTo,
   accountNotification,

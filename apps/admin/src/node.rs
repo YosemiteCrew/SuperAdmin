@@ -18,6 +18,7 @@ mod clips;
 mod compose;
 mod connections;
 mod consentpages;
+mod contactlinks;
 mod corroboration;
 mod crmpages;
 mod dashboard;
