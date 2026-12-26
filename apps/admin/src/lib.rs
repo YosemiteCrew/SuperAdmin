@@ -41,6 +41,7 @@ pub mod notifications;
 pub mod orgactions;
 pub mod organizationpage;
 pub mod organizations;
+pub mod orgdetail;
 pub mod orgnotes;
 pub mod privacypages;
 pub mod profile;

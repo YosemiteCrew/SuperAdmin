@@ -1161,6 +1161,18 @@ interface NativeApi {
   settingsDeviceLabel(verified: number | null): string;
   settingsAdminLabel(count: number): string;
   settingsBootstrapPlaceholder(count: number): string | null;
+  orgDetailPlan(
+    demo: unknown,
+    checks: unknown,
+    environment: string
+  ): {
+    demo: boolean;
+    corroborate: boolean;
+    environmentQuery: string;
+    checksQuery: string;
+    activityLimit: number;
+  };
+  orgTopActions(entries: [number, number][]): [number, number][];
   scheduledStart(
     provider: 'instagram' | 'tiktok',
     enabled: boolean,
@@ -1582,6 +1594,8 @@ export const {
   settingsDeviceLabel,
   settingsAdminLabel,
   settingsBootstrapPlaceholder,
+  orgDetailPlan,
+  orgTopActions,
   scheduledStart,
   scheduledBodyError,
   scheduledContainer,

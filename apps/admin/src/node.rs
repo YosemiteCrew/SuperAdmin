@@ -36,6 +36,7 @@ mod messages;
 mod notifications;
 mod orgactions;
 mod organizationpage;
+mod orgdetail;
 mod orgnotes;
 mod privacypages;
 mod profile;

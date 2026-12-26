@@ -22,6 +22,7 @@ import type {
   SuperAdminOrganizationMember,
 } from '@/app/features/organizations/types';
 import { VERIFICATION_META, verificationState } from '@/app/features/organizations/verification';
+import { orgDetailPlan } from '@/app/lib/native';
 import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
 
 import { CorroborationFlag, CorroborationPanel } from '../CorroborationPanel';
@@ -114,19 +115,17 @@ export default async function OrganizationDetailPage({
 
   const { id } = await params;
   const { demo: demoRaw, checks: checksRaw, env } = await searchParams;
-  const demo = scalarSearchParam(demoRaw);
-  const checks = scalarSearchParam(checksRaw);
   const environment = parseApiEnvironment(scalarSearchParam(env));
-  // Both the not-found and the loaded view link back to the list the row came
-  // from, so returning does not silently drop the reader onto production.
-  const backHref =
-    environment === DEFAULT_API_ENVIRONMENT
-      ? '/organizations'
-      : `/organizations?env=${environment}`;
+  const plan = orgDetailPlan(
+    demoRaw,
+    checksRaw,
+    environment === DEFAULT_API_ENVIRONMENT ? '' : environment
+  );
+  const backHref = `/organizations${plan.environmentQuery}`;
   const cookie = (await headers()).get('cookie') ?? '';
 
   let org: SuperAdminOrganizationDetail | null = null;
-  if (demo === '1') {
+  if (plan.demo) {
     org = getDemoOrganization(id);
   } else {
     try {
@@ -153,7 +152,7 @@ export default async function OrganizationDetailPage({
   const state = verificationState(org);
   const meta = VERIFICATION_META[state];
   // Corroboration performs a live outbound fetch, so run it only on demand.
-  const corroboration = checks === '1' ? await corroborateBusiness(org) : null;
+  const corroboration = plan.corroborate ? await corroborateBusiness(org) : null;
 
   const [notes, members] = await Promise.all([
     getOrgNotes(org.id),
@@ -165,14 +164,8 @@ export default async function OrganizationDetailPage({
       baseUrl: apiBaseUrl(environment),
     }).catch((): SuperAdminOrganizationMember[] | null => null),
   ]);
-  const envParam = environment === DEFAULT_API_ENVIRONMENT ? '' : `&env=${environment}`;
-  const activityHref =
-    environment === DEFAULT_API_ENVIRONMENT
-      ? `/organizations/${encodeURIComponent(org.id)}/activity`
-      : `/organizations/${encodeURIComponent(org.id)}/activity?env=${environment}`;
-  const checksHref = `/organizations/${encodeURIComponent(org.id)}?checks=1${
-    demo === '1' ? '&demo=1' : ''
-  }${envParam}`;
+  const activityHref = `/organizations/${encodeURIComponent(org.id)}/activity${plan.environmentQuery}`;
+  const checksHref = `/organizations/${encodeURIComponent(org.id)}${plan.checksQuery}`;
 
   return (
     <div className="flex flex-col gap-[22px]">
