@@ -2,6 +2,7 @@ pub mod access;
 pub mod account_export;
 pub mod adminpage;
 pub mod adoption;
+pub mod analyticspage;
 pub mod ap;
 pub mod approvals;
 pub mod audit;

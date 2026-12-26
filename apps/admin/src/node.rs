@@ -2,6 +2,7 @@ mod access;
 mod account_export;
 mod adminpage;
 mod adoption;
+mod analyticspage;
 mod ap;
 mod approvals;
 mod audit_query;

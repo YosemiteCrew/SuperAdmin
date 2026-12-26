@@ -161,6 +161,8 @@ type IntakeGate =
   | { action: 'unauthorized'; status: 401; message: string }
   | { action: 'read' };
 
+type AnalyticsDay = { label: string; count: number; width: string };
+
 type SubjectRow = { id: string; type: string; subjectEmail: string };
 type SubjectEvent = Parameters<typeof import('@/app/features/audit/store').tryRecordAuditEvent>[0];
 type SubjectCounts = Pick<SubjectErasureReport, 'deleted' | 'retained'>;
@@ -219,6 +221,23 @@ type ContactChange = {
 };
 
 interface NativeApi {
+  analyticsQuery(): { tenantId: 'public'; limit: number };
+  analyticsActivity(
+    timestamps: number[],
+    now: number,
+    size: number
+  ): { sampleHint?: string; last7: string; last30: string };
+  analyticsVerification(
+    size: number,
+    some: (index: number, matches: (recipe: string, verified: () => boolean) => boolean) => boolean
+  ): { value: string; sub?: string };
+  analyticsMethods(groups: string[][]): { method: string; count: number; share: string }[] | null;
+  analyticsTrend(
+    timestamps: number[],
+    midnight: number,
+    format: (start: number) => string
+  ): { trend: AnalyticsDay[]; peakDay?: AnalyticsDay & { suffix: string } };
+  analyticsMfa(stats: MFAStats): { value: string; sub?: string; hint?: string };
   apListing(): {
     select: Record<
       'id' | 'orgId' | 'instanceDomain' | 'tier' | 'issuedAt' | 'expiresAt' | 'revokedAt',
@@ -1273,6 +1292,12 @@ export const recipientsRequireRoles: NativeApi['recipientsRequireRoles'] =
   native.recipientsRequireRoles;
 
 export const {
+  analyticsActivity,
+  analyticsMethods,
+  analyticsMfa,
+  analyticsQuery,
+  analyticsTrend,
+  analyticsVerification,
   apListing,
   apCounts,
   apRevocations,
