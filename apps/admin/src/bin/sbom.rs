@@ -253,7 +253,7 @@ fn verify(root: &Path, cdx: &Path) -> Outcome<()> {
             .map_err(fail)?
             .collect::<io::Result<Vec<_>>>()
             .map_err(fail)?;
-        entries.sort_by_key(|entry| entry.file_name());
+        entries.sort_by_key(fs::DirEntry::file_name);
         for entry in entries {
             let path = entry.path().join("package.json");
             if path.exists() {
