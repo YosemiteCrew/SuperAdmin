@@ -85,3 +85,28 @@ fn uptime_uses_the_two_or_three_visible_units() {
     }
     assert_eq!(format_uptime(60.0, |_| Err("number")), Err("number"));
 }
+
+#[test]
+fn uptime_propagates_the_first_formatter_failure_without_visiting_later_units() {
+    // Distinct values make reordering, skipping and retrying a unit observable.
+    for (seconds, units) in [
+        (183845.0, &[2.0, 3.0, 4.0][..]),
+        (11045.0, &[3.0, 4.0]),
+        (245.5, &[4.0, 5.5]),
+    ] {
+        for fail_at in 0..units.len() {
+            let mut visited = Vec::new();
+            let result = format_uptime(seconds, |value| {
+                let index = visited.len();
+                visited.push(value);
+                if index == fail_at {
+                    Err((index, value))
+                } else {
+                    Ok(value.to_string())
+                }
+            });
+            assert_eq!(result, Err((fail_at, units[fail_at])));
+            assert_eq!(visited, units[..=fail_at]);
+        }
+    }
+}
