@@ -66,4 +66,5 @@ security/sbom/
 
 /apps/admin/target/
 /apps/admin/server/target/
+/packages/types/target/
 /apps/admin/native/index.node

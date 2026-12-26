@@ -67,6 +67,16 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
 
+      - name: Check shared data types
+        working-directory: apps/admin
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          manifest=../../packages/types/Cargo.toml
+          cargo fmt --manifest-path "$manifest" --all -- --check
+          cargo clippy --manifest-path "$manifest" --locked --all-targets --all-features -- -D warnings
+          cargo test --manifest-path "$manifest" --locked
+
       - name: Check standalone HTTP service
         working-directory: apps/admin/server
         env:
