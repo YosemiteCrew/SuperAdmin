@@ -78,6 +78,8 @@ type InvitationRow = NewInvitation & {
 type InvitationOrder = [{ createdAt: 'desc' }, { id: 'desc' }];
 type PendingInvitation = { usedAt: null; revokedAt: null; expiresAt: { gt: Date } };
 
+type IntakeWork = { pending: unknown };
+
 interface NativeApi {
   publicHealth(
     up: boolean,
@@ -429,6 +431,22 @@ interface NativeApi {
     where: PendingInvitation & { id: { equals: string } };
     data: { revokedAt: Date; revokedBy: string };
   };
+  intakeSourced(
+    input: ContactSubmission,
+    email: unknown,
+    name: unknown,
+    company: unknown,
+    phone: unknown
+  ): boolean;
+  intakePrepare(input: ContactSubmission, sourced: boolean): object;
+  intakeStart(context: object, db: object): IntakeWork;
+  intakeNext(
+    context: object,
+    db: object,
+    previous: IntakeWork,
+    result: unknown,
+    conflict: new (id: string) => Error
+  ): IntakeWork | null;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -601,6 +619,10 @@ export const {
   invitationClaim,
   invitationRelease,
   invitationRevoke,
+  intakeSourced,
+  intakePrepare,
+  intakeStart,
+  intakeNext,
   checkVideo,
   parsePostForm,
   parseReelForm,
