@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -30,6 +30,9 @@ describe('wait-for-deployed-main', () => {
 
   beforeEach(() => {
     stubDirectory = mkdtempSync(path.join(os.tmpdir(), 'deployed-commit-'));
+    const binaryDirectory = path.join(stubDirectory, 'apps/admin/target/debug');
+    mkdirSync(binaryDirectory, { recursive: true });
+    const intakeStub = path.join(binaryDirectory, 'intake-readiness');
     const nodeStub = path.join(stubDirectory, 'node');
     const ghStub = path.join(stubDirectory, 'gh');
     const curlStub = path.join(stubDirectory, 'curl');
@@ -38,21 +41,23 @@ describe('wait-for-deployed-main', () => {
     writeFileSync(
       nodeStub,
       `#!${process.execPath}\n` +
-        `const { readFileSync } = require('node:fs');\n` +
         `const [script, ...args] = process.argv.slice(2);\n` +
-        `if (script.endsWith('/apps/admin/src/ci/assert-deployed.js')) {\n` +
-        `  if (args[args.indexOf('--sha') + 1] !== process.env.STUB_SHA) process.exit(9);\n` +
-        `  if (args[args.indexOf('--url') + 1] !== process.env.STUB_URL) process.exit(8);\n` +
-        `  process.exit(Number(process.env.DEPLOY_CHECK_EXIT));\n` +
-        `}\n` +
-        `if (script.endsWith('scripts/ci/intake-readiness.mjs')) {\n` +
-        `  if (args[1] !== process.env.STUB_SHA || args[2] !== '--require' || args[3] !== 'contact') process.exit(9);\n` +
-        `  if (JSON.parse(readFileSync(args[0], 'utf8')).buildSha !== process.env.STUB_SHA) process.exit(9);\n` +
-        `  process.stdout.write('INTAKE_CALLED\\n');\n` +
-        `  process.exit(Number(process.env.INTAKE_CHECK_EXIT));\n` +
-        `}\n` +
-        `process.exit(9);\n`
+        `if (!script.endsWith('/apps/admin/src/ci/assert-deployed.js')) process.exit(9);\n` +
+        `if (args[args.indexOf('--sha') + 1] !== process.env.STUB_SHA) process.exit(9);\n` +
+        `if (args[args.indexOf('--url') + 1] !== process.env.STUB_URL) process.exit(8);\n` +
+        `process.exit(Number(process.env.DEPLOY_CHECK_EXIT));\n`
     );
+    writeFileSync(
+      intakeStub,
+      `#!${process.execPath}\n` +
+        `const { readFileSync } = require('node:fs');\n` +
+        `const args = process.argv.slice(2);\n` +
+        `if (args[1] !== process.env.STUB_SHA || args[2] !== '--require' || args[3] !== 'contact') process.exit(9);\n` +
+        `if (JSON.parse(readFileSync(args[0], 'utf8')).buildSha !== process.env.STUB_SHA) process.exit(9);\n` +
+        `process.stdout.write('INTAKE_CALLED\\n');\n` +
+        `process.exit(Number(process.env.INTAKE_CHECK_EXIT));\n`
+    );
+    chmodSync(intakeStub, 0o755);
     // Answers only the lookup of main's tip in this repository.
     writeFileSync(
       ghStub,
@@ -96,6 +101,7 @@ describe('wait-for-deployed-main', () => {
       env: {
         ...process.env,
         PATH: `${stubDirectory}:${process.env.PATH ?? ''}`,
+        GITHUB_WORKSPACE: stubDirectory,
         ADMIN_ORIGIN: adminOrigin,
         EXPECTED_SHA,
         STUB_SHA: EXPECTED_SHA,
@@ -228,7 +234,7 @@ describe('wait-for-deployed-main', () => {
       const step = workflowScript();
 
       expect(step).toContain(`bash ${SCRIPT} "\${ADMIN_ORIGIN%/}/api/health" "$EXPECTED_SHA"`);
-      expect(step).toContain('node scripts/ci/intake-readiness.mjs');
+      expect(step).toContain('"$GITHUB_WORKSPACE/apps/admin/target/debug/intake-readiness"');
       expect(step).toContain('"$health_file" "$EXPECTED_SHA" --require contact');
       expect(step).not.toContain('assert-deployed.js');
       expect(step).not.toContain('gh api');

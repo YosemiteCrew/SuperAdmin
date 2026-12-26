@@ -36,7 +36,10 @@ on:
   pull_request:
     paths:
       - .github/workflows/traffic.yml
-      - scripts/ci/fold-traffic.mjs
+      - apps/admin/Cargo.toml
+      - apps/admin/Cargo.lock
+      - apps/admin/src/bin/fold-traffic.rs
+      - apps/admin/src/bin/traffic.md.in
       - scripts/ci/fold-traffic.test.mjs
 
 concurrency:
@@ -85,6 +88,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Build traffic command
+        run: cargo build --locked --manifest-path apps/admin/Cargo.toml --bin fold-traffic
 
       - name: Check out the data branch beside it, creating it if new
         env:
@@ -152,7 +158,7 @@ jobs:
           # an assignment prefixed to a command takes that command's status, so
           # a failed fetch would pass as an empty window.
           #
-          # fold-traffic.mjs reads an unparseable payload as an empty window, so
+          # The traffic command reads an unparseable payload as an empty window, so
           # a bad response cannot overwrite real figures with zeroes. An empty
           # window and a quiet day look the same downstream, so the payload shape
           # is checked here, where a failure can still be reported.
@@ -179,7 +185,7 @@ jobs:
           CLONES_JSON="$(fetch_window clones)"
           VIEWS_JSON="$(fetch_window views)"
           export CLONES_JSON VIEWS_JSON
-          node scripts/ci/fold-traffic.mjs
+          apps/admin/target/debug/fold-traffic
 
       - name: Commit only when something changed
         working-directory: traffic-data

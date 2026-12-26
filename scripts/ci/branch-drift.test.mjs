@@ -1,5 +1,4 @@
-// Tests for scripts/ci/branch-drift.sh. Every case runs the real script inside
-// a throwaway git repository, so nothing here reads this repository's history.
+// Compare branches in throwaway repositories.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +6,16 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const SCRIPT = path.join(import.meta.dirname, 'branch-drift.sh');
+const command = [
+  'run',
+  '--quiet',
+  '--locked',
+  '--manifest-path',
+  path.resolve(import.meta.dirname, '../../apps/admin/Cargo.toml'),
+  '--bin',
+  'branch-drift',
+  '--',
+];
 
 function repository(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'branch-drift-'));
@@ -37,7 +45,8 @@ function repository(t) {
   git('init', '--quiet', '--initial-branch=main');
   commit('base.txt', 'chore: start');
   git('branch', 'dev');
-  const drift = (...args) => spawnSync('bash', [SCRIPT, ...args], { cwd: root, encoding: 'utf8' });
+  const drift = (...args) =>
+    spawnSync('cargo', [...command, ...args], { cwd: root, encoding: 'utf8' });
   return { root, git, commit, drift };
 }
 

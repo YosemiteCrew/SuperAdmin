@@ -1,7 +1,7 @@
 name: Release
 
 # Publishes a release of `main`. Started by hand from the Actions tab with the
-# release title; the tag is named by date (scripts/ci/release-tag.sh) and the
+# release title; the tag is named by date and the
 # notes list the pull requests merged since the previous release.
 #
 # It only tags and publishes. It refuses to run from any branch but `main`,
@@ -20,7 +20,10 @@ on:
         type: string
   pull_request:
     paths:
-      - scripts/ci/release-tag.sh
+      - apps/admin/Cargo.toml
+      - apps/admin/Cargo.lock
+      - apps/admin/src/bin/release-tag.rs
+      - apps/admin/src/bin/branch-drift.rs
       - scripts/ci/release-tag.test.mjs
       - .github/workflows/release.yml
 
@@ -57,14 +60,16 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --quiet origin main dev
-          bash scripts/ci/branch-drift.sh origin/main origin/dev
+          cargo run --quiet --locked --manifest-path apps/admin/Cargo.toml --bin branch-drift -- origin/main origin/dev
+      - name: Build release command
+        run: cargo build --locked --manifest-path apps/admin/Cargo.toml --bin release-tag
       - name: Tag and publish
         env:
           GH_TOKEN: ${{ github.token }}
           TITLE: ${{ inputs.title }}
         run: |
           set -euo pipefail
-          tag="$(bash scripts/ci/release-tag.sh)"
+          tag="$(apps/admin/target/debug/release-tag)"
           gh release create "$tag" --target "$GITHUB_SHA" --title "$TITLE" --generate-notes
           echo "Published ${tag}" >> "$GITHUB_STEP_SUMMARY"
 

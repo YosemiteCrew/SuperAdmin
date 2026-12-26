@@ -38,6 +38,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Build submission readiness command
+        run: cargo build --locked --manifest-path apps/admin/Cargo.toml --bin intake-readiness
+
       - name: Wait for the deployed commit to match
         shell: bash
         env:
@@ -67,5 +70,5 @@ jobs:
           trap 'rm -f "$health_file"' EXIT
           curl --fail --silent --show-error --max-time 30 \
             --output "$health_file" "${ADMIN_ORIGIN%/}/api/health"
-          node scripts/ci/intake-readiness.mjs \
+          "$GITHUB_WORKSPACE/apps/admin/target/debug/intake-readiness" \
             "$health_file" "$EXPECTED_SHA" --require contact

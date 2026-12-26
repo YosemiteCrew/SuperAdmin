@@ -25,7 +25,7 @@ env:
   # with these dummies just so the build can verify the code compiles.
   NEXT_PUBLIC_APP_ORIGIN: http://localhost:3000
   SUPERTOKENS_CONNECTION_URI: https://placeholder.supertokens.io
-  SUPERTOKENS_API_KEY: placeholder-ci-key
+  SUPERTOKENS_API_KEY: ${{ format('ci-{0}-{1}', github.run_id, github.run_attempt) }}
   SUPERADMIN_BOOTSTRAP_EMAILS: admin@example.com
   # Credential-free on purpose: the secret scanner rejects a placeholder that
   # carries a user:password pair. Nothing connects during lint/build/test.
@@ -50,7 +50,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'pnpm'
 
-      - run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_ENV
+      - run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_ENV"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -59,6 +59,13 @@ jobs:
           restore-keys: pnpm-${{ runner.os }}-${{ env.NODE_VERSION }}-
 
       - run: pnpm install --frozen-lockfile
+
+      - name: Check Rust
+        working-directory: apps/admin
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
 
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs
@@ -87,8 +94,12 @@ jobs:
       # database is ephemeral and goes with the runner.
       - name: Start an ephemeral Postgres for the RLS check
         run: |
-          docker run --detach --name rls-postgres --publish 5432:5432 \
-            --env POSTGRES_PASSWORD=ci --env POSTGRES_DB=panel \
+          export POSTGRES_PASSWORD
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@127.0.0.1:5432/panel?schema=superadmin" >> "$GITHUB_ENV"
+          docker run --detach --name rls-postgres --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_PASSWORD --env POSTGRES_DB=panel \
             --health-cmd 'pg_isready -h 127.0.0.1 -U postgres -d panel' \
             --health-interval 2s --health-timeout 5s --health-retries 30 \
             postgres:16-alpine
@@ -106,11 +117,7 @@ jobs:
       # `?schema=superadmin` is required: scripts/assert-schema.js refuses to
       # migrate without it, and the guard reads that schema by name.
       - name: Apply the migrations
-        env:
-          DATABASE_URL: postgresql://postgres:ci@localhost:5432/panel?schema=superadmin
         run: pnpm --filter @superadmin/database run migrate:deploy
 
       - name: Assert row level security is on in the resulting database
-        env:
-          DATABASE_URL: postgresql://postgres:ci@localhost:5432/panel?schema=superadmin
         run: pnpm --filter @superadmin/database run assert-rls
