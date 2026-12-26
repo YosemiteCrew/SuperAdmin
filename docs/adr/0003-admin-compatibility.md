@@ -1,0 +1,23 @@
+# 0003. Preserve the admin experience during the Rust transition
+
+**Status:** Proposed
+
+**Date:** 2026-12-26
+
+## Context
+
+Administrators need existing links, forms, search results, downloads and saved records to keep working through upgrades.
+
+## Decision
+
+Move one behavior at a time to Rust. Begin with release naming and submission readiness, then move shared formats, service operations and screens. Render pages on the server and use Rust compiled to WebAssembly for browser interactions.
+
+## Consequences
+
+Each step must reproduce the existing results for the same inputs, including empty states and failures. Compare downloads byte for byte. Check focus, keyboard navigation, themes and layouts on phone, tablet and desktop. Keep the previous version usable with records created by the new version.
+
+Browser bindings and generated assets require separate compatibility checks. A screen remains on its current implementation until the entire workflow is available.
+
+## Alternatives considered
+
+Switching all screens together would make differences harder to isolate and reverse.
