@@ -1,4 +1,4 @@
-import { auditPage } from '@/app/lib/native';
+import { auditDayBound, auditPage, auditRequestedPage } from '@/app/lib/native';
 
 import { AUDIT_META } from './audit';
 import type { AuditAction } from './types';
@@ -21,8 +21,6 @@ export interface AuditFilterOptions {
 
 export { filterAuditEvents } from '@/app/lib/native';
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
 /**
  * Parses a `YYYY-MM-DD` query value into an epoch-ms bound. `end` extends to the
  * last millisecond of that day so the range is inclusive. Returns undefined for
@@ -33,17 +31,14 @@ export function parseAuditDate(
   boundary: 'start' | 'end'
 ): number | undefined {
   if (!value) return undefined;
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) return undefined;
-  return boundary === 'end' ? ms + MS_PER_DAY - 1 : ms;
+  return auditDayBound(Date.parse(value), boundary === 'end');
 }
 
 export const AUDIT_PAGE_SIZE = 25;
 
 /** Coerces an untrusted page query value into a positive integer (defaults to 1). */
 export function parsePage(value: string | undefined): number {
-  const n = Number(value);
-  return Number.isInteger(n) && n >= 1 ? n : 1;
+  return auditRequestedPage(Number(value));
 }
 
 export interface Paginated<T> {

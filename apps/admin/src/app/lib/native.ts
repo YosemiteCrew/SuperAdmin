@@ -5,7 +5,7 @@ import type { MFAStats } from '@/app/features/analytics';
 import type { APTokenClaims, APTokenTier } from '@/app/features/ap/types';
 import type { OrgNote } from '@/app/features/organizations/notesShared';
 import type { InviteRecord, InviteStatus } from '@/app/features/invites/types';
-import type { AuditFilterOptions } from '@/app/features/audit/filter';
+import type { AuditActionFilter, AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditWhere } from '@/app/features/audit/store';
 import type { AuditAction, AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
 import type { ConsentHistoryEntry, SubjectSummary } from '@/app/features/consent/store';
@@ -926,6 +926,15 @@ interface NativeApi {
   filterAuditEvents(events: AuditEvent[], options: AuditFilterOptions): AuditEvent[];
   auditSearch(value: string): string;
   auditWhere(options: AuditFilterOptions): AuditWhere;
+  auditDayBound(ms: number, end: boolean): number | undefined;
+  auditRequestedPage(value: number): number;
+  auditHref(query: {
+    action: AuditActionFilter;
+    search: string;
+    from: string;
+    to: string;
+    page: number;
+  }): string;
   auditPage(
     total: number,
     requested: number,
@@ -1181,6 +1190,9 @@ export const {
   filterAuditEvents,
   auditSearch,
   auditWhere,
+  auditDayBound,
+  auditRequestedPage,
+  auditHref,
   auditPage,
   contactLimits,
   isHoneypotTripped,

@@ -3,6 +3,32 @@ use neon::prelude::*;
 use neon::types::extract::{Json, TryIntoJs};
 
 #[neon::export]
+fn audit_day_bound<'a>(cx: &mut FunctionContext<'a>, ms: f64, end: bool) -> JsResult<'a, JsValue> {
+    Ok(match audit::day_bound(ms, end) {
+        Some(value) => cx.number(value).upcast(),
+        None => cx.undefined().upcast(),
+    })
+}
+
+#[neon::export]
+fn audit_requested_page(value: f64) -> f64 {
+    audit::requested_page(value)
+}
+
+#[neon::export]
+fn audit_href<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsString> {
+    let query = cx.argument::<JsObject>(0)?;
+    let action = query.get::<JsString, _, _>(cx, "action")?.value(cx);
+    let search = query.get::<JsString, _, _>(cx, "search")?.value(cx);
+    let from = query.get::<JsString, _, _>(cx, "from")?.value(cx);
+    let to = query.get::<JsString, _, _>(cx, "to")?.value(cx);
+    let page = query.get::<JsNumber, _, _>(cx, "page")?;
+    let number = page.to_string(cx)?.value(cx);
+    let href = audit::href(&action, &search, &from, &to, page.value(cx), &number);
+    Ok(cx.string(href))
+}
+
+#[neon::export]
 fn audit_where<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
     let options = cx.argument::<JsObject>(0)?;
     let search = options.get_value(cx, "search")?;

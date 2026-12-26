@@ -6,13 +6,9 @@ import { requireSuperAdmin } from '@/app/config/backend';
 import { AUDIT_META, AUDIT_SEVERITY_LABELS } from '@/app/features/audit/audit';
 import { AuditIntegrityBanner } from '@/app/features/audit/AuditIntegrityBanner';
 import { AuditTable } from '@/app/features/audit/AuditTable';
-import {
-  type AuditActionFilter,
-  parseAuditActionFilter,
-  parseAuditDate,
-  parsePage,
-} from '@/app/features/audit/filter';
+import { parseAuditActionFilter, parseAuditDate, parsePage } from '@/app/features/audit/filter';
 import { getAuditEventPage, verifyAuditChain } from '@/app/features/audit/store';
+import { auditHref as buildAuditHref } from '@/app/lib/native';
 import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
 
 import { ExportAuditButton } from './ExportAuditButton';
@@ -37,24 +33,7 @@ const ACTION_OPTIONS = Object.entries(AUDIT_META).map(([value, meta]) => ({
 const INPUT_CLASS =
   'h-10 rounded-xl border border-[color:var(--hairline)] bg-[var(--field-bg)] px-4 text-[13px] text-[color:var(--ink)] outline-none transition-colors focus:border-[color:var(--blue)]';
 
-type HrefParams = {
-  action: AuditActionFilter;
-  search: string;
-  from: string;
-  to: string;
-  page: number;
-};
-
-function buildAuditHref({ action, search, from, to, page }: HrefParams): string {
-  const qs = new URLSearchParams();
-  if (action !== 'all') qs.set('action', action);
-  if (search) qs.set('q', search);
-  if (from) qs.set('from', from);
-  if (to) qs.set('to', to);
-  if (page > 1) qs.set('page', String(page));
-  const query = qs.toString();
-  return query ? `/audit?${query}` : '/audit';
-}
+type HrefParams = Parameters<typeof buildAuditHref>[0];
 
 const PAGER_LINK =
   'inline-flex h-8 items-center gap-1.5 rounded-full border border-[color:var(--divider)] px-3.5 text-[12.5px] font-semibold text-[color:var(--ink)] transition-colors hover:bg-[var(--pill-raised)]';
