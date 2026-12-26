@@ -543,6 +543,17 @@ interface NativeApi {
     first: WebhookSegment;
     second: WebhookSegment;
   }): boolean;
+  sessionRevokeAll(count: number, show: boolean): string | null;
+  sessionBody(count: number):
+    | { kind: 'empty'; message: string }
+    | {
+        kind: 'table';
+        columns: [string, string, string, string, string];
+        prefix: number;
+        suffix: string;
+        revoke: string;
+      };
+  sessionExpiry(remainingMs: number): string;
   documentView(): {
     titlePrefix: string;
     description: string;
@@ -1701,6 +1712,9 @@ export const {
   platformRequest,
   platformErrorPrefix,
   webhookAllowed,
+  sessionRevokeAll,
+  sessionBody,
+  sessionExpiry,
   documentView,
   skipLink,
   invitePresentation,

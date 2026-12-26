@@ -68,6 +68,7 @@ pub mod requestactions;
 pub mod requestaddress;
 pub mod scheduled;
 pub mod session;
+pub mod sessiontable;
 pub mod settings;
 pub mod settingspage;
 pub mod shellpages;

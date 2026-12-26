@@ -63,6 +63,7 @@ mod requestactions;
 mod requestaddress;
 mod scheduled;
 mod session;
+mod sessiontable;
 mod settings;
 mod settingspage;
 mod shellpages;
