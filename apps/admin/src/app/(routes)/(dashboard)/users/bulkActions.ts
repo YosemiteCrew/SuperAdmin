@@ -11,6 +11,13 @@ import { recordAuditEvent } from '@/app/features/audit/store';
 import type { AuditAction } from '@/app/features/audit/types';
 import { isBootstrapAdmin } from '@/app/features/users/bootstrap';
 import { disableAccount } from '@/app/features/users/disable';
+import {
+  bulkUserCounts,
+  bulkUserNext,
+  bulkUserTargets,
+  type BulkUserAction,
+  type BulkUserTarget,
+} from '@/app/lib/native';
 
 /**
  * What a sweep did, so the table can report it. `skipped` is a deliberate
@@ -24,13 +31,6 @@ export interface BulkUserResult {
   failed: number;
 }
 
-function cleanIds(userIds: unknown): string[] {
-  if (!Array.isArray(userIds) || userIds.length > DEFAULT_PAGE_SIZE) return [];
-  return Array.from(
-    new Set(userIds.filter((id): id is string => typeof id === 'string' && id.length > 0))
-  );
-}
-
 async function auditEach(action: AuditAction, actorId: string, userId: string, label?: string) {
   await recordAuditEvent({
     action,
@@ -41,70 +41,85 @@ async function auditEach(action: AuditAction, actorId: string, userId: string, l
   });
 }
 
-type Outcome = 'done' | 'skipped';
+async function runTarget(actorId: string, target: BulkUserTarget): Promise<'done' | 'skipped'> {
+  const { id } = target;
+  let { step } = target;
+  let label: string | undefined;
+  while (step !== 'done' && step !== 'skipped') {
+    let observation: unknown;
+    switch (step) {
+      case 'checkDisable':
+      case 'checkDelete':
+        observation = await isBootstrapAdmin(id);
+        break;
+      case 'readMetadata': {
+        const { metadata } = await UserMetadataNode.getUserMetadata(id);
+        observation = metadata.disabledAt;
+        break;
+      }
+      case 'enable':
+        await UserMetadataNode.updateUserMetadata(id, { disabledAt: null });
+        break;
+      case 'disable':
+        observation = await disableAccount(id);
+        break;
+      case 'lookup':
+        try {
+          const user = await SuperTokens.getUser(id);
+          observation = Boolean(user);
+          if (user) label = user.emails[0];
+        } catch {
+          // A failed label lookup is distinct from an absent account.
+          observation = undefined;
+        }
+        break;
+      case 'delete':
+        await SuperTokens.deleteUser(id);
+        break;
+      case 'user.disable':
+      case 'user.enable':
+      case 'user.delete':
+        await auditEach(step, actorId, id, label);
+        break;
+      case 'revoke':
+        await SessionNode.revokeAllSessionsForUser(id);
+        break;
+    }
+    step = bulkUserNext(step, observation);
+  }
+  return step;
+}
 
-/**
- * Runs every id's work at once, each inside its own boundary, so a single
- * failing account is counted and the rest of the sweep still runs.
- */
 async function sweep(
-  userIds: string[],
-  path: string,
-  each: (id: string) => Promise<Outcome>
+  action: BulkUserAction,
+  actorId: string,
+  userIds: string[]
 ): Promise<BulkUserResult> {
+  const targets = bulkUserTargets(action, DEFAULT_PAGE_SIZE, actorId, userIds);
   const outcomes = await Promise.all(
-    cleanIds(userIds).map((id) =>
-      each(id).catch((err: unknown): keyof BulkUserResult => {
+    targets.map((target) =>
+      runTarget(actorId, target).catch((err: unknown): 'failed' => {
         console.error('[users] bulk action failed for one account', { err });
         return 'failed';
       })
     )
   );
-  const result: BulkUserResult = { done: 0, skipped: 0, failed: 0 };
-  for (const outcome of outcomes) result[outcome] += 1;
-  revalidatePath(path);
+  const result = bulkUserCounts(outcomes);
+  revalidatePath('/users');
   return result;
 }
 
 export async function bulkDisableUsersAction(userIds: string[]): Promise<BulkUserResult> {
   const { userId: actorId } = await requireSuperAdmin();
-  return sweep(userIds, '/users', async (id) => {
-    if (id === actorId) return 'skipped'; // never disable yourself in a sweep
-    if (await isBootstrapAdmin(id)) return 'skipped'; // never lock out a break-glass admin
-    if (await disableAccount(id)) await auditEach('user.disable', actorId, id);
-    // Revoke even when already disabled: pressing Disable again is the retry for
-    // a revocation that failed after the durable disable landed.
-    await SessionNode.revokeAllSessionsForUser(id);
-    return 'done';
-  });
+  return sweep('disable', actorId, userIds);
 }
 
 export async function bulkEnableUsersAction(userIds: string[]): Promise<BulkUserResult> {
   const { userId: actorId } = await requireSuperAdmin();
-  return sweep(userIds, '/users', async (id) => {
-    const { metadata } = await UserMetadataNode.getUserMetadata(id);
-    if (typeof metadata.disabledAt !== 'number') return 'skipped';
-    await UserMetadataNode.updateUserMetadata(id, { disabledAt: null });
-    await auditEach('user.enable', actorId, id);
-    return 'done';
-  });
+  return sweep('enable', actorId, userIds);
 }
 
 export async function bulkDeleteUsersAction(userIds: string[]): Promise<BulkUserResult> {
   const { userId: actorId } = await requireSuperAdmin();
-  return sweep(userIds, '/users', async (id) => {
-    if (id === actorId) return 'skipped'; // never delete yourself in a sweep
-    if (await isBootstrapAdmin(id)) return 'skipped'; // never delete a break-glass admin
-    let label: string | undefined;
-    try {
-      const user = await SuperTokens.getUser(id);
-      if (!user) return 'skipped';
-      label = user.emails[0];
-    } catch {
-      /* labelling is best-effort: a lookup that throws still deletes */
-    }
-    await SuperTokens.deleteUser(id);
-    await auditEach('user.delete', actorId, id, label);
-    return 'done';
-  });
+  return sweep('delete', actorId, userIds);
 }

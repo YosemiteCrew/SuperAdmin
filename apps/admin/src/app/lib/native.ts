@@ -93,6 +93,24 @@ type ScheduledError = { body: { error: string; missing?: string[] }; status: num
 
 type SettingsFailure = { ok: false; message: string };
 
+export type BulkUserAction = 'enable' | 'disable' | 'delete';
+type BulkUserStep =
+  | 'checkDisable'
+  | 'checkDelete'
+  | 'readMetadata'
+  | 'disable'
+  | 'enable'
+  | 'lookup'
+  | 'delete'
+  | 'user.disable'
+  | 'user.enable'
+  | 'user.delete'
+  | 'revoke'
+  | 'done'
+  | 'skipped';
+
+export type BulkUserTarget = { id: string; step: BulkUserStep };
+
 interface NativeApi {
   apRevocations(): {
     query: {
@@ -407,6 +425,18 @@ interface NativeApi {
       targetId: string;
       targetLabel: RequestType | DataRequestStatus;
     };
+  };
+  bulkUserTargets(
+    action: BulkUserAction,
+    limit: number,
+    actorId: string,
+    userIds: unknown
+  ): BulkUserTarget[];
+  bulkUserNext(step: BulkUserStep, observation: unknown): BulkUserStep;
+  bulkUserCounts(outcomes: ('done' | 'skipped' | 'failed')[]): {
+    done: number;
+    skipped: number;
+    failed: number;
   };
   caseloadCreate(
     subjectEmail: string,
@@ -787,6 +817,9 @@ export const {
   prepareRequestCreation,
   prepareRequestUpdate,
   finishRequestWrite,
+  bulkUserTargets,
+  bulkUserNext,
+  bulkUserCounts,
   caseloadApplied,
   caseloadConflict,
   caseloadCounts,

@@ -4,6 +4,7 @@ mod adoption;
 mod ap;
 mod approvals;
 mod audit_query;
+mod bulkusers;
 mod businesses;
 mod campaign;
 mod caseload;
