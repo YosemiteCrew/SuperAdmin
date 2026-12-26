@@ -19,4 +19,5 @@ fn text(input: Option<&str>, max: usize) -> Option<&str> {
 }
 pub mod organizations;
 pub mod signals;
+pub mod social;
 pub mod users;

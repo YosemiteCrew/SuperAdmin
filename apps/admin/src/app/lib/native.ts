@@ -9,11 +9,22 @@ import type { RequestType } from '@/app/features/dataRequests/types';
 import type { OrgFilter } from '@/app/features/organizations/filter';
 import type { SuperAdminOrganization } from '@/app/features/organizations/types';
 import type { VerificationState } from '@/app/features/organizations/verification';
+import type {
+  ParseFailure,
+  ParsedPost,
+  ParsedReel,
+  UploadedVideo,
+} from '@/app/features/social/postRequest';
+import type { TikTokPrivacyLevel } from '@/app/features/social/types';
 import type { UserTypeFilter } from '@/app/features/users/filter';
 
 type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
 
 interface NativeApi {
+  checkVideo(value: unknown): ParseFailure | UploadedVideo;
+  parsePostForm(form: FormData): ParsedPost | ParseFailure;
+  parseReelForm(form: FormData): ParsedReel | ParseFailure;
+  isPrivacyLevel(value: unknown): value is TikTokPrivacyLevel;
   requestSignals(subject: string, message: string): DataRequestSignal[];
   requestLink(
     params: Readonly<{ fromContact?: string | string[]; type?: string | string[] }>
@@ -69,6 +80,10 @@ const native: NativeApi = load(
 );
 
 export const {
+  checkVideo,
+  parsePostForm,
+  parseReelForm,
+  isPrivacyLevel,
   requestSignals,
   requestLink,
   userFilter,

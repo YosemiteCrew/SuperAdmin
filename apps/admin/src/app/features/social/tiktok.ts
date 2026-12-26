@@ -1,4 +1,5 @@
-import type { TikTokCreatorInfo, TikTokPostOptions, TikTokPrivacyLevel } from './types';
+import { isPrivacyLevel } from '@/app/lib/native';
+import type { TikTokCreatorInfo, TikTokPostOptions } from './types';
 
 const AUTH_URL = 'https://www.tiktok.com/v2/auth/authorize/';
 const API_BASE = 'https://open.tiktokapis.com/v2';
@@ -201,16 +202,7 @@ export function refreshAccessToken(params: {
   );
 }
 
-const KNOWN_PRIVACY: ReadonlySet<string> = new Set<TikTokPrivacyLevel>([
-  'PUBLIC_TO_EVERYONE',
-  'MUTUAL_FOLLOW_FRIENDS',
-  'FOLLOWER_OF_CREATOR',
-  'SELF_ONLY',
-]);
-
-export function isPrivacyLevel(value: unknown): value is TikTokPrivacyLevel {
-  return typeof value === 'string' && KNOWN_PRIVACY.has(value);
-}
+export { isPrivacyLevel };
 
 /**
  * Display name for the connected account. Deliberately limited to the three
