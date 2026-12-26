@@ -1,9 +1,23 @@
 import 'server-only';
 
+import type { AuditFilterOptions } from '@/app/features/audit/filter';
+import type { AuditEvent } from '@/app/features/audit/types';
 import type { ConsentSubmission } from '@/app/features/consent/types';
 import type { ContactSubmission } from '@/app/features/contact/intake';
 
 interface NativeApi {
+  filterAuditEvents(events: AuditEvent[], options: AuditFilterOptions): AuditEvent[];
+  auditSearch(value: string): string;
+  auditPage(
+    total: number,
+    requested: number,
+    size: number
+  ): {
+    page: number;
+    totalPages: number;
+    start: number;
+    end: number;
+  };
   escapeCsvField(value: string): string;
   rowsToCsv(headers: readonly string[], rows: string[][]): string;
   usersCsv(rows: [string, string, string, string, string][]): string;
@@ -32,6 +46,9 @@ const load = process.getBuiltinModule('node:module').createRequire(`${process.cw
 const native: NativeApi = load('./native/index.node');
 
 export const {
+  filterAuditEvents,
+  auditSearch,
+  auditPage,
   contactLimits,
   isHoneypotTripped,
   parseContact,

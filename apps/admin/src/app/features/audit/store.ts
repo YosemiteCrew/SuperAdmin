@@ -6,6 +6,7 @@ import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 
 import { ensureSuperTokensInit } from '@/app/config/backend';
 import { logger } from '@/app/lib/logger';
+import { auditPage, auditSearch } from '@/app/lib/native';
 
 import { buildAuditEvent, isValidAuditEvent } from './audit';
 import { GENESIS_HASH, hashAuditEvent, verifyChain } from './chain';
@@ -84,7 +85,7 @@ function toPublicEvent(event: StoredAuditEvent): AuditEvent {
 }
 
 function buildAuditWhere(options: AuditFilterOptions): AuditWhere {
-  const search = (options.search ?? '').trim().replace(/[\\%_]/g, String.raw`\$&`);
+  const search = auditSearch(options.search ?? '');
   return {
     ...(options.action && options.action !== 'all' ? { action: options.action } : {}),
     ...(typeof options.from === 'number' || typeof options.to === 'number'
@@ -289,12 +290,11 @@ export async function getAuditEventPage(
       return await readLegacyPage(options, requestedPage);
     }
 
-    const totalPages = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
-    const page = Math.min(Math.max(requestedPage, 1), totalPages);
+    const { page, totalPages, start } = auditPage(total, requestedPage, AUDIT_PAGE_SIZE);
     const rows = await prisma.auditEvent.findMany({
       where,
       orderBy: { seq: 'desc' },
-      skip: (page - 1) * AUDIT_PAGE_SIZE,
+      skip: start,
       take: AUDIT_PAGE_SIZE,
     });
     return {

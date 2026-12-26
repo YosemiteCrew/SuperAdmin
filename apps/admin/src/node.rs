@@ -1,4 +1,4 @@
-use crate::{consent, contact, csv};
+use crate::{audit, consent, contact, csv};
 use neon::prelude::*;
 use neon::types::extract::Json;
 use serde_json::{Value as Data, json};
@@ -138,4 +138,88 @@ fn is_honeypot_tripped(cx: &mut FunctionContext) -> NeonResult<bool> {
     };
     let value = body.get_value(cx, "website")?;
     Ok(contact::filled_website(string(cx, value).as_deref()))
+}
+
+fn number(cx: &mut FunctionContext, value: Handle<JsValue>) -> Option<f64> {
+    value.downcast::<JsNumber, _>(cx).ok().map(|n| n.value(cx))
+}
+
+fn audit_filter(cx: &mut FunctionContext, options: Handle<JsObject>) -> NeonResult<audit::Filter> {
+    let action = options.get_value(cx, "action")?;
+    let search = options.get_value(cx, "search")?;
+    let from = options.get_value(cx, "from")?;
+    let to = options.get_value(cx, "to")?;
+    Ok(audit::Filter::new(
+        string(cx, action),
+        &string(cx, search).unwrap_or_default(),
+        number(cx, from),
+        number(cx, to),
+    ))
+}
+
+fn matches_event(
+    cx: &mut FunctionContext,
+    filter: &audit::Filter,
+    event: Handle<JsObject>,
+) -> NeonResult<bool> {
+    let action = event.get::<JsString, _, _>(cx, "action")?.value(cx);
+    let at = event.get::<JsNumber, _, _>(cx, "at")?.value(cx);
+    if !filter.includes(&action, at) {
+        return Ok(false);
+    }
+    if filter.search.is_empty() {
+        return Ok(true);
+    }
+    let actor = event.get::<JsString, _, _>(cx, "actorEmail")?.value(cx);
+    let target = event.get::<JsString, _, _>(cx, "targetId")?.value(cx);
+    let label = event.get_value(cx, "targetLabel")?;
+    let label = if label.is_a::<JsNull, _>(cx) || label.is_a::<JsUndefined, _>(cx) {
+        String::new()
+    } else {
+        label.to_string(cx)?.value(cx)
+    };
+    Ok(filter.matches_text(&actor, &label, &target))
+}
+
+#[neon::export]
+fn filter_audit_events<'cx>(cx: &mut FunctionContext<'cx>) -> JsResult<'cx, JsArray> {
+    let events = cx.argument::<JsArray>(0)?;
+    let options = cx.argument::<JsObject>(1)?;
+    let filter = audit_filter(cx, options)?;
+    let output = cx.empty_array();
+    let mut next = 0u32;
+    for index in 0..events.len(cx) {
+        let event = events.get::<JsObject, _, _>(cx, index)?;
+        if matches_event(cx, &filter, event)? {
+            output.set(cx, next, event)?;
+            next += 1;
+        }
+    }
+    Ok(output)
+}
+
+#[neon::export]
+fn audit_search(value: String) -> String {
+    audit::search_literal(&value)
+}
+
+#[neon::export]
+fn audit_page<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    total: f64,
+    requested: f64,
+    size: f64,
+) -> JsResult<'cx, JsObject> {
+    let page = audit::page(total, requested, size);
+    let output = cx.empty_object();
+    for (name, value) in [
+        ("page", page.number),
+        ("totalPages", page.pages),
+        ("start", page.start),
+        ("end", page.end),
+    ] {
+        let number = cx.number(value);
+        output.set(cx, name, number)?;
+    }
+    Ok(output)
 }

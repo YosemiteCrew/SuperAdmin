@@ -1,5 +1,7 @@
+import { auditPage } from '@/app/lib/native';
+
 import { AUDIT_META } from './audit';
-import type { AuditAction, AuditEvent } from './types';
+import type { AuditAction } from './types';
 
 export type AuditActionFilter = AuditAction | 'all';
 
@@ -17,22 +19,7 @@ export interface AuditFilterOptions {
   to?: number;
 }
 
-/** Filters events by action, a case-insensitive actor/target search, and a date range. */
-export function filterAuditEvents(events: AuditEvent[], options: AuditFilterOptions): AuditEvent[] {
-  const action = options.action ?? 'all';
-  const search = (options.search ?? '').trim().toLowerCase();
-  return events.filter((event) => {
-    if (action !== 'all' && event.action !== action) return false;
-    if (typeof options.from === 'number' && event.at < options.from) return false;
-    if (typeof options.to === 'number' && event.at > options.to) return false;
-    if (search) {
-      const haystack =
-        `${event.actorEmail} ${event.targetLabel ?? ''} ${event.targetId}`.toLowerCase();
-      if (!haystack.includes(search)) return false;
-    }
-    return true;
-  });
-}
+export { filterAuditEvents } from '@/app/lib/native';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -69,8 +56,6 @@ export interface Paginated<T> {
 /** Clamps `page` into range and returns that slice plus paging metadata. */
 export function paginate<T>(items: T[], page: number, pageSize = AUDIT_PAGE_SIZE): Paginated<T> {
   const total = items.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(Math.max(page, 1), totalPages);
-  const start = (safePage - 1) * pageSize;
-  return { items: items.slice(start, start + pageSize), page: safePage, totalPages, total };
+  const { page: safePage, totalPages, start, end } = auditPage(total, page, pageSize);
+  return { items: items.slice(start, end), page: safePage, totalPages, total };
 }
