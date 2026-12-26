@@ -1,3 +1,4 @@
+import { auditViewEmpty, auditViewRow } from '@/app/lib/native';
 import { AUDIT_META, AUDIT_SEVERITY_LABELS, describeAuditEvent, type AuditSeverity } from './audit';
 import type { AuditEvent } from './types';
 
@@ -28,17 +29,22 @@ function formatTimestamp(ms: number): string {
 
 export function AuditTimeline({
   events,
-  emptyMessage = 'No recorded activity yet.',
+  emptyMessage,
   showTarget = false,
 }: Readonly<{ events: AuditEvent[]; emptyMessage?: string; showTarget?: boolean }>) {
-  if (events.length === 0) {
-    return <div className="p-5 text-[13.5px] text-[color:var(--ink-faint)]">{emptyMessage}</div>;
+  const size = events.length;
+  const empty = auditViewEmpty(true, typeof size === 'number' ? size : NaN);
+  if (empty !== undefined) {
+    const message = emptyMessage === undefined ? empty : emptyMessage;
+    return <div className="p-5 text-[13.5px] text-[color:var(--ink-faint)]">{message}</div>;
   }
 
   return (
     <ul className="flex flex-col">
       {events.map((event) => {
-        const severity = AUDIT_META[event.action]?.severity ?? 'info';
+        const level = AUDIT_META[event.action]?.severity;
+        const row = auditViewRow(level, true, Boolean(showTarget));
+        const severity = row.severity ?? level;
         return (
           <li
             key={event.id}
@@ -51,10 +57,10 @@ export function AuditTimeline({
             <div className="flex flex-col gap-0.5">
               <span className="text-[13.5px] text-[color:var(--ink)]">
                 <span className="sr-only">{AUDIT_SEVERITY_LABELS[severity]}: </span>
-                {showTarget
+                {row.describe
                   ? describeAuditEvent(event)
                   : (AUDIT_META[event.action]?.label ?? event.action)}
-                {SEVERITY_BADGE[severity] ? (
+                {row.badge ? (
                   <span
                     aria-hidden
                     className={`ml-2 inline-flex items-center rounded-full border px-[7px] py-[1.5px] text-[9.5px] font-bold uppercase tracking-[0.06em] ${SEVERITY_BADGE[severity]}`}

@@ -1,3 +1,4 @@
+import { auditViewBanner, auditViewReasons, auditViewWording } from '@/app/lib/native';
 import type { AuditChainStatus } from './types';
 
 type Tone = 'ok' | 'partial' | 'broken';
@@ -16,20 +17,19 @@ const TONE_DOT: Record<Tone, string> = {
   broken: 'bg-[var(--danger)]',
 };
 
-/** Why the hash walk failed, phrased to complete "The hash chain broke...: ". */
-const BROKEN_REASON: Partial<Record<NonNullable<AuditChainStatus['reason']>, string>> = {
-  'content-altered': 'an entry was modified after it was recorded',
-  'head-unchained': 'the newest entry carries no chain link while older entries do',
-};
+const [reasons, LINK_BROKEN_DETAIL] = auditViewReasons();
+const BROKEN_REASON = Object.fromEntries(reasons);
 
-/** Wording for `link-broken`, and the fallback for an unrecognised reason. */
-const LINK_BROKEN_DETAIL = 'an entry is missing or out of order';
-
-function Banner({ tone, title, detail }: Readonly<{ tone: Tone; title: string; detail: string }>) {
+function Banner({
+  tone,
+  title,
+  role,
+  detail,
+}: Readonly<{ tone: Tone; title: string; role: 'status' | 'alert'; detail: string }>) {
   return (
     <div
       // A failed check is an alert (announced); an intact log is a passive status.
-      role={tone === 'broken' ? 'alert' : 'status'}
+      role={role}
       className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm ${TONE_CLASS[tone]}`}
     >
       <span
@@ -53,63 +53,67 @@ function Banner({ tone, title, detail }: Readonly<{ tone: Tone; title: string; d
  * nothing when there is nothing to verify (empty log).
  */
 export function AuditIntegrityBanner({ status }: Readonly<{ status: AuditChainStatus }>) {
-  if (status.reason === 'read-failed') {
+  const plan = auditViewBanner((fact) => {
+    switch (fact) {
+      case 'read-failed':
+      case 'invalid-record':
+        return status.reason === fact;
+      case 'empty':
+        return status.total === 0;
+      case 'ok':
+        return Boolean(status.ok);
+      case 'partial':
+        return status.length < status.total;
+      case 'located':
+        return Boolean(status.brokenAtId);
+    }
+  });
+  if (!plan) return null;
+  const { state, located, ...banner } = plan;
+  if (state === 'unavailable') {
     return (
-      <Banner
-        tone="partial"
-        title="Integrity check unavailable"
-        detail="The audit log could not be read to verify its hash chain."
-      />
+      <Banner {...banner} detail="The audit log could not be read to verify its hash chain." />
     );
   }
 
-  if (status.total === 0) return null;
-
-  // A record the validator rejects never reaches the hash walk, so it needs its
-  // own wording rather than the "chain broke" template below.
-  if (status.reason === 'invalid-record') {
-    const where = status.brokenAtId ? ` (entry ${status.brokenAtId})` : '';
+  if (state === 'invalid') {
+    const where = located ? ` (entry ${status.brokenAtId})` : '';
     return (
       <Banner
-        tone="broken"
-        title="Audit log integrity check failed"
+        {...banner}
         detail={`A stored entry${where} is not a well-formed audit record, so the log could not be verified. The log may have been tampered with.`}
       />
     );
   }
 
-  if (!status.ok) {
-    const where = status.brokenAtId ? ` at entry ${status.brokenAtId}` : '';
+  if (state === 'broken') {
+    const where = located ? ` at entry ${status.brokenAtId}` : '';
     const why = (status.reason && BROKEN_REASON[status.reason]) ?? LINK_BROKEN_DETAIL;
     return (
       <Banner
-        tone="broken"
-        title="Audit log integrity check failed"
+        {...banner}
         detail={`The hash chain broke${where}: ${why}. The log may have been tampered with.`}
       />
     );
   }
 
-  if (status.length < status.total) {
+  if (state === 'partial') {
     const unverified = status.total - status.length;
     return (
       <Banner
-        tone="partial"
-        title="Audit log integrity verified"
-        detail={`${status.length} of ${status.total} entries verified; ${unverified} older ${
-          unverified === 1 ? 'entry predates' : 'entries predate'
-        } tamper-evidence.`}
+        {...banner}
+        detail={`${status.length} of ${status.total} entries verified; ${unverified} older ${auditViewWording(
+          true,
+          unverified === 1
+        )} tamper-evidence.`}
       />
     );
   }
 
   return (
     <Banner
-      tone="ok"
-      title="Audit log integrity verified"
-      detail={`All ${status.total} ${
-        status.total === 1 ? 'entry forms' : 'entries form'
-      } an intact hash chain.`}
+      {...banner}
+      detail={`All ${status.total} ${auditViewWording(false, status.total === 1)} an intact hash chain.`}
     />
   );
 }

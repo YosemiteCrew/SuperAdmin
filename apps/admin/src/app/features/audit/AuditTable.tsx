@@ -1,3 +1,4 @@
+import { auditViewEmpty, auditViewRow } from '@/app/lib/native';
 import { AUDIT_META, AUDIT_SEVERITY_LABELS, auditTargetLabel, type AuditSeverity } from './audit';
 import { describeAuditTargetType } from './types';
 import type { AuditEvent } from './types';
@@ -35,12 +36,15 @@ function formatTimestamp(ms: number): string {
 
 export function AuditTable({
   events,
-  emptyMessage = 'No activity matches these filters.',
+  emptyMessage,
 }: Readonly<{ events: AuditEvent[]; emptyMessage?: string }>) {
-  if (events.length === 0) {
+  const size = events.length;
+  const empty = auditViewEmpty(false, typeof size === 'number' ? size : NaN);
+  if (empty !== undefined) {
+    const message = emptyMessage === undefined ? empty : emptyMessage;
     return (
       <div className="rounded-[18px] border border-dashed border-[color:var(--divider)] bg-[var(--screen)] p-10 text-center text-[13px] text-[color:var(--ink-muted)]">
-        {emptyMessage}
+        {message}
       </div>
     );
   }
@@ -59,7 +63,9 @@ export function AuditTable({
         <tbody>
           {events.map((event) => {
             const meta = AUDIT_META[event.action];
-            const severity = meta?.severity ?? 'info';
+            const level = meta?.severity;
+            const row = auditViewRow(level, false, false);
+            const severity = row.severity ?? level;
             return (
               <tr
                 key={event.id}
@@ -83,7 +89,7 @@ export function AuditTable({
                         row rather than after it. The dot stays decorative. */}
                     <span className="sr-only">{AUDIT_SEVERITY_LABELS[severity]}: </span>
                     {meta?.label ?? event.action}
-                    {SEVERITY_BADGE[severity] ? (
+                    {row.badge ? (
                       <span aria-hidden className={`${BADGE_SHELL} ${SEVERITY_BADGE[severity]}`}>
                         {AUDIT_SEVERITY_LABELS[severity]}
                       </span>

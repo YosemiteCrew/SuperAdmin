@@ -565,6 +565,25 @@ interface NativeApi {
   memberUsesCode(isNull: boolean, isUndefined: boolean): boolean;
   memberJoinDate(invalid: boolean): { locale: string } | { fallback: string };
   organizationAvatarDimension(size: number, icon: boolean): number;
+  auditViewBanner(
+    read: (
+      fact: 'read-failed' | 'empty' | 'invalid-record' | 'ok' | 'partial' | 'located'
+    ) => boolean
+  ): {
+    state: 'unavailable' | 'invalid' | 'broken' | 'partial' | 'verified';
+    title: string;
+    tone: 'ok' | 'partial' | 'broken';
+    role: 'alert' | 'status';
+    located: boolean;
+  } | null;
+  auditViewReasons(): [[string, string][], string];
+  auditViewWording(partial: boolean, singular: boolean): string;
+  auditViewEmpty(timeline: boolean, size: number): string | undefined;
+  auditViewRow(
+    level: 'info' | 'warning' | 'danger' | undefined,
+    timeline: boolean,
+    showTarget: boolean
+  ): { severity: 'info' | 'warning' | 'danger' | null; badge: boolean; describe: boolean };
   documentView(): {
     titlePrefix: string;
     description: string;
@@ -1730,6 +1749,11 @@ export const {
   memberUsesCode,
   memberJoinDate,
   organizationAvatarDimension,
+  auditViewBanner,
+  auditViewReasons,
+  auditViewWording,
+  auditViewEmpty,
+  auditViewRow,
   documentView,
   skipLink,
   invitePresentation,

@@ -12,6 +12,7 @@ pub mod audit;
 pub mod auditchain;
 pub mod auditdownload;
 pub mod auditevent;
+pub mod auditviews;
 pub mod authroute;
 pub mod bulkusers;
 pub mod businesses;
