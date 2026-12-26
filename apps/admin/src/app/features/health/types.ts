@@ -17,9 +17,14 @@ export interface ContactIntakeHealth {
   newestSubmissionAt: Date | null | 'unavailable';
 }
 
+export interface ConsentIntakeHealth {
+  keyConfigured: boolean;
+}
+
 export interface SystemHealth {
   supertokens: HealthCheck;
   contactIntake: ContactIntakeHealth;
+  consentIntake: ConsentIntakeHealth;
   totalUsers: number;
   adminCount: number;
   memory: MemorySnapshot;

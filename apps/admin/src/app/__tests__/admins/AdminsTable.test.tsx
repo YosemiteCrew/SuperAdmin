@@ -37,6 +37,11 @@ describe('AdminsTable', () => {
     expect(screen.getByText('Alice Smith')).toBeInTheDocument();
   });
 
+  it('shows the last sign-in in UTC, like the other lists', () => {
+    render(<AdminsTable rows={[base]} />);
+    expect(screen.getByText('Nov 14, 2023, 10:13 PM')).toBeInTheDocument();
+  });
+
   it('shows TOTP enrolled status', () => {
     render(<AdminsTable rows={[base]} />);
     expect(screen.getByText('TOTP')).toBeInTheDocument();

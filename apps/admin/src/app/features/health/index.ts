@@ -69,6 +69,7 @@ export async function collectSystemHealth(): Promise<SystemHealth> {
   return {
     supertokens: supertokensCheck,
     contactIntake,
+    consentIntake: { keyConfigured: Boolean(serverEnv.consentIntakeKey) },
     totalUsers,
     adminCount,
     memory: getMemory(),

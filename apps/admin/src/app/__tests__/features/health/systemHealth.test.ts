@@ -13,7 +13,7 @@ jest.mock('@superadmin/database', () => ({
 }));
 
 jest.mock('@/app/config/env.server', () => ({
-  serverEnv: { contactIntakeKey: 'a-key' },
+  serverEnv: { contactIntakeKey: 'a-key', consentIntakeKey: 'c-key' },
 }));
 
 jest.mock('@/app/constants', () => ({
@@ -34,11 +34,15 @@ const mockGetRole = UserRolesNode.getUsersThatHaveRole as jest.MockedFunction<
   typeof UserRolesNode.getUsersThatHaveRole
 >;
 const mockAggregate = prisma.contactRequest.aggregate as unknown as jest.Mock;
-const mutableServerEnv = serverEnv as { contactIntakeKey: string | null };
+const mutableServerEnv = serverEnv as {
+  contactIntakeKey: string | null;
+  consentIntakeKey: string | null;
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
   mutableServerEnv.contactIntakeKey = 'a-key';
+  mutableServerEnv.consentIntakeKey = 'c-key';
   mockAggregate.mockResolvedValue({ _max: { createdAt: null } });
 });
 
@@ -150,6 +154,13 @@ describe('collectSystemHealth', () => {
     const h = await collectSystemHealth();
 
     expect(h.contactIntake.keyConfigured).toBe(false);
+  });
+
+  it('reports whether the consent key is set', async () => {
+    expect((await collectSystemHealth()).consentIntake).toEqual({ keyConfigured: true });
+
+    mutableServerEnv.consentIntakeKey = '';
+    expect((await collectSystemHealth()).consentIntake).toEqual({ keyConfigured: false });
   });
 
   it("falls back to 'development' when NODE_ENV is absent", async () => {

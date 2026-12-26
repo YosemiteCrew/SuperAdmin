@@ -103,6 +103,15 @@ function NewestSubmission({
   );
 }
 
+function KeyState({ configured }: Readonly<{ configured: boolean }>) {
+  return (
+    <span className="flex items-center justify-end gap-2">
+      <StatusDot ok={configured} size={8} />
+      {configured ? 'Configured' : 'Not configured'}
+    </span>
+  );
+}
+
 function HealthReport({ h, now }: { readonly h: SystemHealth; readonly now: number }) {
   const stOk = h.supertokens.status === 'ok';
 
@@ -139,19 +148,15 @@ function HealthReport({ h, now }: { readonly h: SystemHealth; readonly now: numb
       </Card>
 
       <Card title="Contact intake">
-        <Row
-          label="Shared key"
-          value={
-            <span className="flex items-center justify-end gap-2">
-              <StatusDot ok={h.contactIntake.keyConfigured} size={8} />
-              {h.contactIntake.keyConfigured ? 'Configured' : 'Not configured'}
-            </span>
-          }
-        />
+        <Row label="Shared key" value={<KeyState configured={h.contactIntake.keyConfigured} />} />
         <Row
           label="Newest submission"
           value={<NewestSubmission value={h.contactIntake.newestSubmissionAt} now={now} />}
         />
+      </Card>
+
+      <Card title="Consent intake">
+        <Row label="Shared key" value={<KeyState configured={h.consentIntake.keyConfigured} />} />
       </Card>
     </div>
   );
@@ -163,7 +168,14 @@ export default async function HealthPage() {
   const health = await collectSystemHealth();
   const now = getServerTimestamp();
 
-  const overallOk = health.supertokens.status === 'ok';
+  // A failed read of stored submissions is an outage, not a setup gap.
+  const servicesUp =
+    health.supertokens.status === 'ok' && health.contactIntake.newestSubmissionAt !== 'unavailable';
+  // An intake with no key refuses every submission, so the panel is not fully
+  // working even though every service answers.
+  const intakeReady = health.contactIntake.keyConfigured && health.consentIntake.keyConfigured;
+  const overallOk = servicesUp && intakeReady;
+  const problem = servicesUp ? 'Setup incomplete' : 'Degraded';
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -186,7 +198,7 @@ export default async function HealthPage() {
           }`}
         >
           <StatusDot ok={overallOk} size={7} />
-          {overallOk ? 'All systems operational' : 'Degraded'}
+          {overallOk ? 'All systems operational' : problem}
         </div>
       </header>
 

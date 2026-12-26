@@ -16,8 +16,14 @@ import {
   toSummary,
 } from '@/app/features/social/store';
 import { fetchCreatorInfo } from '@/app/features/social/tiktok';
+import { getServerTimestamp } from '@/app/lib/serverTime';
 
-import { InstagramConnected, InstagramDisconnected, InstagramUnconfigured } from './InstagramCard';
+import {
+  InstagramConnected,
+  InstagramDisconnected,
+  InstagramLapsed,
+  InstagramUnconfigured,
+} from './InstagramCard';
 import { TikTokConnected, TikTokDisconnected, TikTokUnconfigured } from './TikTokCard';
 
 export const metadata: Metadata = {
@@ -49,6 +55,11 @@ async function loadInstagram() {
   if (!config) return { kind: 'unconfigured' as const, missing: missingInstagramEnv() };
   const connection = await readInstagramConnection(config);
   if (!connection) return { kind: 'disconnected' as const };
+  // A lapsed token cannot renew itself, so posting is over until someone
+  // reconnects. Saying "connected" here would hide that.
+  if (connection.expiresAt <= getServerTimestamp()) {
+    return { kind: 'lapsed' as const, connection: toInstagramSummary(connection) };
+  }
   const limit = await fetchPublishingLimit({
     accessToken: connection.accessToken,
     igUserId: connection.userId,
@@ -65,6 +76,7 @@ function renderTikTok(state: Awaited<ReturnType<typeof loadTikTok>>) {
 function renderInstagram(state: Awaited<ReturnType<typeof loadInstagram>>) {
   if (state.kind === 'unconfigured') return <InstagramUnconfigured missing={state.missing} />;
   if (state.kind === 'disconnected') return <InstagramDisconnected />;
+  if (state.kind === 'lapsed') return <InstagramLapsed connection={state.connection} />;
   return <InstagramConnected connection={state.connection} limit={state.limit} />;
 }
 
