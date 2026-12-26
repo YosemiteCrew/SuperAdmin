@@ -16,6 +16,7 @@ pub mod evaluation;
 pub mod health;
 pub mod history;
 pub mod inbox;
+pub mod invitations;
 pub mod ledger;
 #[cfg(feature = "node")]
 mod node;

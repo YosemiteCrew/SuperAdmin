@@ -12,6 +12,7 @@ mod evaluation;
 mod health;
 mod history;
 mod inbox;
+mod invitations;
 mod ledger;
 mod notifications;
 mod orgnotes;

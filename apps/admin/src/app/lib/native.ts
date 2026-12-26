@@ -3,6 +3,7 @@ import 'server-only';
 import type { ApiEnvironment } from '@/app/config/apiEnvironment';
 import type { MFAStats } from '@/app/features/analytics';
 import type { OrgNote } from '@/app/features/organizations/notesShared';
+import type { InviteRecord } from '@/app/features/invites/types';
 import type { AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
 import type { ConsentHistoryEntry, SubjectSummary } from '@/app/features/consent/store';
@@ -59,6 +60,23 @@ type CaseloadCount = { where: { status: { in: string[] }; dueAt?: { lt: Date } }
 type StoredNote = Omit<OrgNote, 'at'> & { orgId: string; at: Date };
 type NoteScope = { orgId: string };
 type NoteOrder = { where: NoteScope; orderBy: [{ at: 'desc' }, { id: 'desc' }] };
+
+type NewInvitation = Pick<
+  InviteRecord,
+  'id' | 'token' | 'email' | 'createdBy' | 'createdByEmail'
+> & {
+  createdAt: Date;
+  expiresAt: Date;
+};
+type InvitationRow = NewInvitation & {
+  usedAt: Date | null;
+  usedBy: string | null;
+  usedByEmail: string | null;
+  revokedBy: string | null;
+  revokedAt: Date | null;
+};
+type InvitationOrder = [{ createdAt: 'desc' }, { id: 'desc' }];
+type PendingInvitation = { usedAt: null; revokedAt: null; expiresAt: { gt: Date } };
 
 interface NativeApi {
   publicHealth(
@@ -364,6 +382,53 @@ interface NativeApi {
     stale: { id: string }[],
     id: (row: { id: string }) => string
   ): { where: { id: { in: string[] } } };
+  invitationPolicy(): {
+    ttlMs: number;
+    lockId: number;
+    storeId: string;
+    key: string;
+    marker: string;
+    skipDuplicates: boolean;
+  };
+  invitationQuery(stale: false): { orderBy: InvitationOrder; take: number };
+  invitationQuery(stale: true): { orderBy: InvitationOrder; skip: number; select: { id: true } };
+  invitationHasRows(count: number): boolean;
+  invitationIsLegacy(value: unknown): value is InviteRecord;
+  invitationLegacyRow(record: InviteRecord, date: (ms: number) => Date): InvitationRow;
+  invitationRecord(
+    read: (key: keyof InviteRecord) => string | Date | null,
+    millis: Record<'createdAt' | 'expiresAt' | 'usedAt' | 'revokedAt', () => number>
+  ): InviteRecord;
+  invitationMatch<T>(rows: T[], matches: (row: T) => boolean): T | null;
+  invitationCreate(
+    now: number,
+    generate: () => string,
+    read: (key: 'email' | 'createdBy' | 'createdByEmail') => string,
+    date: (ms: number) => Date
+  ): NewInvitation;
+  invitationClaim(
+    read: (key: 'token' | 'usedBy' | 'usedByEmail') => string,
+    now: () => Date
+  ): {
+    where: PendingInvitation & { token: { equals: string } };
+    data: { usedAt: Date; usedBy: string; usedByEmail: string };
+  };
+  invitationRelease(read: (key: 'token' | 'usedBy') => string): {
+    where: {
+      token: { equals: string };
+      usedBy: { equals: string };
+      usedAt: { not: null };
+      revokedAt: null;
+    };
+    data: { usedAt: null; usedBy: null; usedByEmail: null };
+  };
+  invitationRevoke(
+    read: (key: 'inviteId' | 'revokedBy') => string,
+    now: () => Date
+  ): {
+    where: PendingInvitation & { id: { equals: string } };
+    data: { revokedAt: Date; revokedBy: string };
+  };
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -525,6 +590,17 @@ export const {
   orgNotesRecent,
   orgNotesRow,
   orgNotesStale,
+  invitationPolicy,
+  invitationQuery,
+  invitationHasRows,
+  invitationIsLegacy,
+  invitationLegacyRow,
+  invitationRecord,
+  invitationMatch,
+  invitationCreate,
+  invitationClaim,
+  invitationRelease,
+  invitationRevoke,
   checkVideo,
   parsePostForm,
   parseReelForm,

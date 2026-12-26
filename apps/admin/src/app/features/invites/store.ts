@@ -4,14 +4,24 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { prisma } from '@superadmin/database';
 import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 
+import {
+  invitationClaim,
+  invitationCreate,
+  invitationHasRows,
+  invitationIsLegacy,
+  invitationLegacyRow,
+  invitationMatch,
+  invitationPolicy,
+  invitationQuery,
+  invitationRecord,
+  invitationRelease,
+  invitationRevoke,
+} from '@/app/lib/native';
+
 import type { InviteRecord } from './types';
 
-const LEGACY_STORE_ID = 'superadmin:invites';
-const LEGACY_INVITES_KEY = 'invites';
-const IMPORT_MARKER_ID = 'invites';
-const MAX_INVITES = 50;
-const WRITE_LOCK_ID = 141;
-export const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
+const policy = invitationPolicy();
+export const INVITE_TTL_MS = policy.ttlMs;
 
 type InviteRow = {
   id: string;
@@ -35,35 +45,13 @@ function generateId(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function isInviteRecord(v: unknown): v is InviteRecord {
-  if (typeof v !== 'object' || v === null) return false;
-  const r = v as Record<string, unknown>;
-  return (
-    typeof r.id === 'string' &&
-    typeof r.token === 'string' &&
-    typeof r.email === 'string' &&
-    typeof r.createdBy === 'string' &&
-    typeof r.createdByEmail === 'string' &&
-    typeof r.createdAt === 'number' &&
-    typeof r.expiresAt === 'number'
-  );
-}
-
 function toInviteRecord(row: InviteRow): InviteRecord {
-  return {
-    id: row.id,
-    token: row.token,
-    email: row.email,
-    createdBy: row.createdBy,
-    createdByEmail: row.createdByEmail,
-    createdAt: row.createdAt.getTime(),
-    expiresAt: row.expiresAt.getTime(),
-    ...(row.usedAt ? { usedAt: row.usedAt.getTime() } : {}),
-    ...(row.usedBy ? { usedBy: row.usedBy } : {}),
-    ...(row.usedByEmail ? { usedByEmail: row.usedByEmail } : {}),
-    ...(row.revokedAt ? { revokedAt: row.revokedAt.getTime() } : {}),
-    ...(row.revokedBy ? { revokedBy: row.revokedBy } : {}),
-  };
+  return invitationRecord((key) => row[key], {
+    createdAt: () => row.createdAt.getTime(),
+    expiresAt: () => row.expiresAt.getTime(),
+    usedAt: () => row.usedAt!.getTime(),
+    revokedAt: () => row.revokedAt!.getTime(),
+  });
 }
 
 /**
@@ -77,48 +65,32 @@ function toInviteRecord(row: InviteRow): InviteRecord {
  */
 async function importLegacyInvites(): Promise<void> {
   if (
-    await prisma.inviteImport.findUnique({ where: { id: IMPORT_MARKER_ID }, select: { id: true } })
+    await prisma.inviteImport.findUnique({ where: { id: policy.marker }, select: { id: true } })
   ) {
     return;
   }
 
-  const { metadata } = await UserMetadataNode.getUserMetadata(LEGACY_STORE_ID);
-  const raw = metadata[LEGACY_INVITES_KEY];
-  const legacy = Array.isArray(raw) ? raw.filter(isInviteRecord) : [];
+  const { metadata } = await UserMetadataNode.getUserMetadata(policy.storeId);
+  const raw = metadata[policy.key];
+  const legacy = Array.isArray(raw) ? raw.filter(invitationIsLegacy) : [];
 
-  if (legacy.length > 0) {
+  if (invitationHasRows(legacy.length)) {
     await prisma.invite.createMany({
-      data: legacy.map((inv) => ({
-        id: inv.id,
-        token: inv.token,
-        email: inv.email,
-        createdBy: inv.createdBy,
-        createdByEmail: inv.createdByEmail,
-        createdAt: new Date(inv.createdAt),
-        expiresAt: new Date(inv.expiresAt),
-        usedAt: inv.usedAt ? new Date(inv.usedAt) : null,
-        usedBy: inv.usedBy ?? null,
-        usedByEmail: inv.usedByEmail ?? null,
-        revokedAt: inv.revokedAt ? new Date(inv.revokedAt) : null,
-        revokedBy: inv.revokedBy ?? null,
-      })),
-      skipDuplicates: true,
+      data: legacy.map((inv) => invitationLegacyRow(inv, (ms) => new Date(ms))),
+      skipDuplicates: policy.skipDuplicates,
     });
   }
 
   await prisma.inviteImport.upsert({
-    where: { id: IMPORT_MARKER_ID },
-    create: { id: IMPORT_MARKER_ID },
+    where: { id: policy.marker },
+    create: { id: policy.marker },
     update: {},
   });
 }
 
 export async function getInvites(): Promise<InviteRecord[]> {
   await importLegacyInvites();
-  const rows = await prisma.invite.findMany({
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: MAX_INVITES,
-  });
+  const rows = await prisma.invite.findMany(invitationQuery(false));
   return rows.map(toInviteRecord);
 }
 
@@ -138,20 +110,16 @@ function tokenMatches(candidate: string, stored: string): boolean {
 export async function getInviteByToken(token: string): Promise<InviteRecord | null> {
   await importLegacyInvites();
   const rows = await prisma.invite.findMany();
-  const match = rows.find((row) => tokenMatches(token, row.token));
+  const match = invitationMatch(rows, (row) => tokenMatches(token, row.token));
   return match ? toInviteRecord(match) : null;
 }
 
-/** Deletes every invite past the newest {@link MAX_INVITES}. */
+/** Deletes every invite past the retention limit. */
 async function pruneInvitesBeyondCap(tx: {
   invite: Pick<typeof prisma.invite, 'findMany' | 'deleteMany'>;
 }): Promise<void> {
-  const stale = await tx.invite.findMany({
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    skip: MAX_INVITES,
-    select: { id: true },
-  });
-  if (stale.length > 0) {
+  const stale = await tx.invite.findMany(invitationQuery(true));
+  if (invitationHasRows(stale.length)) {
     await tx.invite.deleteMany({ where: { id: { in: stale.map(({ id }) => id) } } });
   }
 }
@@ -165,18 +133,15 @@ export async function createInvite(params: {
   const row = await prisma.$transaction(async (tx) => {
     // Serialize create + retention as one operation. Without the lock, two
     // creates can both observe no stale tail and commit 51 rows.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${WRITE_LOCK_ID})`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${policy.lockId})`;
     const now = Date.now();
     const created = await tx.invite.create({
-      data: {
-        id: generateId(),
-        token: generateId(),
-        email: params.email,
-        createdBy: params.createdBy,
-        createdByEmail: params.createdByEmail,
-        createdAt: new Date(now),
-        expiresAt: new Date(now + INVITE_TTL_MS),
-      },
+      data: invitationCreate(
+        now,
+        generateId,
+        (key) => params[key],
+        (ms) => new Date(ms)
+      ),
     });
 
     // After the create, so the new invite counts towards the cap.
@@ -196,16 +161,13 @@ export async function markInviteUsed(params: {
   usedByEmail: string;
 }): Promise<boolean> {
   await importLegacyInvites();
-  const result = await prisma.invite.updateMany({
-    where: {
-      token: { equals: params.token },
-      usedAt: null,
-      revokedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-    data: { usedAt: new Date(), usedBy: params.usedBy, usedByEmail: params.usedByEmail },
-  });
-  return result.count > 0;
+  const result = await prisma.invite.updateMany(
+    invitationClaim(
+      (key) => params[key],
+      () => new Date()
+    )
+  );
+  return invitationHasRows(result.count);
 }
 
 /**
@@ -214,16 +176,8 @@ export async function markInviteUsed(params: {
  */
 export async function releaseInvite(params: { token: string; usedBy: string }): Promise<boolean> {
   await importLegacyInvites();
-  const result = await prisma.invite.updateMany({
-    where: {
-      token: { equals: params.token },
-      usedBy: { equals: params.usedBy },
-      usedAt: { not: null },
-      revokedAt: null,
-    },
-    data: { usedAt: null, usedBy: null, usedByEmail: null },
-  });
-  return result.count > 0;
+  const result = await prisma.invite.updateMany(invitationRelease((key) => params[key]));
+  return invitationHasRows(result.count);
 }
 
 export async function revokeInvite(params: {
@@ -231,14 +185,11 @@ export async function revokeInvite(params: {
   revokedBy: string;
 }): Promise<boolean> {
   await importLegacyInvites();
-  const result = await prisma.invite.updateMany({
-    where: {
-      id: { equals: params.inviteId },
-      usedAt: null,
-      revokedAt: null,
-      expiresAt: { gt: new Date() },
-    },
-    data: { revokedAt: new Date(), revokedBy: params.revokedBy },
-  });
-  return result.count > 0;
+  const result = await prisma.invite.updateMany(
+    invitationRevoke(
+      (key) => params[key],
+      () => new Date()
+    )
+  );
+  return invitationHasRows(result.count);
 }
