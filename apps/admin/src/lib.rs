@@ -2,6 +2,7 @@ pub mod access;
 pub mod audit;
 pub mod consent;
 pub mod contact;
+pub mod corroboration;
 pub mod csv;
 #[cfg(feature = "node")]
 mod node;

@@ -5,7 +5,9 @@ import { request as httpRequest, type ClientRequest, type IncomingMessage } from
 import { request as httpsRequest } from 'node:https';
 import type { LookupFunction } from 'node:net';
 
-import type { OrganizationAddress, SuperAdminOrganizationDetail } from './types';
+import { corroborationLevel, plausibilityDetails, structuralChecks } from '@/app/lib/native';
+
+import type { SuperAdminOrganizationDetail } from './types';
 import {
   judgeOfficialSite,
   judgeDetailPlausibility,
@@ -375,97 +377,15 @@ export async function checkWebsite(
   }
 }
 
-function hasAddress(address?: OrganizationAddress): boolean {
-  return Boolean(address && (address.addressLine || address.city) && address.country);
-}
-
-function presenceCheck(
-  id: string,
-  label: string,
-  present: boolean,
-  detail: string
-): CorroborationCheck {
-  return { id, label, status: present ? 'pass' : 'warn', detail };
-}
-
-function structuralChecks(org: SuperAdminOrganizationDetail): CorroborationCheck[] {
-  const hasCert = Boolean(
-    org.healthAndSafetyCertNo || org.animalWelfareComplianceCertNo || org.fireAndEmergencyCertNo
-  );
-  return [
-    presenceCheck(
-      'phone',
-      'Phone',
-      Boolean(org.phoneNo),
-      org.phoneNo ? 'Contact number on file.' : 'No phone number.'
-    ),
-    presenceCheck(
-      'address',
-      'Address',
-      hasAddress(org.address),
-      hasAddress(org.address) ? 'Postal address on file.' : 'Address incomplete.'
-    ),
-    presenceCheck(
-      'taxId',
-      'Tax ID',
-      Boolean(org.taxId),
-      org.taxId ? 'Tax ID provided.' : 'No tax ID.'
-    ),
-    presenceCheck(
-      'certs',
-      'Compliance certs',
-      hasCert,
-      hasCert ? 'At least one compliance certificate.' : 'No compliance certificates.'
-    ),
-    presenceCheck(
-      'places',
-      'Google Places',
-      Boolean(org.googlePlacesId),
-      org.googlePlacesId ? 'Linked to a Google Places listing.' : 'Not linked to Google Places.'
-    ),
-  ];
-}
-
 /** The id of the plausibility judgment's row, excluded from presence counting. */
 export const PLAUSIBILITY_CHECK_ID = 'plausibility';
 
-const PLAUSIBILITY_DETAIL: Record<PlausibilityLevel, { status: CheckStatus; detail: string }> = {
-  placeholder: { status: 'fail', detail: 'The submitted details read as placeholder text.' },
-  thin: { status: 'warn', detail: 'The submitted details are thin for an operating business.' },
-  consistent: { status: 'pass', detail: 'The submitted details read as a real business.' },
-  'strongly-consistent': {
-    status: 'pass',
-    detail: 'The submitted details corroborate one another.',
-  },
-};
+const PLAUSIBILITY_DETAIL = plausibilityDetails();
 
 /** Renders a plausibility level as one more row in the existing checks list. */
 export function plausibilityCheck(level: PlausibilityLevel): CorroborationCheck {
   const { status, detail } = PLAUSIBILITY_DETAIL[level];
   return { id: PLAUSIBILITY_CHECK_ID, label: 'Detail plausibility', status, detail };
-}
-
-/**
- * Today's presence arithmetic, plus one rule: the plausibility judgment may
- * only lower the result, never raise it. Its row is excluded from the presence
- * count for exactly that reason - counted as a pass it could manufacture a
- * "corroborated" badge the structural evidence does not support - and a
- * `placeholder` verdict caps the result at `unverified`.
- */
-function aggregate(checks: CorroborationCheck[]): CorroborationLevel {
-  const website = checks.find((c) => c.id === 'website');
-  const structuralPass = checks.filter(
-    (c) => c.id !== 'website' && c.id !== PLAUSIBILITY_CHECK_ID && c.status === 'pass'
-  ).length;
-  const websitePass = website?.status === 'pass';
-
-  let level: CorroborationLevel = 'unverified';
-  if (websitePass && structuralPass >= 3) level = 'corroborated';
-  else if (websitePass || structuralPass >= 3) level = 'partial';
-
-  const plausibility = checks.find((c) => c.id === PLAUSIBILITY_CHECK_ID);
-  if (plausibility?.status === 'fail') return 'unverified';
-  return level;
 }
 
 /**
@@ -485,7 +405,7 @@ export async function corroborateBusiness(
   ]);
   const checks = [website, ...structuralChecks(org)];
   if (plausibility) checks.push(plausibilityCheck(plausibility.level));
-  return { level: aggregate(checks), checks };
+  return { level: corroborationLevel(checks), checks };
 }
 
 export const CORROBORATION_META: Record<CorroborationLevel, { label: string; badgeClass: string }> =

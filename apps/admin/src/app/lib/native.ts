@@ -6,8 +6,16 @@ import type { ConsentSubmission } from '@/app/features/consent/types';
 import type { ContactSubmission } from '@/app/features/contact/intake';
 import type { DataRequestSignal } from '@/app/features/contact/dataRequestSignal';
 import type { RequestType } from '@/app/features/dataRequests/types';
+import type {
+  CorroborationCheck,
+  CorroborationLevel,
+} from '@/app/features/organizations/corroboration';
 import type { OrgFilter } from '@/app/features/organizations/filter';
-import type { SuperAdminOrganization } from '@/app/features/organizations/types';
+import type {
+  SuperAdminOrganization,
+  SuperAdminOrganizationDetail,
+} from '@/app/features/organizations/types';
+import type { PlausibilityLevel } from '@/app/features/organizations/typesafe-client';
 import type { VerificationState } from '@/app/features/organizations/verification';
 import type {
   ParseFailure,
@@ -40,6 +48,9 @@ interface NativeApi {
   userFilter(value: string): UserTypeFilter;
   userMethods(filter: UserTypeFilter): string[] | null;
   isMobileAppUser(methods: readonly string[]): boolean;
+  structuralChecks(org: SuperAdminOrganizationDetail): CorroborationCheck[];
+  plausibilityDetails(): Record<PlausibilityLevel, Pick<CorroborationCheck, 'status' | 'detail'>>;
+  corroborationLevel(checks: CorroborationCheck[]): CorroborationLevel;
   businessState(active: boolean, verified: boolean): VerificationState;
   organizationFilter(value: string): OrgFilter;
   matchingOrganizations(rows: Business[], state: OrgFilter, search: string): number[];
@@ -101,6 +112,9 @@ export const {
   userFilter,
   userMethods,
   isMobileAppUser,
+  structuralChecks,
+  plausibilityDetails,
+  corroborationLevel,
   businessState,
   organizationFilter,
   matchingOrganizations,

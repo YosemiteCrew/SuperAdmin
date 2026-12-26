@@ -1,4 +1,5 @@
 mod access;
+mod corroboration;
 mod social;
 use crate::{audit, consent, contact, csv, organizations, signals, users};
 use neon::prelude::*;
