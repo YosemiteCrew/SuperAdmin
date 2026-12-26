@@ -8,6 +8,7 @@ mod ap;
 mod approvals;
 mod audit_query;
 mod auditchain;
+mod auditdownload;
 mod authroute;
 mod bulkusers;
 mod businesses;

@@ -8,6 +8,7 @@ pub mod ap;
 pub mod approvals;
 pub mod audit;
 pub mod auditchain;
+pub mod auditdownload;
 pub mod authroute;
 pub mod bulkusers;
 pub mod businesses;

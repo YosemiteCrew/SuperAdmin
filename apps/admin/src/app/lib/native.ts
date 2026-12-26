@@ -400,6 +400,16 @@ interface NativeApi {
     icon: typeof import('react-icons/io5').IoLockClosedOutline,
     signOut: React.ComponentType
   ): React.ReactElement;
+  auditDownloadQuery(
+    inputs: Record<'action' | 'search' | 'from' | 'to', () => string | undefined>,
+    action: (value: string | undefined) => NonNullable<AuditFilterOptions['action']>,
+    date: (value: string | undefined, boundary: 'start' | 'end') => number | undefined
+  ): AuditFilterOptions;
+  auditDownloadRow(
+    read: (key: keyof AuditEvent) => AuditEvent[keyof AuditEvent],
+    timestamp: () => string,
+    label: () => string | undefined
+  ): [string, string, string, string, string, string];
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1519,6 +1529,8 @@ export const {
   socialConfigReady,
   socialConfigMissing,
   forbiddenPage,
+  auditDownloadQuery,
+  auditDownloadRow,
   invitePresentation,
   inviteReturnTo,
   accountNotification,
