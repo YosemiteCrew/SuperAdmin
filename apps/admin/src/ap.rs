@@ -1,5 +1,60 @@
-//! Public AP license discovery.
+//! AP license listing and public discovery.
 use serde::Serialize;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listing {
+    select: Columns,
+    order_by: Issued,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Columns {
+    id: bool,
+    org_id: bool,
+    instance_domain: bool,
+    tier: bool,
+    issued_at: bool,
+    expires_at: bool,
+    revoked_at: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Issued {
+    issued_at: &'static str,
+}
+
+pub fn listing() -> Listing {
+    Listing {
+        select: Columns {
+            id: true,
+            org_id: true,
+            instance_domain: true,
+            tier: true,
+            issued_at: true,
+            expires_at: true,
+            revoked_at: true,
+        },
+        order_by: Issued { issued_at: "desc" },
+    }
+}
+
+#[derive(Default, Serialize)]
+pub struct Counts {
+    pub active: u32,
+    pub revoked: u32,
+}
+
+impl Counts {
+    pub fn record(&mut self, lifetime: Option<(f64, f64)>) {
+        match lifetime {
+            None => self.revoked += 1,
+            Some((expiry, now)) => self.active += u32::from(expiry > now),
+        }
+    }
+}
 
 #[derive(Serialize)]
 pub struct PublicHeaders {

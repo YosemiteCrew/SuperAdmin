@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { prisma } from '@superadmin/database';
 import { requireSuperAdmin } from '@/app/config/backend';
+import { apCounts, apListing } from '@/app/lib/native';
 import { InstancesTable, type LicenseTokenRow } from './InstancesTable';
 
 export const metadata: Metadata = {
@@ -60,21 +61,8 @@ export default async function APFederationPage() {
   // __tests__/ap/apFederationPage.test.tsx. Do not read that assertion as
   // boilerplate - it is the only thing standing between this query and the
   // defect it was written for.
-  const tokens: LicenseTokenRow[] = await prisma.aPLicenseToken.findMany({
-    select: {
-      id: true,
-      orgId: true,
-      instanceDomain: true,
-      tier: true,
-      issuedAt: true,
-      expiresAt: true,
-      revokedAt: true,
-    },
-    orderBy: { issuedAt: 'desc' },
-  });
-
-  const activeCount = tokens.filter((t) => !t.revokedAt && t.expiresAt > new Date()).length;
-  const revokedCount = tokens.filter((t) => t.revokedAt !== null).length;
+  const tokens: LicenseTokenRow[] = await prisma.aPLicenseToken.findMany(apListing());
+  const counts = apCounts(tokens, () => new Date().getTime());
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -89,8 +77,8 @@ export default async function APFederationPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <CountPill label="Total issued" count={tokens.length} tone="neutral" />
-          <CountPill label="Active" count={activeCount} tone="good" />
-          <CountPill label="Revoked" count={revokedCount} tone="danger" />
+          <CountPill label="Active" count={counts.active} tone="good" />
+          <CountPill label="Revoked" count={counts.revoked} tone="danger" />
         </div>
       </header>
 

@@ -188,6 +188,17 @@ type ContactChange = {
 };
 
 interface NativeApi {
+  apListing(): {
+    select: Record<
+      'id' | 'orgId' | 'instanceDomain' | 'tier' | 'issuedAt' | 'expiresAt' | 'revokedAt',
+      true
+    >;
+    orderBy: { issuedAt: 'desc' };
+  };
+  apCounts(
+    rows: readonly { expiresAt: Date; revokedAt: Date | null }[],
+    now: () => number
+  ): { active: number; revoked: number };
   apRevocations(): {
     query: {
       where: { revokedAt: { not: null } };
@@ -1141,6 +1152,8 @@ export const recipientsRequireRoles: NativeApi['recipientsRequireRoles'] =
   native.recipientsRequireRoles;
 
 export const {
+  apListing,
+  apCounts,
   apRevocations,
   apRevokedIds,
   apSigningKey,
