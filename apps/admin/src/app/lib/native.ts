@@ -3,7 +3,7 @@ import 'server-only';
 import type { ApiEnvironment } from '@/app/config/apiEnvironment';
 import type { MFAStats } from '@/app/features/analytics';
 import type { OrgNote } from '@/app/features/organizations/notesShared';
-import type { InviteRecord } from '@/app/features/invites/types';
+import type { InviteRecord, InviteStatus } from '@/app/features/invites/types';
 import type { AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditWhere } from '@/app/features/audit/store';
 import type { AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
@@ -110,6 +110,9 @@ type BulkUserStep =
   | 'skipped';
 
 export type BulkUserTarget = { id: string; step: BulkUserStep };
+
+type InviteFailure = { error: string };
+type TrimField = (value: string) => string;
 
 interface NativeApi {
   apRevocations(): {
@@ -539,6 +542,50 @@ interface NativeApi {
     stale: { id: string }[],
     id: (row: { id: string }) => string
   ): { where: { id: { in: string[] } } };
+  inviteInput(field: 'email', value: unknown, trim: TrimField): InviteFailure | { email: string };
+  inviteInput(
+    field: 'inviteId',
+    value: unknown,
+    trim: TrimField,
+    actor: string
+  ): { inviteId: string; revokedBy: string } | null;
+  inviteInput(
+    field: 'token',
+    value: unknown,
+    trim: TrimField,
+    encode: (value: string) => string
+  ): InviteFailure | { token: string; returnTo: string };
+  inviteCreation(
+    email: string,
+    actor: string,
+    address: string | undefined
+  ): { email: string; createdBy: string; createdByEmail: string };
+  inviteStatusError(status: null, conflict: false): InviteFailure;
+  inviteStatusError(status: InviteStatus | null, conflict: true): InviteFailure;
+  inviteStatusError(status: InviteStatus, conflict: false): InviteFailure | null;
+  inviteRecipient(
+    email: string,
+    normalize: (value: string) => string,
+    invited: () => string
+  ): InviteFailure | { usedByEmail: string };
+  inviteAccess(disabled: boolean, complete: boolean): InviteFailure | 'claim' | 'devices';
+  inviteAccess(disabled: boolean, complete: boolean, enrolled: boolean): InviteFailure | 'claim';
+  inviteGrantError(status: string): string | null;
+  inviteAudit(
+    operation: 'create' | 'revoke' | 'use',
+    actor: string,
+    id: string,
+    label?: string
+  ): {
+    event: {
+      action: 'invite.create' | 'invite.revoke' | 'invite.use';
+      actorId: string;
+      targetType: 'invite';
+      targetId: string;
+      targetLabel?: string;
+    };
+    path: string;
+  };
   invitationPolicy(): {
     ttlMs: number;
     lockId: number;
@@ -844,6 +891,13 @@ export const {
   orgNotesRecent,
   orgNotesRow,
   orgNotesStale,
+  inviteAccess,
+  inviteAudit,
+  inviteCreation,
+  inviteGrantError,
+  inviteInput,
+  inviteRecipient,
+  inviteStatusError,
   invitationPolicy,
   invitationQuery,
   invitationHasRows,

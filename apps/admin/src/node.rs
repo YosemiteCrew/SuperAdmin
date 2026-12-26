@@ -20,6 +20,7 @@ mod healthpage;
 mod history;
 mod inbox;
 mod intake;
+mod inviteactions;
 mod invitations;
 mod ledger;
 mod notifications;
