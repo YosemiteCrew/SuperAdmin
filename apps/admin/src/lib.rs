@@ -11,6 +11,7 @@ pub mod campaign;
 pub mod caseload;
 pub mod clips;
 pub mod compose;
+pub mod connections;
 pub mod consent;
 pub mod contact;
 pub mod corroboration;

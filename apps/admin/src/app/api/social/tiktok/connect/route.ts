@@ -7,6 +7,7 @@ import { OAUTH_COOKIE, OAUTH_COOKIE_MAX_AGE } from '@/app/features/social/oauthC
 import { createOAuthState, createPkcePair } from '@/app/features/social/pkce';
 import { seal } from '@/app/features/social/secrets';
 import { buildAuthorizeUrl } from '@/app/features/social/tiktok';
+import { connectionStart } from '@/app/lib/native';
 
 /**
  * Starts the TikTok authorization flow. The PKCE verifier cannot live in process
@@ -17,18 +18,17 @@ import { buildAuthorizeUrl } from '@/app/features/social/tiktok';
  * form-action policy blocks a form that redirects off-site.
  */
 export function POST(request: NextRequest): Promise<Response> {
-  if (!isSameOrigin(request)) {
-    return Promise.resolve(
-      NextResponse.json({ error: 'Cross-origin request refused' }, { status: 403 })
-    );
+  const plan = connectionStart('tiktok', isSameOrigin(request));
+  if ('error' in plan) {
+    return Promise.resolve(NextResponse.json({ error: plan.error }, { status: plan.status }));
   }
 
   return withSuperAdmin(request, async () => {
     const config = getTikTokConfig();
-    if (!config) {
+    if (!config || !plan.pkce) {
       return NextResponse.json(
-        { error: 'TikTok posting is not configured', missing: missingTikTokEnv() },
-        { status: 503 }
+        { error: plan.unavailable, missing: missingTikTokEnv() },
+        { status: plan.status }
       );
     }
 
@@ -44,12 +44,7 @@ export function POST(request: NextRequest): Promise<Response> {
       }),
     });
     response.cookies.set(OAUTH_COOKIE, seal(JSON.stringify({ state, verifier }), config.tokenKey), {
-      httpOnly: true,
-      secure: true,
-      // Lax, not Strict: the callback arrives as a top-level navigation FROM
-      // tiktok.com, and Strict would withhold the cookie on exactly that hop.
-      sameSite: 'lax',
-      path: '/api/social/tiktok',
+      ...plan.cookie,
       maxAge: OAUTH_COOKIE_MAX_AGE,
     });
     return response;

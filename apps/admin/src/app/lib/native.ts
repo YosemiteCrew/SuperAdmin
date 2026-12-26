@@ -118,6 +118,8 @@ export type BulkUserTarget = { id: string; step: BulkUserStep };
 type InviteFailure = { error: string };
 type TrimField = (value: string) => string;
 
+type SocialProvider = 'instagram' | 'tiktok';
+
 type SubjectRow = { id: string; type: string; subjectEmail: string };
 type SubjectEvent = Parameters<typeof import('@/app/features/audit/store').tryRecordAuditEvent>[0];
 type SubjectCounts = Pick<SubjectErasureReport, 'deleted' | 'retained'>;
@@ -570,6 +572,32 @@ interface NativeApi {
       targetLabel: RequestType | DataRequestStatus;
     };
   };
+  connectionStart(
+    provider: SocialProvider,
+    sameOrigin: boolean
+  ):
+    | { error: string; status: number }
+    | {
+        cookie: { path: string; httpOnly: true; secure: true; sameSite: 'lax' };
+        pkce: boolean;
+        unavailable: string;
+        status: number;
+      };
+  connectionCompletion(provider: SocialProvider): {
+    path: string;
+    success: { connected: string };
+    unconfigured: { error: string };
+    mismatch: { error: string };
+    action: 'social.connect';
+    targetType: 'social_account';
+    prefix: string;
+    label: string;
+    failure: string;
+    exchangeError: { error: string };
+  };
+  connectionQuery(codePresent: boolean, statePresent: boolean): string | null;
+  connectionLifetime(seconds: number): string | null;
+  connectionExpiry(now: number, seconds: number): number;
   rateWindow(
     now: number,
     oldest: number,
@@ -1116,6 +1144,11 @@ export const {
   prepareRequestCreation,
   prepareRequestUpdate,
   finishRequestWrite,
+  connectionStart,
+  connectionCompletion,
+  connectionQuery,
+  connectionLifetime,
+  connectionExpiry,
   rateWindow,
   rateRejection,
   authCacheFallback,

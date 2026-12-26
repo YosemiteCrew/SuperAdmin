@@ -12,9 +12,18 @@ import { writeConnection } from '@/app/features/social/store';
 import { exchangeCode, fetchDisplayName } from '@/app/features/social/tiktok';
 import type { TikTokConnection } from '@/app/features/social/types';
 import { logger } from '@/app/lib/logger';
+import {
+  connectionCompletion,
+  connectionExpiry,
+  connectionLifetime,
+  connectionQuery,
+} from '@/app/lib/native';
 
 /** Every exit from this route is a browser navigation back to the Social page. */
-function backToPanel(params: Record<string, string>): NextResponse {
+function backToPanel(
+  plan: ReturnType<typeof connectionCompletion>,
+  params: Record<string, string>
+): NextResponse {
   // NOT request.url: on the Amplify SSR runtime that is the internal origin
   // (http://localhost:3000), so redirecting against it sends the browser to a
   // dead local address. appOrigin is the public origin and is already validated
@@ -24,29 +33,31 @@ function backToPanel(params: Record<string, string>): NextResponse {
   const response = NextResponse.redirect(url);
   // The one-shot PKCE cookie is spent either way — a failed attempt must not
   // leave a replayable verifier behind.
-  response.cookies.delete({ name: OAUTH_COOKIE, path: '/api/social/tiktok' });
+  response.cookies.delete({ name: OAUTH_COOKIE, path: plan.path });
   return response;
 }
 
 export function GET(request: NextRequest): Promise<Response> {
   return withSuperAdmin(request, async (actor) => {
     const config = getTikTokConfig();
-    if (!config) return backToPanel({ error: 'unconfigured' });
+    const plan = connectionCompletion('tiktok');
+    if (!config) return backToPanel(plan, plan.unconfigured);
 
     const query = request.nextUrl.searchParams;
     const denied = query.get('error');
-    if (denied) return backToPanel({ error: denied });
+    if (denied) return backToPanel(plan, { error: denied });
 
-    const code = query.get('code');
-    const state = query.get('state');
-    if (!code || !state) return backToPanel({ error: 'missing_code' });
+    const code = query.get('code') ?? '';
+    const state = query.get('state') ?? '';
+    const queryError = connectionQuery(Boolean(code), Boolean(state));
+    if (queryError) return backToPanel(plan, { error: queryError });
 
     const sealed = request.cookies.get(OAUTH_COOKIE)?.value;
     const payload = sealed ? parseOAuthCookie(unseal(sealed, config.tokenKey) ?? '') : null;
     if (!payload || !statesMatch(payload.state, state)) {
       // A mismatch is either a stale tab or a forged callback; both are refused
       // without exchanging the code.
-      return backToPanel({ error: 'state_mismatch' });
+      return backToPanel(plan, plan.mismatch);
     }
 
     try {
@@ -62,12 +73,15 @@ export function GET(request: NextRequest): Promise<Response> {
       // that yields a connection the panel renders as live while every post
       // fails with "TikTok is not connected", which is a miserable thing to
       // debug - so refuse it here and make the operator authorize properly.
-      if (tokens.expiresIn <= 0 || tokens.refreshExpiresIn <= 0) {
+      const lifetimeError =
+        connectionLifetime(Number(tokens.expiresIn)) ??
+        connectionLifetime(Number(tokens.refreshExpiresIn));
+      if (lifetimeError) {
         logger.error('TikTok returned a token with no lifetime', {
           expiresIn: tokens.expiresIn,
           refreshExpiresIn: tokens.refreshExpiresIn,
         });
-        return backToPanel({ error: 'token_without_lifetime' });
+        return backToPanel(plan, { error: lifetimeError });
       }
 
       const now = Date.now();
@@ -78,25 +92,25 @@ export function GET(request: NextRequest): Promise<Response> {
         scope: tokens.scope,
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
-        expiresAt: now + tokens.expiresIn * 1000,
-        refreshExpiresAt: now + tokens.refreshExpiresIn * 1000,
+        expiresAt: connectionExpiry(now, tokens.expiresIn * 1),
+        refreshExpiresAt: connectionExpiry(now, tokens.refreshExpiresIn * 1),
         connectedAt: now,
         connectedByEmail: actor.email,
       };
       await writeConnection(config, connection);
       await recordAuditEvent({
-        action: 'social.connect',
+        action: plan.action,
         actorId: actor.userId,
-        targetType: 'social_account',
-        targetId: `tiktok:${tokens.openId}`,
-        targetLabel: displayName ? `TikTok @${displayName}` : 'TikTok',
+        targetType: plan.targetType,
+        targetId: `${plan.prefix}${tokens.openId}`,
+        targetLabel: displayName ? `${plan.label} @${displayName}` : plan.label,
       });
-      return backToPanel({ connected: '1' });
+      return backToPanel(plan, plan.success);
     } catch (error) {
-      logger.error('TikTok authorization failed', {
+      logger.error(plan.failure, {
         error: error instanceof Error ? error.message : String(error),
       });
-      return backToPanel({ error: 'exchange_failed' });
+      return backToPanel(plan, plan.exchangeError);
     }
   });
 }

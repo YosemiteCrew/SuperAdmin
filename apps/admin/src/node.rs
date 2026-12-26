@@ -11,6 +11,7 @@ mod campaign;
 mod caseload;
 mod clips;
 mod compose;
+mod connections;
 mod corroboration;
 mod deadlines;
 mod directory;
