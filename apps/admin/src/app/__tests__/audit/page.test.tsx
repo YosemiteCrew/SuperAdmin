@@ -38,6 +38,26 @@ describe('AuditLogPage', () => {
     });
   });
 
+  it('offers a retry for the requested page when history fails but integrity succeeds', async () => {
+    getAuditEventPageMock.mockResolvedValueOnce({
+      items: [],
+      page: 1,
+      totalPages: 1,
+      total: 0,
+      hasEvents: false,
+      unavailable: true,
+    });
+    render(await AuditLogPage({ searchParams: Promise.resolve({ q: 'a_b%', page: '3' }) }));
+
+    expect(verifyAuditChainMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent("Audit history couldn't be loaded");
+    expect(screen.getByRole('link', { name: 'Retry' })).toHaveAttribute(
+      'href',
+      '/audit?q=a_b%25&page=3'
+    );
+    expect(screen.queryByText(/No super-admin actions/)).not.toBeInTheDocument();
+  });
+
   it('passes parsed filters and renders the database total', async () => {
     render(
       await AuditLogPage({
