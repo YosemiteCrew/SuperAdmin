@@ -269,6 +269,8 @@ type SystemRow = { label: string } & (
 
 type ActionStage = 'session' | 'present' | 'panel' | 'mfa' | 'role' | 'enabled';
 
+export type WebhookSegment = 'decimal' | 'word' | 'empty' | 'other';
+
 interface NativeApi {
   analyticsQuery(): { tenantId: 'public'; limit: number };
   analyticsActivity(
@@ -516,6 +518,31 @@ interface NativeApi {
     describe: boolean,
     step: (key: 'label' | 'action' | 'prefix' | 'trim' | 'targetId' | 'resolve' | 'raw') => boolean
   ): void;
+  platformEnvironment(): 0;
+  platformEnvironment(repeated: boolean, lookup: (index: number | null) => number): 0 | 1;
+  platformParameter(index: number): 'env' | undefined;
+  platformRequest(
+    verb: 'get' | 'post' | 'put' | 'patch' | 'delete',
+    hasBase: boolean,
+    hasBody: boolean
+  ): {
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    contentType: 'application/json';
+    useDefault: boolean;
+    serialize: boolean;
+  };
+  platformErrorPrefix(ok: boolean): 'HTTP ' | undefined;
+  webhookAllowed(destination: {
+    https: boolean;
+    host: 'discord' | 'legacy' | 'other';
+    hasPort: boolean;
+    hasUserinfo: boolean;
+    hasQuery: boolean;
+    hasFragment: boolean;
+    prefix: boolean;
+    first: WebhookSegment;
+    second: WebhookSegment;
+  }): boolean;
   documentView(): {
     titlePrefix: string;
     description: string;
@@ -1669,6 +1696,11 @@ export const {
   validAuditEvent,
   auditResolvers,
   presentAuditEvent,
+  platformEnvironment,
+  platformParameter,
+  platformRequest,
+  platformErrorPrefix,
+  webhookAllowed,
   documentView,
   skipLink,
   invitePresentation,

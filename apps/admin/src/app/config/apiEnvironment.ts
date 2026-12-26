@@ -1,4 +1,5 @@
 import { config } from '@/app/config';
+import { platformEnvironment, platformParameter } from '@/app/lib/native';
 
 /**
  * Which platform backend a page is reading from. The panel is deliberately able
@@ -13,7 +14,7 @@ export const API_ENVIRONMENTS = ['production', 'development'] as const;
 
 export type ApiEnvironment = (typeof API_ENVIRONMENTS)[number];
 
-export const DEFAULT_API_ENVIRONMENT: ApiEnvironment = 'production';
+export const DEFAULT_API_ENVIRONMENT: ApiEnvironment = API_ENVIRONMENTS[platformEnvironment()];
 
 export const API_ENVIRONMENT_META: Readonly<
   Record<ApiEnvironment, { label: string; hint: string }>
@@ -24,10 +25,11 @@ export const API_ENVIRONMENT_META: Readonly<
 
 /** Narrows an untrusted query-string value, falling back to production. */
 export function parseApiEnvironment(value: string | string[] | undefined): ApiEnvironment {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return API_ENVIRONMENTS.includes(raw as ApiEnvironment)
-    ? (raw as ApiEnvironment)
-    : DEFAULT_API_ENVIRONMENT;
+  const selected = platformEnvironment(Array.isArray(value), (index) => {
+    const raw = index === null ? value : (value as string[])[index];
+    return API_ENVIRONMENTS.indexOf(raw as ApiEnvironment);
+  });
+  return API_ENVIRONMENTS[selected];
 }
 
 /** Base URL for an environment, or '' when that environment is unprovisioned. */
@@ -45,5 +47,6 @@ export function isApiEnvironmentConfigured(environment: ApiEnvironment): boolean
 
 /** Adds `env` to a query string only when it differs from the default. */
 export function appendApiEnvironment(qs: URLSearchParams, environment: ApiEnvironment): void {
-  if (environment !== DEFAULT_API_ENVIRONMENT) qs.set('env', environment);
+  const key = platformParameter(API_ENVIRONMENTS.indexOf(environment));
+  if (key !== undefined) qs.set(key, environment);
 }

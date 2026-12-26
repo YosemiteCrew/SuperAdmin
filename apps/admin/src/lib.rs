@@ -57,6 +57,7 @@ pub mod organizationpage;
 pub mod organizations;
 pub mod orgdetail;
 pub mod orgnotes;
+pub mod platformrequest;
 pub mod privacypages;
 pub mod profile;
 pub mod publicintake;
@@ -86,6 +87,7 @@ pub mod useractions;
 pub mod userpages;
 pub mod users;
 pub mod views;
+pub mod webhookpath;
 
 fn js_space(c: char) -> bool {
     c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())
