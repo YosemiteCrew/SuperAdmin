@@ -98,3 +98,83 @@ export const submitTotp = async (page: Page, secret: string) => {
 export const waitForRouteAwayFrom = async (page: Page, fromPath: string) => {
   await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).not.toBe(fromPath);
 };
+
+const SESSION_HEADERS = { rid: 'session', 'st-auth-mode': 'cookie' };
+
+/** The auth endpoints share one request budget per minute, so no wait is longer. */
+const MAX_THROTTLE_WAIT_MS = 65_000;
+
+/** How long a throttled answer asks the caller to wait, bounded. */
+export const throttleWaitMs = (retryAfter: string | undefined): number => {
+  const seconds = Number(retryAfter);
+  const asked = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 1000;
+  return Math.min(asked, MAX_THROTTLE_WAIT_MS);
+};
+
+type Answer = { status(): number; headers(): Record<string, string> };
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Sends again after each throttled answer, a bounded number of times.
+ *
+ * A test that fails while sign-in is being throttled still has a session to end,
+ * and the request that ends it meets the same throttle. Giving up there would
+ * leave exactly the session this cleanup exists for.
+ */
+export const sendPastThrottle = async <T extends Answer>(
+  send: () => Promise<T>,
+  wait: (ms: number) => Promise<void> = sleep,
+  attempts = 3
+): Promise<T> => {
+  let answer = await send();
+  for (let attempt = 1; attempt < attempts && answer.status() === 429; attempt += 1) {
+    await wait(throttleWaitMs(answer.headers()['retry-after']));
+    answer = await send();
+  }
+  return answer;
+};
+
+/**
+ * Ends the session a spec opened, on the server as well as in the browser.
+ *
+ * A browser context that is thrown away takes its cookies with it and leaves
+ * the session itself alive until it expires. Every signed-in spec ends here so
+ * a run leaves nothing behind. It runs after a failed test too, including one
+ * that stopped between the password and the code, where a session already
+ * exists.
+ */
+export const endSession = async (page: Page) => {
+  const cookies = await page.context().cookies();
+  const refresh = cookies.find((cookie) => cookie.name === 'sRefreshToken');
+  const hasAccess = cookies.some((cookie) => cookie.name === 'sAccessToken');
+  if (!refresh && !hasAccess) return;
+
+  if (!hasAccess) {
+    // Only the renewing half is left. Renew first, so there is a session for
+    // sign-out to end rather than nothing it recognises.
+    await sendPastThrottle(() =>
+      page.request.post('/api/auth/session/refresh', { headers: SESSION_HEADERS })
+    );
+  }
+
+  const response = await sendPastThrottle(() =>
+    page.request.post('/api/auth/signout', { headers: SESSION_HEADERS })
+  );
+  expect(response.status(), 'sign-out response').toBe(200);
+  expect(await response.json(), 'sign-out result').toEqual({ status: 'OK' });
+
+  // Cleared cookies say nothing about the server. Presenting the old session
+  // again and having it refused does.
+  if (refresh) {
+    const replay = await sendPastThrottle(() =>
+      page.request.post('/api/auth/session/refresh', {
+        headers: { ...SESSION_HEADERS, cookie: `sRefreshToken=${refresh.value}` },
+      })
+    );
+    expect(replay.status(), 'a session that was ended must not renew').toBe(401);
+  }
+
+  await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+  await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe(SIGN_IN_PATH);
+};
