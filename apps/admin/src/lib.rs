@@ -32,6 +32,7 @@ pub mod profile;
 pub mod publishing;
 pub mod recipients;
 pub mod reels;
+pub mod requestactions;
 pub mod scheduled;
 pub mod signals;
 pub mod signout;

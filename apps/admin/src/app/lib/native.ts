@@ -18,7 +18,7 @@ import type {
   SubjectDataRequest,
   SubjectLead,
 } from '@/app/features/dataRequests/subjectData';
-import type { UpdateStatusInput } from '@/app/features/dataRequests/store';
+import type { CreateDataRequestInput, UpdateStatusInput } from '@/app/features/dataRequests/store';
 import type { DataRequestStatus, RequestType } from '@/app/features/dataRequests/types';
 import type { HealthCheck, SystemHealth } from '@/app/features/health/types';
 import type {
@@ -86,6 +86,8 @@ type PendingInvitation = { usedAt: null; revokedAt: null; expiresAt: { gt: Date 
 type IntakeWork = { pending: unknown };
 
 type CacheHeaders = { 'Cache-Control': string };
+
+type RequestPlan<T> = { ok: true; input: T } | { ok: false; error: string };
 
 type ScheduledError = { body: { error: string; missing?: string[] }; status: number };
 
@@ -375,6 +377,35 @@ interface NativeApi {
       now: number;
     }
   ): React.ReactElement;
+  prepareRequestCreation(
+    get: FormData['get'],
+    date: DateConstructor,
+    validate: (email: string) => boolean,
+    types: readonly RequestType[],
+    trim: (email: string) => string
+  ): RequestPlan<CreateDataRequestInput>;
+  prepareRequestUpdate(
+    get: FormData['get'],
+    actor: string,
+    statuses: readonly DataRequestStatus[]
+  ): RequestPlan<UpdateStatusInput>;
+  finishRequestWrite(
+    operation: 'create' | 'update',
+    written: boolean,
+    actor: string,
+    id: string,
+    label: RequestType | DataRequestStatus
+  ): {
+    path: string;
+    result: { ok: true } | { ok: false; error: string };
+    audit?: {
+      action: 'privacy.request_create' | 'privacy.request_update';
+      actorId: string;
+      targetType: 'data_request';
+      targetId: string;
+      targetLabel: RequestType | DataRequestStatus;
+    };
+  };
   caseloadCreate(
     subjectEmail: string,
     type: RequestType,
@@ -723,6 +754,9 @@ export const {
   approvalsQuery,
   approvalsPage,
   approvalsCard,
+  prepareRequestCreation,
+  prepareRequestUpdate,
+  finishRequestWrite,
   caseloadApplied,
   caseloadConflict,
   caseloadCounts,
