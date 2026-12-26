@@ -58,6 +58,7 @@ pub mod scheduled;
 pub mod session;
 pub mod settings;
 pub mod settingspage;
+pub mod shellpages;
 pub mod signals;
 pub mod signout;
 pub mod social;

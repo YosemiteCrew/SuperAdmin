@@ -68,6 +68,13 @@ type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>
 type CrmConnection = { label: string; connected: boolean; connectedLabel: string };
 type CrmLink = { href: string; title: string; description: string };
 
+type CampaignDraw<Slot extends string> = (
+  ...args:
+    | [Slot, object]
+    | ['Link', { href: string; className: string; children: string }]
+    | ['h1' | 'p' | 'header' | 'div', { className: string; children?: string }, ...number[]]
+) => number;
+
 type CampaignDraft = Pick<CampaignRecord, 'subject' | 'preview' | 'audience'> & { body: string };
 
 type CampaignRun = { readonly campaign: unique symbol };
@@ -356,6 +363,16 @@ interface NativeApi {
   canChangeAccount(self: boolean, protectedAccount: boolean): boolean;
   checkRoleHolders(ok: boolean, count: number): boolean;
   hasConfirmedHolder(checks: boolean[]): boolean;
+  dashboardShell(
+    draw: (
+      ...args:
+        | ['Sidebar' | 'Header' | 'Children' | 'CommandPalette', object]
+        | ['main', { id: string; className: 'shellContent'; tabIndex: number }, number]
+        | ['div', { className: 'shellRoot' | 'shellMain' }, ...number[]]
+    ) => number
+  ): number;
+  composeScreen(draw: CampaignDraw<'ComposeForm'>): number;
+  discordScreen(draw: CampaignDraw<'DiscordSettings'>): number;
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -1461,6 +1478,9 @@ export const {
   canChangeAccount,
   checkRoleHolders,
   hasConfirmedHolder,
+  dashboardShell,
+  composeScreen,
+  discordScreen,
   invitePresentation,
   inviteReturnTo,
   accountNotification,

@@ -53,6 +53,7 @@ mod scheduled;
 mod session;
 mod settings;
 mod settingspage;
+mod shellpages;
 mod signout;
 mod social;
 mod socialpage;

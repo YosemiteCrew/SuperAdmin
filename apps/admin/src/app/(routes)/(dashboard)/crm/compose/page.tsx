@@ -1,30 +1,28 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { createElement } from 'react';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
+import { composeScreen } from '@/app/lib/native';
 
 import { ComposeForm } from './ComposeForm';
 
 export const metadata: Metadata = { title: 'New campaign' };
 
-const BACK_LINK =
-  'inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[color:var(--ink-muted)] transition-colors hover:text-[color:var(--ink)]';
-
 export default async function ComposePage() {
   ensureSuperTokensInit();
   await requireSuperAdmin('page');
 
-  return (
-    <div className="flex flex-col gap-[22px]">
-      <header className="flex flex-col gap-2">
-        <Link href="/crm" className={BACK_LINK}>
-          ← Back to CRM
-        </Link>
-        <h1 className="font-[family-name:var(--font-serif-display)] text-[28px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]">
-          New campaign
-        </h1>
-      </header>
-      <ComposeForm />
-    </div>
-  );
+  const nodes: React.ReactElement[] = [];
+  const root = composeScreen((...args) => {
+    if (args[0] === 'ComposeForm') return nodes.push(<ComposeForm />) - 1;
+    if (args[0] === 'Link') {
+      const { href, className, children } = args[1];
+      return nodes.push(createElement(Link, { href, className }, children)) - 1;
+    }
+    const [tag, { className, children }, ...ids] = args;
+    const content = children === undefined ? ids.map((i) => nodes[i]) : [children];
+    return nodes.push(createElement(tag, { className }, ...content)) - 1;
+  });
+  return nodes[root];
 }
