@@ -45,7 +45,14 @@ describe('wait-for-deployed-main', () => {
         `if (!script.endsWith('/apps/admin/src/ci/assert-deployed.js')) process.exit(9);\n` +
         `if (args[args.indexOf('--sha') + 1] !== process.env.STUB_SHA) process.exit(9);\n` +
         `if (args[args.indexOf('--url') + 1] !== process.env.STUB_URL) process.exit(8);\n` +
-        `process.exit(Number(process.env.DEPLOY_CHECK_EXIT));\n`
+        `if (Number(process.env.DEPLOY_CHECK_EXIT)) process.exit(Number(process.env.DEPLOY_CHECK_EXIT));\n` +
+        `if (Number(process.env.CURL_EXIT)) process.exit(0);\n` +
+        `let calls = 0;\n` +
+        `global.fetch = async () => {\n` +
+        `  const buildSha = calls++ ? process.env.NEXT_SHA : process.env.STUB_SHA;\n` +
+        `  return Response.json({ buildSha, intake: { contact: 'configured' } });\n` +
+        `};\n` +
+        `require(script).main(args).then(code => process.exit(calls === 1 ? code : 8));\n`
     );
     writeFileSync(
       intakeStub,
@@ -53,7 +60,8 @@ describe('wait-for-deployed-main', () => {
         `const { readFileSync } = require('node:fs');\n` +
         `const args = process.argv.slice(2);\n` +
         `if (args[1] !== process.env.STUB_SHA || args[2] !== '--require' || args[3] !== 'contact') process.exit(9);\n` +
-        `if (JSON.parse(readFileSync(args[0], 'utf8')).buildSha !== process.env.STUB_SHA) process.exit(9);\n` +
+        `const body = JSON.parse(readFileSync(args[0], 'utf8'));\n` +
+        `if (body.buildSha !== process.env.STUB_SHA || body.intake.contact !== 'configured') process.exit(9);\n` +
         `process.stdout.write('INTAKE_CALLED\\n');\n` +
         `process.exit(Number(process.env.INTAKE_CHECK_EXIT));\n`
     );
@@ -75,7 +83,7 @@ describe('wait-for-deployed-main', () => {
         `if (code) process.exit(code);\n` +
         `const output = args[args.indexOf('--output') + 1];\n` +
         `if (!output || args.at(-1) !== process.env.STUB_URL) process.exit(9);\n` +
-        `writeFileSync(output, JSON.stringify({ buildSha: process.env.STUB_SHA, intake: {} }));\n`
+        `writeFileSync(output, JSON.stringify({ buildSha: process.env.NEXT_SHA, intake: {} }));\n`
     );
     chmodSync(nodeStub, 0o755);
     chmodSync(ghStub, 0o755);
@@ -105,6 +113,7 @@ describe('wait-for-deployed-main', () => {
         ADMIN_ORIGIN: adminOrigin,
         EXPECTED_SHA,
         STUB_SHA: EXPECTED_SHA,
+        NEXT_SHA: MOVED_SHA,
         STUB_URL: HEALTH_URL,
         TIMEOUT_SECONDS: '1',
         INTERVAL_SECONDS: '1',
@@ -180,6 +189,13 @@ describe('wait-for-deployed-main', () => {
 
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('INTAKE_CALLED');
+    });
+
+    it('uses the matching response even if the next one would serve a different build', () => {
+      const result = runWorkflowStep(0, { intakeCheckExit: 2 });
+      expect(result.stdout).toContain('DEPLOYED:');
+      expect(result.stdout).toContain('INTAKE_CALLED');
+      expect(result.status).toBe(2);
     });
 
     it('passes when a newer main commit superseded the deployment', () => {

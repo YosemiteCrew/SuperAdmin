@@ -57,8 +57,10 @@ jobs:
           # which admin-e2e.yml shares. Exit 3 is SUPERSEDED: a newer merge
           # replaced this deploy and its own run asserts that one, so it is not
           # a failure of this commit. Every other non-zero exit is.
+          health_file="$(mktemp)"
+          trap 'rm -f "$health_file"' EXIT
           status=0
-          bash scripts/ci/wait-for-deployed-main.sh "${ADMIN_ORIGIN%/}/api/health" "$EXPECTED_SHA" || status=$?
+          EMIT_DEPLOYED_HEALTH=1 bash scripts/ci/wait-for-deployed-main.sh "${ADMIN_ORIGIN%/}/api/health" "$EXPECTED_SHA" 3>"$health_file" || status=$?
           if [ "$status" -eq 3 ]; then
             exit 0
           fi
@@ -66,9 +68,9 @@ jobs:
             exit "$status"
           fi
 
-          health_file="$(mktemp)"
-          trap 'rm -f "$health_file"' EXIT
-          curl --fail --silent --show-error --max-time 30 \
-            --output "$health_file" "${ADMIN_ORIGIN%/}/api/health"
+          if [ ! -s "$health_file" ]; then
+            echo "The matching health response was not captured."
+            exit 22
+          fi
           "$GITHUB_WORKSPACE/apps/admin/target/debug/intake-readiness" \
             "$health_file" "$EXPECTED_SHA" --require contact
