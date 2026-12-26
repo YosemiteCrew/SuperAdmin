@@ -71,6 +71,7 @@ mod socialstore;
 mod statistics;
 mod subject;
 mod subjectworkflow;
+mod systemsettings;
 mod systemstatus;
 mod useractions;
 mod userpages;

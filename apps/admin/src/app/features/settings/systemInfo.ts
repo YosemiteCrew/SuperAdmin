@@ -1,3 +1,5 @@
+import { systemInfoRows } from '@/app/lib/native';
+
 export interface SystemInfoRow {
   label: string;
   value: string;
@@ -22,19 +24,23 @@ export interface SystemInfoInput {
 
 /** Builds the read-only rows shown in the Settings → System card. */
 export function buildSystemInfo({
-  nodeEnv,
-  buildSha,
+  nodeEnv = '',
+  buildSha = '',
   apiConfigured,
   coreHost,
 }: SystemInfoInput): SystemInfoRow[] {
-  return [
-    { label: 'Environment', value: nodeEnv || 'development' },
-    { label: 'Build', value: buildSha ? buildSha.slice(0, 7) : 'local' },
-    {
-      label: 'Organizations backend',
-      value: apiConfigured ? 'Connected' : 'Not configured (set NEXT_PUBLIC_API_URL)',
-    },
-    { label: 'SuperTokens core', value: coreHost },
-    { label: 'Audit view', value: 'Complete append-only history' },
-  ];
+  const rows = systemInfoRows(Boolean(nodeEnv), Boolean(buildSha), Boolean(apiConfigured));
+  return rows.map((row) => {
+    const { label } = row;
+    switch (row.source) {
+      case 'environment':
+        return { label, value: nodeEnv };
+      case 'build':
+        return { label, value: buildSha.slice(0, row.value) };
+      case 'host':
+        return { label, value: coreHost };
+      case 'text':
+        return { label, value: row.value };
+    }
+  });
 }

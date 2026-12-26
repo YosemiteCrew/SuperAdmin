@@ -261,6 +261,12 @@ type ContactChange = {
   actorId: string;
 };
 
+type SystemRow = { label: string } & (
+  | { source: 'environment' | 'host' }
+  | { source: 'build'; value: number }
+  | { source: 'text'; value: string }
+);
+
 interface NativeApi {
   analyticsQuery(): { tenantId: 'public'; limit: number };
   analyticsActivity(
@@ -483,6 +489,8 @@ interface NativeApi {
         buildSha: string | undefined;
       }
   ): SystemHealth;
+  validEmailShape(shape: string): boolean;
+  systemInfoRows(hasEnv: boolean, hasBuild: boolean, configured: boolean): SystemRow[];
   documentView(): {
     titlePrefix: string;
     description: string;
@@ -1625,6 +1633,8 @@ export const {
   consentEventRow,
   latestSubmissionQuery,
   systemReport,
+  validEmailShape,
+  systemInfoRows,
   documentView,
   skipLink,
   invitePresentation,
