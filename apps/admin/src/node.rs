@@ -25,6 +25,7 @@ mod invitations;
 mod leadstatus;
 mod ledger;
 mod notifications;
+mod orgactions;
 mod orgnotes;
 mod profile;
 mod publishing;

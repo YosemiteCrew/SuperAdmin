@@ -27,6 +27,7 @@ import type {
 } from '@/app/features/organizations/corroboration';
 import type { OrgFilter } from '@/app/features/organizations/filter';
 import type {
+  OrganizationStatusPatch,
   SuperAdminOrganization,
   SuperAdminOrganizationDetail,
 } from '@/app/features/organizations/types';
@@ -788,6 +789,32 @@ interface NativeApi {
   ): { organizations: SuperAdminOrganization[]; loadError: boolean; loadErrorDetail?: string };
   businessLoadMessage(baseUrl: string, environment: string, detail?: string): string;
   businessState(active: boolean, verified: boolean): VerificationState;
+  organizationId(input: unknown): string | null;
+  organizationStatusPlan(
+    intent: 'verify' | 'suspend' | 'reactivate',
+    environment: string,
+    defaultEnvironment: string,
+    read: (field: 'isActive' | 'isVerified') => boolean | undefined
+  ): {
+    patch: OrganizationStatusPatch | null;
+    action: 'org.verify' | 'org.suspend' | 'org.reactivate';
+    targetType: 'organization';
+    includeEnvironment: boolean;
+    views: [string, string, string, string];
+  };
+  prepareOrganizationNote(
+    org: unknown,
+    content: unknown,
+    max: number
+  ):
+    | { error: string }
+    | {
+        orgId: string;
+        content: string;
+        action: 'org.note_add';
+        targetType: 'organization';
+        detail: string;
+      };
   organizationFilter(value: string): OrgFilter;
   matchingOrganizations(rows: Business[], state: OrgFilter, search: string): number[];
   countOrganizations(rows: Business[]): Record<OrgFilter, number>;
@@ -1014,6 +1041,9 @@ export const {
   businessLoadResult,
   businessLoadMessage,
   businessState,
+  organizationId,
+  organizationStatusPlan,
+  prepareOrganizationNote,
   organizationFilter,
   matchingOrganizations,
   countOrganizations,

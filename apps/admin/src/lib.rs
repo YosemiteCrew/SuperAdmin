@@ -29,6 +29,7 @@ pub mod ledger;
 #[cfg(feature = "node")]
 mod node;
 pub mod notifications;
+pub mod orgactions;
 pub mod organizations;
 pub mod orgnotes;
 pub mod profile;
