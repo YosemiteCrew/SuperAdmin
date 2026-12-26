@@ -21,7 +21,10 @@ import type {
   SuperAdminOrganization,
   SuperAdminOrganizationDetail,
 } from '@/app/features/organizations/types';
-import type { PlausibilityLevel } from '@/app/features/organizations/typesafe-client';
+import type {
+  PlausibilityLevel,
+  PlausibilityState,
+} from '@/app/features/organizations/typesafe-client';
 import type { VerificationState } from '@/app/features/organizations/verification';
 import type {
   ParseFailure,
@@ -34,6 +37,10 @@ import type { SubjectAuditEntry } from '@/app/features/users/dataExport';
 import type { UserTypeFilter } from '@/app/features/users/filter';
 
 type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
+
+type CampaignRun = { readonly campaign: unique symbol };
+
+type PublishResponse = { status: number; body: Record<string, unknown> };
 
 interface NativeApi {
   publicHealth(
@@ -73,11 +80,43 @@ interface NativeApi {
   projectSubjectRequest(row: object): SubjectDataRequest;
   projectAccountAudit(asTarget: boolean, event: AuditEvent): SubjectAuditEntry;
   reduceActorsToRole(value: unknown, spread: (source: object) => object): unknown;
+  dashboardLoading(create: typeof import('react').createElement): React.ReactElement;
   missingPage(
     standalone: boolean,
     create: typeof import('react').createElement,
     link: typeof import('next/link').default
   ): React.ReactElement;
+  startCampaign(): CampaignRun;
+  campaignWorkers(length: number): number;
+  nextCampaignItem<T>(
+    run: CampaignRun,
+    length: number,
+    read: (index: number) => { item: T }
+  ): { item: T } | undefined;
+  recordCampaignResult(run: CampaignRun, succeeded: boolean): void;
+  campaignTally(run: CampaignRun): { ok: number; failed: number };
+  publishOutcome(outcome: object, ok: boolean): PublishResponse;
+  instagramPublishOutcome(outcome: object, ok: boolean): PublishResponse;
+  publishFailure(error: Error | null): PublishResponse;
+  mapProbabilityToStatus(
+    probability: number,
+    pass: number,
+    warn: number,
+    compare: (threshold: number) => boolean
+  ): 'pass' | 'warn' | 'fail';
+  getStatusDetail(status: 'pass' | 'warn' | 'fail'): string;
+  buildPlausibilityState(
+    name: string,
+    organization: (
+      key: Exclude<keyof PlausibilityState, 'name' | 'city' | 'country'>
+    ) => string | undefined,
+    address: (key: 'city' | 'country') => string | undefined
+  ): PlausibilityState;
+  parsePlausibilityAnswer(
+    score: unknown,
+    levels: readonly PlausibilityLevel[],
+    probabilities: () => unknown
+  ): { level: PlausibilityLevel; probability: number } | null;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -156,7 +195,20 @@ export const {
   projectSubjectRequest,
   projectAccountAudit,
   reduceActorsToRole,
+  dashboardLoading,
   missingPage,
+  startCampaign,
+  campaignWorkers,
+  nextCampaignItem,
+  recordCampaignResult,
+  campaignTally,
+  publishOutcome,
+  instagramPublishOutcome,
+  publishFailure,
+  mapProbabilityToStatus,
+  getStatusDetail,
+  buildPlausibilityState,
+  parsePlausibilityAnswer,
   checkVideo,
   parsePostForm,
   parseReelForm,

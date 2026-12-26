@@ -1,6 +1,13 @@
 import 'server-only';
 
 import { serverEnv } from '@/app/config/env.server';
+import {
+  campaignTally,
+  campaignWorkers,
+  nextCampaignItem,
+  recordCampaignResult,
+  startCampaign,
+} from '@/app/lib/native';
 
 interface PlunkContact {
   email: string;
@@ -66,16 +73,6 @@ export async function sendTransactional(payload: PlunkSendPayload): Promise<void
 }
 
 /**
- * How many Plunk calls are allowed in flight at once. Awaiting each recipient in
- * turn costs one round trip per address, which for a full campaign is minutes of
- * serial latency. Firing them all at once is worse: an 'all' campaign resolves
- * every user in the tenant, so Promise.all over that list would open thousands of
- * simultaneous connections to a third-party API and earn a rate-limit or a block.
- * A small pool gets the parallelism without the stampede.
- */
-const PLUNK_CONCURRENCY = 8;
-
-/**
  * Runs `task` over `items` with bounded concurrency, tallying outcomes. A failure
  * is counted, never thrown: one bad address must not abandon the rest of the
  * send, and the caller reports the tally.
@@ -84,26 +81,26 @@ async function tallyBounded<T>(
   items: T[],
   task: (item: T) => Promise<unknown>
 ): Promise<{ ok: number; failed: number }> {
-  let ok = 0;
-  let failed = 0;
-  let cursor = 0;
+  const run = startCampaign();
+  const read = (index: number) => ({ item: items[index] });
 
   async function worker(): Promise<void> {
-    while (cursor < items.length) {
-      const item = items[cursor];
-      cursor += 1;
+    for (;;) {
+      const next = nextCampaignItem(run, Number(items.length), read);
+      if (!next) return;
       try {
-        await task(item);
-        ok += 1;
+        await task(next.item);
       } catch {
-        failed += 1;
+        recordCampaignResult(run, false);
+        continue;
       }
+      recordCampaignResult(run, true);
     }
   }
 
-  const workers = Math.min(PLUNK_CONCURRENCY, items.length);
+  const workers = campaignWorkers(+items.length);
   await Promise.all(Array.from({ length: workers }, () => worker()));
-  return { ok, failed };
+  return campaignTally(run);
 }
 
 /**

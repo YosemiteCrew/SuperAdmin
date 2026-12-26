@@ -45,3 +45,57 @@ pub fn missing_page<T, E>(
         Ok(content)
     }
 }
+
+const CARD: &str = "rounded-[18px] border border-[color:var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_4px_12px_var(--sh05)]";
+
+pub fn dashboard_loading<T, E>(
+    mut element: impl FnMut(&'static str, Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let bar = |size: &str| json!({"className": format!("rounded-full bg-[var(--inset)] {size}")});
+    let title = element("div", bar("h-[22px] w-[220px]"), vec![])?;
+    let subtitle = element("div", bar("h-[11px] w-[320px]"), vec![])?;
+    let header = element(
+        "div",
+        json!({"className": "flex flex-col gap-2.5"}),
+        vec![title, subtitle],
+    )?;
+
+    let mut cards = Vec::new();
+    for key in [0, 1, 2] {
+        let label = element("div", bar("h-[11px] w-24"), vec![])?;
+        let value = element("div", bar("h-7 w-20"), vec![])?;
+        cards.push(element(
+            "div",
+            json!({
+                "key": key,
+                "className": format!("{CARD} flex h-[108px] flex-col justify-center gap-3 p-5"),
+            }),
+            vec![label, value],
+        )?);
+    }
+    let grid = element(
+        "div",
+        json!({"className": "grid grid-cols-1 gap-4 sm:grid-cols-3"}),
+        cards,
+    )?;
+
+    let mut rows = vec![element("div", bar("h-[11px] w-[140px]"), vec![])?];
+    for width in ["w-full", "w-[92%]", "w-[96%]", "w-[88%]", "w-[94%]"] {
+        let mut props = bar(&format!("h-[15px] {width}"));
+        props["key"] = json!(width);
+        rows.push(element("div", props, vec![])?);
+    }
+    let table = element(
+        "div",
+        json!({"className": format!("{CARD} flex flex-col gap-3 px-5 py-[18px]")}),
+        rows,
+    )?;
+    element(
+        "output",
+        json!({
+            "aria-label": "Loading",
+            "className": "flex animate-pulse flex-col gap-5",
+        }),
+        vec![header, grid, table],
+    )
+}

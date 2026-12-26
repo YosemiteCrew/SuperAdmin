@@ -1,10 +1,42 @@
 /**
  * @jest-environment node
  */
-import { outcomeResponse, upstreamFailure } from '@/app/features/social/apiResult';
+import {
+  instagramOutcomeResponse,
+  outcomeResponse,
+  upstreamFailure,
+} from '@/app/features/social/apiResult';
 import { TikTokApiError } from '@/app/features/social/tiktok';
 
 describe('outcomeResponse', () => {
+  it('keeps the existing failure responses for unexpected scalar outcomes', async () => {
+    for (const value of [false, 0, '']) {
+      const post = outcomeResponse(value as unknown as Parameters<typeof outcomeResponse>[0]);
+      const reel = instagramOutcomeResponse(
+        value as unknown as Parameters<typeof instagramOutcomeResponse>[0]
+      );
+      expect(post.status).toBe(422);
+      expect(await post.json()).toEqual({
+        error: 'This account cannot post at that privacy level right now',
+      });
+      expect(reel.status).toBe(502);
+      expect(await reel.json()).toEqual({ error: 'Instagram could not process the video' });
+    }
+  });
+
+  it('checks for an already published reel before reporting progress', async () => {
+    const states = ['processing', 'already_published'];
+    const reel = instagramOutcomeResponse({
+      ok: true,
+      get state() {
+        return states.shift();
+      },
+    } as unknown as Parameters<typeof instagramOutcomeResponse>[0]);
+    expect(reel.status).toBe(200);
+    expect(await reel.json()).toEqual({ state: 'published', alreadyPublished: true });
+    expect(states).toEqual([]);
+  });
+
   it('returns the publish id on success', async () => {
     const response = outcomeResponse({ ok: true, publishId: 'pid', mode: 'draft' });
     expect(response.status).toBe(200);

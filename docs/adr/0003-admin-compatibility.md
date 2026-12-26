@@ -10,13 +10,13 @@ Administrators need existing links, forms, search results, downloads and saved r
 
 ## Decision
 
-Move one behavior at a time to Rust. Begin with release naming and submission readiness, then move shared formats, service operations and screens. Render pages on the server and use Rust compiled to WebAssembly for browser interactions.
+Move one behavior at a time to Rust. Begin with release naming and submission readiness, then move shared formats, service operations and screens. Render pages on the server and use standard browser controls where they preserve the existing interaction. Test any compiled browser component in the supported browsers under the same settings as the current panel before adopting it.
 
 ## Consequences
 
 Each step must reproduce the existing results for the same inputs, including empty states and failures. Compare downloads byte for byte. Check focus, keyboard navigation, themes and layouts on phone, tablet and desktop. Keep the previous version usable with records created by the new version.
 
-Browser bindings and generated assets require separate compatibility checks. A screen remains on its current implementation until the entire workflow is available.
+Check generated browser bindings and assets separately. A screen that still depends on application code written in JavaScript or TypeScript is only partially migrated. A screen remains on its current implementation until the entire workflow is available.
 
 ## Compatibility checklist
 

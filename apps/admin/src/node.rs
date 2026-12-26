@@ -1,8 +1,11 @@
 mod access;
 mod account_export;
+mod campaign;
 mod corroboration;
+mod evaluation;
 mod health;
 mod notifications;
+mod publishing;
 mod social;
 mod subject;
 mod views;
@@ -305,19 +308,27 @@ fn iso<'a>(cx: &mut FunctionContext<'a>, value: Handle<'a, JsValue>) -> JsResult
 
 fn export_row<'a>(
     cx: &mut FunctionContext<'a>,
-    fields: Vec<(&'static str, Handle<'a, JsValue>)>,
+    fields: Vec<(&str, Handle<'a, JsValue>)>,
 ) -> JsResult<'a, JsObject> {
-    let entries = JsArray::new(cx, fields.len());
-    for (index, (key, value)) in fields.into_iter().enumerate() {
-        let pair = JsArray::new(cx, 2);
-        let name = cx.string(key);
-        pair.set(cx, 0, name)?;
-        pair.set(cx, 1, value)?;
-        entries.set(cx, index as u32, pair)?;
-    }
     let object = cx.global::<JsFunction>("Object")?;
-    object
-        .get::<JsFunction, _, _>(cx, "fromEntries")?
-        .call(cx, object, [entries.upcast()])?
-        .downcast_or_throw(cx)
+    let define = object.get::<JsFunction, _, _>(cx, "defineProperty")?;
+    let null = cx.null();
+    let descriptor = object
+        .get::<JsFunction, _, _>(cx, "create")?
+        .call(cx, object, [null.upcast()])?
+        .downcast_or_throw::<JsObject, _>(cx)?;
+    for flag in ["enumerable", "writable", "configurable"] {
+        descriptor.prop(cx, flag).set(true)?;
+    }
+    let result = cx.empty_object();
+    for (name, value) in fields {
+        descriptor.set(cx, "value", value)?;
+        let key = cx.string(name);
+        define.call(
+            cx,
+            object,
+            [result.upcast(), key.upcast(), descriptor.upcast()],
+        )?;
+    }
+    Ok(result)
 }

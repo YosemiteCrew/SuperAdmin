@@ -31,3 +31,36 @@ fn the_panel_and_standalone_page_share_one_message_and_one_main_landmark() {
         json!(["main", {"id":"main-content","tabIndex":-1}, [content]])
     );
 }
+
+#[test]
+fn loading_announces_progress_and_keeps_three_cards_and_five_rows() {
+    let view = superadmin::views::dashboard_loading(|tag, props, children: Vec<Value>| {
+        Ok::<_, ()>(json!([tag, props, children]))
+    })
+    .unwrap();
+    assert_eq!(view[0], "output");
+    assert_eq!(view[1]["aria-label"], "Loading");
+    let sections = view[2].as_array().unwrap();
+    assert_eq!(sections.len(), 3);
+    assert_eq!(sections[0][2].as_array().unwrap().len(), 2);
+    assert_eq!(
+        sections[1][1]["className"],
+        "grid grid-cols-1 gap-4 sm:grid-cols-3"
+    );
+    let cards = sections[1][2].as_array().unwrap();
+    assert_eq!(cards.len(), 3);
+    for (i, card) in cards.iter().enumerate() {
+        assert_eq!(card[1]["key"], i);
+        assert_eq!(card[2].as_array().unwrap().len(), 2);
+    }
+    let rows = sections[2][2].as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    let widths = ["w-full", "w-[92%]", "w-[96%]", "w-[88%]", "w-[94%]"];
+    for (row, width) in rows[1..].iter().zip(widths) {
+        assert_eq!(row[1]["key"], width);
+        assert_eq!(
+            row[1]["className"],
+            format!("rounded-full bg-[var(--inset)] h-[15px] {width}")
+        );
+    }
+}

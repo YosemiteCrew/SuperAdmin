@@ -1,13 +1,23 @@
 pub mod access;
 pub mod account_export;
 pub mod audit;
+pub mod campaign;
 pub mod consent;
 pub mod contact;
 pub mod corroboration;
 pub mod csv;
+pub mod evaluation;
 pub mod health;
 #[cfg(feature = "node")]
 mod node;
+pub mod notifications;
+pub mod organizations;
+pub mod publishing;
+pub mod signals;
+pub mod social;
+pub mod subject;
+pub mod users;
+pub mod views;
 
 fn js_space(c: char) -> bool {
     c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())
@@ -21,10 +31,3 @@ fn text(input: Option<&str>, max: usize) -> Option<&str> {
     let value = trim(input?);
     (!value.is_empty() && value.encode_utf16().count() <= max).then_some(value)
 }
-pub mod notifications;
-pub mod organizations;
-pub mod signals;
-pub mod social;
-pub mod subject;
-pub mod users;
-pub mod views;

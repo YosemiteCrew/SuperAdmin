@@ -1,6 +1,13 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 
+import {
+  buildPlausibilityState as nativeBuildPlausibilityState,
+  getStatusDetail as nativeGetStatusDetail,
+  mapProbabilityToStatus as nativeMapProbabilityToStatus,
+  parsePlausibilityAnswer as nativeParsePlausibilityAnswer,
+} from '@/app/lib/native';
+
 /**
  * One answer as the System One API returns it. The fields present depend on the
  * question's primitive (`noul` carries a probability, `score` a position on the
@@ -177,20 +184,16 @@ export function mapProbabilityToStatus(
   passThreshold = 0.8,
   warnThreshold = 0.4
 ): 'pass' | 'warn' | 'fail' {
-  if (probability >= passThreshold) return 'pass';
-  if (probability >= warnThreshold) return 'warn';
-  return 'fail';
+  return nativeMapProbabilityToStatus(
+    probability,
+    passThreshold,
+    warnThreshold,
+    (threshold) => probability >= threshold
+  );
 }
 
 export function getStatusDetail(status: 'pass' | 'warn' | 'fail'): string {
-  switch (status) {
-    case 'pass':
-      return "Live, and the page appears to be the business's own site.";
-    case 'warn':
-      return "Live, but it is unclear if this is the business's official site.";
-    case 'fail':
-      return "Live, but it does not look like this business's site.";
-  }
+  return nativeGetStatusDetail(status);
 }
 
 export const CORROBORATION_THRESHOLDS = {
@@ -265,9 +268,8 @@ const PLAUSIBILITY_QUESTION = {
   ],
 } as const;
 
-function emptyToNull(value: string | undefined): string | null {
-  const trimmed = value?.trim();
-  return trimmed || null;
+function trim(value: string | undefined): string | undefined {
+  return value?.trim();
 }
 
 /** Builds the plausibility payload: exactly the nine identity fields, no more. */
@@ -281,17 +283,11 @@ export function buildPlausibilityState(org: {
   animalWelfareComplianceCertNo?: string;
   fireAndEmergencyCertNo?: string;
 }): PlausibilityState {
-  return {
-    name: org.name,
-    type: emptyToNull(org.type),
-    subType: emptyToNull(org.subType),
-    website: emptyToNull(org.website),
-    city: emptyToNull(org.address?.city),
-    country: emptyToNull(org.address?.country),
-    healthAndSafetyCertNo: emptyToNull(org.healthAndSafetyCertNo),
-    animalWelfareComplianceCertNo: emptyToNull(org.animalWelfareComplianceCertNo),
-    fireAndEmergencyCertNo: emptyToNull(org.fireAndEmergencyCertNo),
-  };
+  return nativeBuildPlausibilityState(
+    org.name,
+    (key) => trim(org[key]),
+    (key) => trim(org.address?.[key])
+  );
 }
 
 /**
@@ -302,19 +298,11 @@ export function buildPlausibilityState(org: {
 export function parsePlausibilityAnswer(
   answer: TypeSafeAnswer | undefined
 ): { level: PlausibilityLevel; probability: number } | null {
-  const raw = answer?.score;
-  if (typeof raw !== 'number' || !Number.isFinite(raw)) return null;
-  const index = Math.round(raw);
-  if (index < 0 || index >= PLAUSIBILITY_LEVELS.length) return null;
-  const probabilities = answer?.probabilities;
-  const atLevel =
-    probabilities && typeof probabilities === 'object'
-      ? (probabilities as Record<string, unknown>)[String(index)]
-      : undefined;
-  return {
-    level: PLAUSIBILITY_LEVELS[index],
-    probability: typeof atLevel === 'number' && Number.isFinite(atLevel) ? atLevel : 0,
-  };
+  return nativeParsePlausibilityAnswer(
+    answer?.score,
+    PLAUSIBILITY_LEVELS,
+    () => answer?.probabilities
+  );
 }
 
 async function requestDetailPlausibility(state: PlausibilityState): Promise<PlausibilityJudgment> {
