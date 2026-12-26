@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { AdminRow } from '@/app/(routes)/(dashboard)/admins/AdminsTable';
 import type { ApiEnvironment } from '@/app/config/apiEnvironment';
 import type { MFAStats } from '@/app/features/analytics';
 import type { APTokenClaims, APTokenTier } from '@/app/features/ap/types';
@@ -362,6 +363,22 @@ interface NativeApi {
     levels: readonly PlausibilityLevel[],
     probabilities: () => unknown
   ): { level: PlausibilityLevel; probability: number } | null;
+  adminHolderIds(result: { status: string; users?: string[] }): string[];
+  adminRow(
+    id: string,
+    caller: string,
+    holders: number,
+    results: readonly PromiseSettledResult<unknown>[],
+    bootstrap: typeof import('@/app/features/users/bootstrap').hasVerifiedBootstrapEmail
+  ): AdminRow | null;
+  adminPage(
+    rows: (AdminRow | null)[],
+    compare: (a: AdminRow, b: AdminRow) => number,
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    icon: typeof import('react-icons/io5').IoPersonAddOutline,
+    table: typeof import('@/app/(routes)/(dashboard)/admins/AdminsTable').AdminsTable
+  ): React.ReactElement;
   adoptionStats(): MFAStats;
   adoptionStats(results: readonly PromiseSettledResult<unknown>[], length: () => number): MFAStats;
   clipsUploadBody(
@@ -1092,6 +1109,9 @@ export const {
   getStatusDetail,
   buildPlausibilityState,
   parsePlausibilityAnswer,
+  adminHolderIds,
+  adminRow,
+  adminPage,
   adoptionStats,
   clipsUploadBody,
   clipsContentRange,

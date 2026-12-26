@@ -1,5 +1,6 @@
 mod access;
 mod account_export;
+mod adminpage;
 mod adoption;
 mod ap;
 mod approvals;
