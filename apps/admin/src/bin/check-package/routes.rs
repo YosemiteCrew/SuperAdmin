@@ -116,38 +116,66 @@ async function exercise() {
   require('node:net').Socket.prototype.connect = offline;
   global.fetch = offline;
   const results = [];
-  for (const entry of JSON.parse(process.argv[3])) {
+  for (const [entry, requests] of JSON.parse(process.argv[3])) {
     const route = require('./.next/server/app/' + entry).routeModule;
     if (!route) throw Error('Missing page');
     if (!entry.startsWith('api/')) continue;
     await route.ensureUserland();
-    const name = entry.split('/')[1];
-    const social = name === 'social';
-    const headers = social
-      ? { 'x-scheduler-key': 'synthetic', origin: 'https://outside.example.test' }
-      : { 'content-type': 'application/json', ['x-' + name + '-key']: 'synthetic' };
-    const request = new Request('https://example.test/' + entry.slice(0, -9), {
-      method: 'POST', headers, body: social ? new FormData() : '{}'
-    });
-    const res = await route.userland.POST(request);
-    results.push([res.status, await res.json()]);
+    for (const [headers, body] of requests) {
+      const request = new Request('https://example.test/' + entry.slice(0, -9), {
+        method: 'POST', headers, body: body === null ? new FormData() : JSON.stringify(body)
+      });
+      const res = await route.userland.POST(request);
+      results.push([res.status, await res.json()]);
+    }
   }
   return results;
 }
 "#;
 
 pub fn entries() -> String {
-    serde_json::json!(ROUTES).to_string()
+    use serde_json::json;
+    let entries = ROUTES.map(|entry| {
+        let requests = match entry {
+            "api/contact/route.js" | "api/consent/route.js" => {
+                let contact = entry == "api/contact/route.js";
+                let key = if contact { "x-contact-key" } else { "x-consent-key" };
+                let headers = json!({"content-type":"application/json", (key):"synthetic"});
+                let mut posts = vec![
+                    json!([headers, {}]),
+                    json!([{"content-type":"application/json"}, {}]),
+                ];
+                if contact {
+                    posts.push(json!([headers, {"website":"example.test"}]));
+                }
+                posts
+            }
+            path if path.starts_with("api/social/") => vec![
+                json!([{"x-scheduler-key":"synthetic","origin":"https://outside.example.test"}, null]),
+                json!([{}, null]),
+            ],
+            _ => vec![],
+        };
+        (entry, requests)
+    });
+    json!(entries).to_string()
 }
 
 pub fn expected() -> serde_json::Value {
     serde_json::json!([
         [400,{"message":"A valid email and message are required"}],
+        [401,{"message":"Unauthorized"}],
+        [200,{"ok":true}],
         [400,{"message":"A consentId, a valid source, and at least one category decision are required"}],
+        [401,{"message":"Unauthorized"}],
         [400,{"error":"A video file is required"}],
+        [401,{"error":"Unauthorized"}],
         [400,{"error":"A video file is required"}],
+        [401,{"error":"Unauthorized"}],
         [403,{"error":"Cross-origin request refused"}],
-        [403,{"error":"Cross-origin request refused"}]
+        [401,{"message":"unauthorised"}],
+        [403,{"error":"Cross-origin request refused"}],
+        [401,{"message":"unauthorised"}]
     ])
 }
 
@@ -158,11 +186,14 @@ mod tests {
 
     #[test]
     fn pairs_every_form_with_its_failure_response_before_the_download_pages() {
-        let routes: Vec<String> = serde_json::from_str(&entries()).unwrap();
+        let cases: Vec<(String, Vec<serde_json::Value>)> =
+            serde_json::from_str(&entries()).unwrap();
+        let routes: Vec<_> = cases.iter().map(|(entry, _)| entry.as_str()).collect();
         let outcomes = expected();
         let responses = outcomes.as_array().unwrap();
         assert_eq!(routes.len(), 8);
-        assert_eq!(responses.len(), 6);
+        assert_eq!(responses.len(), 13);
+        let mut offset = 0;
         for (index, route) in [
             "contact",
             "consent",
@@ -186,12 +217,51 @@ mod tests {
                 _ => (403, "error", "Cross-origin request refused"),
             };
             assert_eq!(
-                responses[index],
+                responses[offset],
                 serde_json::json!([status, { (field): message }])
             );
+            offset += cases[index].1.len();
         }
+        assert_eq!(offset, responses.len());
         assert_eq!(routes[6], "(routes)/(dashboard)/audit/page.js");
         assert_eq!(routes[7], "(routes)/(dashboard)/users/page.js");
+    }
+
+    #[test]
+    fn checks_anonymous_requests_and_an_accepted_contact() {
+        use serde_json::{Value, json};
+        let cases: Vec<(String, Vec<Value>)> = serde_json::from_str(&entries()).unwrap();
+        let outcomes = expected();
+        let mut offset = 0;
+        for (index, (entry, posts)) in cases.iter().enumerate() {
+            if !entry.starts_with("api/") {
+                assert!(posts.is_empty());
+                continue;
+            }
+            assert_eq!(posts.len(), if index == 0 { 3 } else { 2 });
+            if index < 2 {
+                let key = ["x-contact-key", "x-consent-key"][index];
+                assert_eq!(posts[0][0][key], "synthetic");
+                assert_eq!(posts[1], json!([{"content-type":"application/json"}, {}]));
+                assert_eq!(
+                    outcomes[offset + 1],
+                    json!([401, {"message":"Unauthorized"}])
+                );
+            } else {
+                assert_eq!(posts[1], json!([{}, null]));
+                let denied = if entry.ends_with("/post/route.js") {
+                    json!({"message":"unauthorised"})
+                } else {
+                    json!({"error":"Unauthorized"})
+                };
+                assert_eq!(outcomes[offset + 1], json!([401, denied]));
+            }
+            offset += posts.len();
+        }
+        assert_eq!(offset, outcomes.as_array().unwrap().len());
+        assert_eq!(cases[0].1[2][0], cases[0].1[0][0]);
+        assert_eq!(cases[0].1[2][1], json!({"website":"example.test"}));
+        assert_eq!(outcomes[2], json!([200, {"ok":true}]));
     }
 
     #[test]
