@@ -106,7 +106,11 @@ jobs:
 
       - name: Check packaged submissions and downloads
         working-directory: apps/admin
-        run: cargo run --locked --bin check-package -- "$(command -v node)" --routes
+        run: |
+          sha256sum target/release/libsuperadmin.so native/index.node .next/server/superadmin.node
+          cmp target/release/libsuperadmin.so native/index.node
+          cmp native/index.node .next/server/superadmin.node
+          cargo run --locked --bin check-package -- "$(command -v node)" --routes
 
       - name: Verify the release build with the request forms
         working-directory: apps/admin
