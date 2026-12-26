@@ -3,7 +3,17 @@
 // happen, a stand-in curl), so nothing here touches the network. The real tool
 // runs in .github/workflows/sbom.yml, straight after these tests.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -29,7 +39,7 @@ printf '%s\\n' "$@" > "$(dirname "$0")/../syft-args"
 for arg in "$@"; do
   case "$arg" in
     cyclonedx-json=*) printf '%s' "\${FAKE_CDX}" > "\${arg#cyclonedx-json=}" ;;
-    spdx-json=*) printf '{"spdxVersion":"SPDX-2.3"}' > "\${arg#spdx-json=}" ;;
+    spdx-json=*) printf '{"spdxVersion":"SPDX-2.3","documentDescribes":["SPDXRef-app"],"packages":[{"SPDXID":"SPDXRef-app","name":"superadmin"}]}' > "\${arg#spdx-json=}" ;;
   esac
 done
 `;
@@ -63,6 +73,12 @@ function fakeRoot({ modules = PROD_MODULES, syft = true, curl = FAILING_CURL } =
     writeFileSync(path.join(root, dir, 'package.json'), JSON.stringify({ dependencies }));
   };
   manifest('apps/admin', { '@superadmin/database': 'workspace:^', next: '16.3.5' });
+  for (const file of ['Cargo.toml', 'Cargo.lock', 'src']) {
+    symlinkSync(
+      path.resolve(import.meta.dirname, '../../apps/admin', file),
+      path.join(root, 'apps/admin', file)
+    );
+  }
   manifest('packages/database', { '@prisma/client': '^7.10.0', pg: '^8.16.3' });
   // A directory with no package.json is not a workspace package and is skipped.
   mkdirSync(path.join(root, 'packages', 'no-manifest'));
@@ -74,6 +90,7 @@ function fakeRoot({ modules = PROD_MODULES, syft = true, curl = FAILING_CURL } =
 function cdx(names, files = names.map((name) => `/node_modules/${name}/package.json`)) {
   return JSON.stringify({
     bomFormat: 'CycloneDX',
+    metadata: { component: { 'bom-ref': 'app' } },
     components: [
       ...names.map((name) => ({ type: 'library', name })),
       ...files.map((name) => ({ type: 'file', name })),
@@ -124,15 +141,105 @@ test('a node_modules with devDependencies is refused before anything is cataloge
   assert.equal(existsSync(path.join(root, '.security-tools', 'syft-args')), false);
 });
 
+function checkRelease(root, cdx, spdx) {
+  const built = readFileSync(path.join(root, 'compiled'));
+  const addon = path.join(root, 'superadmin.node');
+  assert.deepEqual(readFileSync(addon), built);
+  const digest = createHash('sha256').update(built).digest('hex');
+  assert.equal(typeof createRequire(import.meta.url)(addon).publicHealth, 'function');
+
+  const target = spawnSync('rustc', ['-vV'], {
+    cwd: path.resolve(import.meta.dirname, '../../apps/admin'),
+    encoding: 'utf8',
+  });
+  assert.equal(target.status, 0);
+  const host = /^host: (.+)$/m.exec(target.stdout)[1];
+  function find(name) {
+    const components = cdx.components.filter((c) => c.name === name);
+    const packages = spdx.packages.filter((p) => p.name === name);
+    assert.equal(components.length, 1, name);
+    assert.equal(packages.length, 1, name);
+    const [component] = components;
+    const [pkg] = packages;
+    assert.ok(component.version);
+    assert.equal(component.version, pkg.versionInfo);
+    return { component, pkg };
+  }
+  const { component, pkg } = find('superadmin.node');
+  assert.deepEqual(component.hashes, [{ alg: 'SHA-256', content: digest }]);
+  assert.deepEqual(pkg.checksums, [{ algorithm: 'SHA256', checksumValue: digest }]);
+  assert.equal(pkg.packageFileName, '.next/server/superadmin.node');
+  assert.equal(pkg.sourceInfo, `Rust target: ${host}`);
+  assert.deepEqual(component.properties, [
+    { name: 'target', value: host },
+    { name: 'path', value: pkg.packageFileName },
+  ]);
+  for (const name of ['neon-macros', 'serde_derive', 'syn', 'windows-link', 'wasi']) {
+    assert.ok(!cdx.components.some((c) => c.purl?.startsWith(`pkg:cargo/${name}@`)));
+    assert.ok(!spdx.packages.some((p) => p.name === name));
+  }
+  for (const [from, to] of [
+    ['app', 'superadmin.node'],
+    ['superadmin.node', 'neon'],
+    ['superadmin.node', 'regex'],
+    ['superadmin.node', 'serde'],
+    ['superadmin.node', 'serde_json'],
+    ['neon', 'serde_json'],
+    ['serde_json', 'memchr'],
+    ['regex', 'memchr'],
+  ]) {
+    const parent = from === 'app' ? null : find(from);
+    const child = find(to);
+    const ref = parent?.component['bom-ref'] ?? 'app';
+    const id = parent?.pkg.SPDXID ?? 'SPDXRef-app';
+    assert.ok(
+      cdx.dependencies.some(
+        (d) => d.ref === ref && d.dependsOn.includes(child.component['bom-ref'])
+      ),
+      `${from} -> ${to}`
+    );
+    assert.ok(
+      spdx.relationships.some(
+        (r) =>
+          r.spdxElementId === id &&
+          r.relationshipType === 'DEPENDS_ON' &&
+          r.relatedSpdxElement === child.pkg.SPDXID
+      ),
+      `${from} -> ${to}`
+    );
+  }
+}
+
 test('a production install writes both formats for the deployed commit', (t) => {
   const root = fakeRoot();
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { status, stdout, output } = run(root);
+  const bin = path.join(root, '.security-tools', 'bin');
+  writeFileSync(
+    path.join(bin, 'sha256sum'),
+    `#!/bin/sh
+set -eu
+export PATH="$ORIGINAL_PATH"
+case "$1" in
+  */libsuperadmin.so|*/libsuperadmin.dylib) cp "$1" "$SBOM_REPO_ROOT/compiled" ;;
+  */.next/server/superadmin.node) cp "$1" "$SBOM_REPO_ROOT/superadmin.node" ;;
+esac
+if command -v sha256sum >/dev/null; then exec sha256sum "$@"; fi
+exec shasum -a 256 "$@"
+`,
+    { mode: 0o755 }
+  );
+  const { status, stdout, output } = run(root, {
+    PATH: `${bin}:${process.env.PATH}`,
+    ORIGINAL_PATH: process.env.PATH,
+  });
   assert.equal(status, 0, output);
   const cdxFile = path.join(root, 'security', 'sbom', 'superadmin.cdx.json');
   const spdxFile = path.join(root, 'security', 'sbom', 'superadmin.spdx.json');
-  assert.equal(JSON.parse(readFileSync(cdxFile, 'utf8')).bomFormat, 'CycloneDX');
-  assert.equal(JSON.parse(readFileSync(spdxFile, 'utf8')).spdxVersion, 'SPDX-2.3');
+  const cdxReport = JSON.parse(readFileSync(cdxFile, 'utf8'));
+  const spdxReport = JSON.parse(readFileSync(spdxFile, 'utf8'));
+  assert.equal(cdxReport.bomFormat, 'CycloneDX');
+  assert.equal(spdxReport.spdxVersion, 'SPDX-2.3');
+  checkRelease(root, cdxReport, spdxReport);
   assert.match(stdout, /SBOM lists 3 packages,/);
   assert.match(stdout, new RegExp(`SBOMs written for ${SHA}`));
 
@@ -151,6 +258,7 @@ test('a scoped runtime dependency encoded as group and name still counts', (t) =
   const root = fakeRoot();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const FAKE_CDX = JSON.stringify({
+    metadata: { component: { 'bom-ref': 'app' } },
     components: [
       { type: 'library', name: 'next' },
       { type: 'library', group: '@prisma', name: 'client' },

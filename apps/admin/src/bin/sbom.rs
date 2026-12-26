@@ -1,3 +1,6 @@
+#[path = "sbom/native.rs"]
+mod native;
+
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -366,6 +369,7 @@ fn generate() -> Outcome<()> {
         .arg("-o")
         .arg(prefixed("spdx-json=", &spdx)))?;
     verify(&root, &cdx)?;
+    native::include(&root.join("apps/admin"), &cdx, &spdx).map_err(fail)?;
     println!(
         "SBOMs written for {}: {} and {}",
         version.to_string_lossy(),

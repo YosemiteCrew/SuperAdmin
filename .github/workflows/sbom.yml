@@ -20,6 +20,7 @@ on:
       - apps/admin/Cargo.lock
       - apps/admin/rust-toolchain.toml
       - apps/admin/src/bin/sbom.rs
+      - apps/admin/src/bin/sbom/**
       - apps/admin/tests/sbom.rs
   workflow_dispatch: {}
 
