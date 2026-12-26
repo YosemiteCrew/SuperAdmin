@@ -6,7 +6,7 @@ import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 
 import { ensureSuperTokensInit } from '@/app/config/backend';
 import { logger } from '@/app/lib/logger';
-import { auditPage, auditSearch, historyFromRow, historyToPublicEvent } from '@/app/lib/native';
+import { auditPage, auditWhere, historyFromRow, historyToPublicEvent } from '@/app/lib/native';
 
 import { buildAuditEvent, isValidAuditEvent } from './audit';
 import { GENESIS_HASH, hashAuditEvent, verifyChain } from './chain';
@@ -41,7 +41,7 @@ type AuditRow = {
   hash: string;
 };
 
-type AuditWhere = {
+export type AuditWhere = {
   action?: string;
   at?: { gte?: Date; lte?: Date };
   OR?: Array<{
@@ -62,30 +62,6 @@ function fromRow(row: AuditRow): StoredAuditEvent {
 
 function toPublicEvent(event: StoredAuditEvent): AuditEvent {
   return historyToPublicEvent(event);
-}
-
-function buildAuditWhere(options: AuditFilterOptions): AuditWhere {
-  const search = auditSearch(options.search ?? '');
-  return {
-    ...(options.action && options.action !== 'all' ? { action: options.action } : {}),
-    ...(typeof options.from === 'number' || typeof options.to === 'number'
-      ? {
-          at: {
-            ...(typeof options.from === 'number' ? { gte: new Date(options.from) } : {}),
-            ...(typeof options.to === 'number' ? { lte: new Date(options.to) } : {}),
-          },
-        }
-      : {}),
-    ...(search
-      ? {
-          OR: [
-            { actorEmail: { contains: search, mode: 'insensitive' as const } },
-            { targetLabel: { contains: search, mode: 'insensitive' as const } },
-            { targetId: { contains: search, mode: 'insensitive' as const } },
-          ],
-        }
-      : {}),
-  };
 }
 
 function emptyAuditPage(hasEvents: boolean): AuditPage {
@@ -260,7 +236,7 @@ export async function getAuditEventPage(
   requestedPage: number
 ): Promise<AuditPage> {
   try {
-    const where = buildAuditWhere(options);
+    const where = auditWhere(options);
     const total = await prisma.auditEvent.count({ where });
     if (total === 0) {
       const hasDatabaseEvents = Boolean(
@@ -291,7 +267,7 @@ export async function getAuditEventPage(
 
 /** Reads every event matching the supplied filters for a complete CSV export. */
 export async function getFilteredAuditEvents(options: AuditFilterOptions): Promise<AuditEvent[]> {
-  const where = buildAuditWhere(options);
+  const where = auditWhere(options);
   const rows = await prisma.auditEvent.findMany({ where, orderBy: { seq: 'desc' } });
   if (rows.length > 0) return rows.map((row) => toPublicEvent(fromRow(row)));
   if (await prisma.auditEvent.findFirst({ select: { id: true } })) return [];

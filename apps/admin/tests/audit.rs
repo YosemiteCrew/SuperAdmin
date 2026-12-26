@@ -1,4 +1,34 @@
-use superadmin::audit::{Filter, page, search_literal};
+use superadmin::audit::{Filter, database_filter, page, search_literal};
+
+#[test]
+fn omits_inactive_database_filters_and_keeps_each_bound_independent() {
+    for action in [None, Some(String::new()), Some("all".into())] {
+        let filter = database_filter(action, " \t\u{feff}", None, None);
+        assert!(filter.action.is_none());
+        assert!(filter.bounds.is_empty());
+        assert!(filter.alternatives.is_none());
+    }
+    let start = database_filter(None, "", Some(0.0), None);
+    assert_eq!(start.bounds, [("gte", 0.0)]);
+    let end = database_filter(None, "", None, Some(-1.0));
+    assert_eq!(end.bounds, [("lte", -1.0)]);
+}
+
+#[test]
+fn combines_case_preserving_literal_alternatives_with_action_and_inclusive_dates() {
+    let filter = database_filter(Some("org.verify".into()), r" Å_b%\c ", Some(0.0), Some(7.0));
+    assert_eq!(filter.action.as_deref(), Some("org.verify"));
+    assert_eq!(filter.bounds, [("gte", 0.0), ("lte", 7.0)]);
+    let literal = serde_json::json!({ "contains": r"Å\_b\%\\c", "mode": "insensitive" });
+    assert_eq!(
+        filter.alternatives,
+        Some(serde_json::json!([
+            { "actorEmail": literal },
+            { "targetLabel": literal },
+            { "targetId": literal }
+        ]))
+    );
+}
 
 #[test]
 fn matches_action_and_both_endpoints_of_the_time_window() {

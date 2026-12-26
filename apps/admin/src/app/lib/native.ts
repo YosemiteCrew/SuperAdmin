@@ -5,6 +5,7 @@ import type { MFAStats } from '@/app/features/analytics';
 import type { OrgNote } from '@/app/features/organizations/notesShared';
 import type { InviteRecord } from '@/app/features/invites/types';
 import type { AuditFilterOptions } from '@/app/features/audit/filter';
+import type { AuditWhere } from '@/app/features/audit/store';
 import type { AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
 import type { ConsentHistoryEntry, SubjectSummary } from '@/app/features/consent/store';
 import type { ConsentSubmission } from '@/app/features/consent/types';
@@ -517,6 +518,7 @@ interface NativeApi {
   businessWait(created: number, now: number): string;
   filterAuditEvents(events: AuditEvent[], options: AuditFilterOptions): AuditEvent[];
   auditSearch(value: string): string;
+  auditWhere(options: AuditFilterOptions): AuditWhere;
   auditPage(
     total: number,
     requested: number,
@@ -700,6 +702,7 @@ export const {
   businessWait,
   filterAuditEvents,
   auditSearch,
+  auditWhere,
   auditPage,
   contactLimits,
   isHoneypotTripped,

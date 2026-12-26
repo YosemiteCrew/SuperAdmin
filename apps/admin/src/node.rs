@@ -3,6 +3,7 @@ mod account_export;
 mod adoption;
 mod ap;
 mod approvals;
+mod audit_query;
 mod businesses;
 mod campaign;
 mod caseload;

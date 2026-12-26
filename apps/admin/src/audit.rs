@@ -1,4 +1,5 @@
 use crate::trim;
+use serde_json::{Value, json};
 
 pub struct Filter {
     action: Option<String>,
@@ -39,6 +40,34 @@ pub fn search_literal(value: &str) -> String {
         result.push(ch);
     }
     result
+}
+
+pub struct DatabaseFilter {
+    pub action: Option<String>,
+    pub bounds: Vec<(&'static str, f64)>,
+    pub alternatives: Option<Value>,
+}
+
+pub fn database_filter(
+    action: Option<String>,
+    search: &str,
+    from: Option<f64>,
+    to: Option<f64>,
+) -> DatabaseFilter {
+    let bounds = [("gte", from), ("lte", to)]
+        .into_iter()
+        .filter_map(|(name, time)| time.map(|value| (name, value)))
+        .collect();
+    let search = search_literal(search);
+    let alternatives = (!search.is_empty()).then(|| {
+        let literal = json!({ "contains": search, "mode": "insensitive" });
+        json!([{ "actorEmail": literal }, { "targetLabel": literal }, { "targetId": literal }])
+    });
+    DatabaseFilter {
+        action: action.filter(|value| !value.is_empty() && value != "all"),
+        bounds,
+        alternatives,
+    }
 }
 
 pub struct Page {

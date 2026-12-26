@@ -427,6 +427,34 @@ describe('audit readers', () => {
     });
   });
 
+  it('uses the same literal search and inclusive dates for a page and a full export', async () => {
+    countMock.mockResolvedValue(26);
+    findManyMock.mockResolvedValue([row()]);
+    const options = { action: 'all' as const, search: ' \uFEFFÅ_b%\\c ', from: 0, to: 86400000 };
+    const match = { contains: 'Å\\_b\\%\\\\c', mode: 'insensitive' };
+    const where = {
+      at: { gte: new Date(0), lte: new Date(86400000) },
+      OR: [{ actorEmail: match }, { targetLabel: match }, { targetId: match }],
+    };
+
+    await getAuditEventPage(options, 2);
+    await getFilteredAuditEvents(options);
+
+    expect(countMock.mock.calls).toStrictEqual([[{ where }]]);
+    expect(findManyMock.mock.calls).toStrictEqual([
+      [{ where, orderBy: { seq: 'desc' }, skip: 25, take: 25 }],
+      [{ where, orderBy: { seq: 'desc' } }],
+    ]);
+  });
+
+  it('omits empty conditions and propagates an export read failure without legacy fallback', async () => {
+    const failure = new Error('unavailable');
+    findManyMock.mockRejectedValueOnce(failure);
+    await expect(getFilteredAuditEvents({ action: 'all', search: '\t \n' })).rejects.toBe(failure);
+    expect(findManyMock.mock.calls).toStrictEqual([[{ where: {}, orderBy: { seq: 'desc' } }]]);
+    expect(getUserMetadataMock).not.toHaveBeenCalled();
+  });
+
   it('does not export stale legacy rows when the database has non-matching rows', async () => {
     databaseFindFirstMock.mockResolvedValue({ id: 'stored' });
     getUserMetadataMock.mockResolvedValue({ metadata: { events: [event({ id: 'legacy' })] } });
