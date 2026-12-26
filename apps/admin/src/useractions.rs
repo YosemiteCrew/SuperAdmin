@@ -45,6 +45,7 @@ pub enum Outcome {
     Granted { ok: bool, already_held: bool },
     Permission { allowed: bool },
     Removed { ok: bool, held: bool },
+    AdminRemoved { ok: bool, held: bool },
     Bundle { found: bool },
 }
 
@@ -109,7 +110,7 @@ impl Outcome {
                     Plan::Stop
                 };
             }
-            Removed { ok, held } => ("role.revoke", *ok && *held),
+            Removed { ok, held } | AdminRemoved { ok, held } => ("role.revoke", *ok && *held),
             Bundle { found: true } => ("user.data_export", true),
         };
         let mut effects = Vec::new();
@@ -122,6 +123,9 @@ impl Outcome {
         // An unchanged disable still retries a previously failed revocation.
         if matches!(self, Disabled { .. }) {
             effects.push(Effect::RevokeAll);
+        }
+        if matches!(self, AdminRemoved { .. }) {
+            effects.push(Effect::Refresh { path: "/admins" });
         }
         if matches!(self, Bundle { .. }) {
             effects.push(Effect::Download { indent: 2 });

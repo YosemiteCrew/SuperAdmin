@@ -146,7 +146,7 @@ type UserOutcome =
   | { kind: 'mfa'; removed: boolean; sessions: boolean }
   | { kind: 'granted'; ok: boolean; alreadyHeld: boolean }
   | { kind: 'permission'; allowed: boolean }
-  | { kind: 'removed'; ok: boolean; held: boolean }
+  | { kind: 'removed' | 'adminRemoved'; ok: boolean; held: boolean }
   | { kind: 'bundle'; found: boolean };
 
 type UserEffect =

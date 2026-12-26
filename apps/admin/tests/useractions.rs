@@ -199,6 +199,29 @@ fn role_requires_permission_and_actual_change() {
 }
 
 #[test]
+fn list_role_removal_refreshes_both_views_after_any_event() {
+    let list = || Refresh { path: "/admins" };
+    for (ok, held) in [(false, true), (true, false), (false, false)] {
+        assert_eq!(
+            AdminRemoved { ok, held }.plan(),
+            Complete {
+                effects: vec![list(), DETAIL]
+            }
+        );
+    }
+    assert_eq!(
+        AdminRemoved {
+            ok: true,
+            held: true
+        }
+        .plan(),
+        Complete {
+            effects: vec![audit("role.revoke"), list(), DETAIL]
+        }
+    );
+}
+
+#[test]
 fn download_follows_audit_only_for_present_bundle() {
     assert_eq!(Bundle { found: false }.plan(), Plan::Stop);
     assert_eq!(
