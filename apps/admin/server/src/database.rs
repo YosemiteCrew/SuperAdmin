@@ -1,0 +1,222 @@
+use crate::Probe;
+use deadpool_postgres::{Manager, Pool};
+use native_tls::{Certificate, TlsConnector};
+use percent_encoding::percent_decode_str;
+use postgres_native_tls::MakeTlsConnector;
+use std::io::{self, Write};
+use std::time::Duration;
+use tokio_postgres::{Config, config::SslMode};
+use url::Url;
+
+const TIMEOUT: Duration = Duration::from_secs(5);
+const CAPACITY: usize = 5;
+const SUPABASE_CA: &[u8] = b"-----BEGIN CERTIFICATE-----
+MIIDxDCCAqygAwIBAgIUbLxMod62P2ktCiAkxnKJwtE9VPYwDQYJKoZIhvcNAQEL
+BQAwazELMAkGA1UEBhMCVVMxEDAOBgNVBAgMB0RlbHdhcmUxEzARBgNVBAcMCk5l
+dyBDYXN0bGUxFTATBgNVBAoMDFN1cGFiYXNlIEluYzEeMBwGA1UEAwwVU3VwYWJh
+c2UgUm9vdCAyMDIxIENBMB4XDTIxMDQyODEwNTY1M1oXDTMxMDQyNjEwNTY1M1ow
+azELMAkGA1UEBhMCVVMxEDAOBgNVBAgMB0RlbHdhcmUxEzARBgNVBAcMCk5ldyBD
+YXN0bGUxFTATBgNVBAoMDFN1cGFiYXNlIEluYzEeMBwGA1UEAwwVU3VwYWJhc2Ug
+Um9vdCAyMDIxIENBMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqQXW
+QyHOB+qR2GJobCq/CBmQ40G0oDmCC3mzVnn8sv4XNeWtE5XcEL0uVih7Jo4Dkx1Q
+DmGHBH1zDfgs2qXiLb6xpw/CKQPypZW1JssOTMIfQppNQ87K75Ya0p25Y3ePS2t2
+GtvHxNjUV6kjOZjEn2yWEcBdpOVCUYBVFBNMB4YBHkNRDa/+S4uywAoaTWnCJLUi
+cvTlHmMw6xSQQn1UfRQHk50DMCEJ7Cy1RxrZJrkXXRP3LqQL2ijJ6F4yMfh+Gyb4
+O4XajoVj/+R4GwywKYrrS8PrSNtwxr5StlQO8zIQUSMiq26wM8mgELFlS/32Uclt
+NaQ1xBRizkzpZct9DwIDAQABo2AwXjALBgNVHQ8EBAMCAQYwHQYDVR0OBBYEFKjX
+uXY32CztkhImng4yJNUtaUYsMB8GA1UdIwQYMBaAFKjXuXY32CztkhImng4yJNUt
+aUYsMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBAB8spzNn+4VU
+tVxbdMaX+39Z50sc7uATmus16jmmHjhIHz+l/9GlJ5KqAMOx26mPZgfzG7oneL2b
+VW+WgYUkTT3XEPFWnTp2RJwQao8/tYPXWEJDc0WVQHrpmnWOFKU/d3MqBgBm5y+6
+jB81TU/RG2rVerPDWP+1MMcNNy0491CTL5XQZ7JfDJJ9CCmXSdtTl4uUQnSuv/Qx
+Cea13BX2ZgJc7Au30vihLhub52De4P/4gonKsNHYdbWjg7OWKwNv/zitGDVDB9Y2
+CMTyZKG3XEu5Ghl1LEnI3QmEKsqaCLv12BnVjbkSeZsMnevJPs1Ye6TjjJwdik5P
+o/bKiIz+Fq8=
+-----END CERTIFICATE-----
+";
+
+pub struct Database(Pool);
+
+fn decode(s: &str) -> Option<String> {
+    percent_decode_str(s)
+        .decode_utf8()
+        .ok()
+        .map(|v| v.into_owned())
+}
+
+fn destination(url: &Url) -> Option<(String, bool)> {
+    if !matches!(url.scheme(), "postgres" | "postgresql") || url.fragment().is_some() {
+        return None;
+    }
+    let mut hosts = url.query_pairs().filter(|(k, _)| k == "host");
+    let name = match hosts.next() {
+        Some((_, v)) if !v.is_empty() => v.into_owned(),
+        _ => decode(url.host_str()?)?,
+    };
+    if hosts.next().is_some() {
+        return None;
+    }
+    let name = name.strip_suffix('.').unwrap_or(&name).to_ascii_lowercase();
+    let host = match url::Host::parse(&name).ok()? {
+        url::Host::Domain(domain)
+            if domain.split('.').all(|s| {
+                !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            }) =>
+        {
+            domain
+        }
+        url::Host::Ipv4(ip) => ip.to_string(),
+        url::Host::Ipv6(ip) => ip.to_string(),
+        _ => return None,
+    };
+    let pinned = host.ends_with(".supabase.com") || host.ends_with(".supabase.co");
+    Some((host, pinned))
+}
+
+impl Database {
+    pub fn open(input: &str) -> Option<Self> {
+        let url = Url::parse(input).ok()?;
+        let (host, pinned) = destination(&url)?;
+        let mut tls = TlsConnector::builder();
+        if pinned {
+            tls.disable_built_in_roots(true)
+                .add_root_certificate(Certificate::from_pem(SUPABASE_CA).ok()?);
+        }
+        let mut config = Config::new();
+        config
+            .host(&host)
+            .port(url.port().unwrap_or(5432))
+            .connect_timeout(TIMEOUT)
+            .ssl_mode(SslMode::Require);
+        if !url.username().is_empty() {
+            config.user(decode(url.username())?);
+        }
+        if let Some(password) = url.password() {
+            config.password(decode(password)?);
+        }
+        if let Some(db) = url.path().strip_prefix('/').filter(|db| !db.is_empty()) {
+            config.dbname(decode(db)?);
+        }
+        for (key, value) in url.query_pairs() {
+            match key.as_ref() {
+                "host" | "schema" | "sslmode" | "ssl" => {}
+                "application_name" => {
+                    config.application_name(value.into_owned());
+                }
+                _ if pinned && key.to_ascii_lowercase().starts_with("ssl") => {}
+                _ => return None,
+            }
+        }
+        let manager = Manager::new(config, MakeTlsConnector::new(tls.build().ok()?));
+        Pool::builder(manager)
+            .max_size(CAPACITY)
+            .build()
+            .ok()
+            .map(Self)
+    }
+}
+
+#[derive(Debug)]
+enum ProbeFailure {
+    Connection,
+    Query,
+    Timeout,
+}
+
+fn report(result: Result<(), ProbeFailure>, mut log: impl Write) -> bool {
+    if let Err(stage) = result {
+        let _ = writeln!(log, "[health] database probe failed: {stage:?}");
+        return false;
+    }
+    true
+}
+
+impl Probe for Database {
+    async fn ready(&self) -> bool {
+        let result = tokio::time::timeout(TIMEOUT, async {
+            let client = self.0.get().await.map_err(|_| ProbeFailure::Connection)?;
+            client
+                .query_one("SELECT 1", &[])
+                .await
+                .map_err(|_| ProbeFailure::Query)?;
+            Ok(())
+        })
+        .await
+        .unwrap_or(Err(ProbeFailure::Timeout));
+        report(result, io::stderr().lock())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_only_the_failed_stage_and_keeps_the_probe_result() {
+        let mut log = Vec::new();
+        assert!(report(Ok(()), &mut log));
+        assert!(log.is_empty());
+        for (error, stage) in [
+            (ProbeFailure::Connection, "Connection"),
+            (ProbeFailure::Query, "Query"),
+            (ProbeFailure::Timeout, "Timeout"),
+        ] {
+            assert!(!report(Err(error), &mut log));
+            assert_eq!(
+                log,
+                format!("[health] database probe failed: {stage}\n").as_bytes()
+            );
+            log.clear();
+        }
+        assert!(!report(Err(ProbeFailure::Timeout), &mut [][..]));
+    }
+
+    #[test]
+    fn host_selection_and_trust() {
+        for (uri, expected, pin) in [
+            (
+                "postgres://local/db?host=Pool.Supabase.com.&sslmode=disable&schema=superadmin",
+                "pool.supabase.com",
+                true,
+            ),
+            (
+                "postgres://db%2Esupabase.co/db?sslrootcert=ignored",
+                "db.supabase.co",
+                true,
+            ),
+            (
+                "postgres://db.supabase.co/db?host=other.invalid",
+                "other.invalid",
+                false,
+            ),
+            (
+                "postgres://db.supabase.co.invalid/db",
+                "db.supabase.co.invalid",
+                false,
+            ),
+            ("postgresql://[::1]/db?application_name=probe", "::1", false),
+        ] {
+            assert_eq!(
+                destination(&Url::parse(uri).unwrap()),
+                Some((expected.into(), pin))
+            );
+            assert!(Database::open(uri).is_some());
+        }
+        for invalid in [
+            "",
+            "https://db.invalid",
+            "postgres:///db",
+            "postgres://%FF/db",
+            "postgres://%FF@db/db",
+            "postgres://user:%FF@db/db",
+            "postgres://db/%FF",
+            "postgres://db?host=a&host=b",
+            "postgres://db?host=%2Ftmp",
+            "postgres://db?host=bad_name",
+            "postgres://db?hostaddr=other",
+            "postgres://db?sslrootcert=ignored",
+        ] {
+            assert!(Database::open(invalid).is_none());
+        }
+    }
+}

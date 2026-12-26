@@ -67,6 +67,15 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
 
+      - name: Check standalone HTTP service
+        working-directory: apps/admin/server
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked
+
       - name: Check submission and download behavior
         if: github.event_name == 'pull_request'
         working-directory: apps/admin
@@ -74,7 +83,7 @@ jobs:
           BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          if git diff --quiet "$BASE_COMMIT"...HEAD -- Cargo.toml Cargo.lock 'src/*.rs' tests; then
+          if git diff --quiet "$BASE_COMMIT"...HEAD -- Cargo.toml Cargo.lock 'src/*.rs' tests server; then
             exit 0
           fi
           cargo install cargo-mutants --locked --version 27.1.0 --debug --jobs 2
@@ -99,6 +108,10 @@ jobs:
             --file src/organizationpage.rs --file src/publicintake.rs --file src/analyticspage.rs --file src/crmpages.rs \
             --file src/settingspage.rs --file src/orgdetail.rs --file src/userpages.rs --file src/consentpages.rs \
             --file src/auditchain.rs --file src/invitepages.rs --file src/accountpolicy.rs --file src/shellpages.rs
+          if ! git diff --quiet "$BASE_COMMIT"...HEAD -- server; then
+            cd server
+            cargo mutants --jobs 2 --jobserver-tasks 2 --cargo-arg=--locked --file 'src/*.rs'
+          fi
 
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs

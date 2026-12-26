@@ -1,0 +1,25 @@
+[package]
+name = "admin-server"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+superadmin = { path = "..", default-features = false }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+deadpool-postgres = "0.14"
+native-tls = "0.2"
+percent-encoding = "2"
+postgres-native-tls = "0.5"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net"] }
+tokio-postgres = "0.7"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[lints.rust]
+unsafe_code = "forbid"

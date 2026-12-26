@@ -1,0 +1,228 @@
+mod database;
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, Method, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::any,
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use chrono::{DateTime, SecondsFormat, Utc};
+pub use database::Database;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+use subtle::ConstantTimeEq;
+use superadmin::health::public_health;
+use uuid::Uuid;
+
+pub trait Probe: Send + Sync + 'static {
+    fn ready(&self) -> impl Future<Output = bool> + Send;
+}
+
+pub struct Settings {
+    environment: String,
+    expected: Option<[u8; 32]>,
+    contact: bool,
+    consent: bool,
+    build: Option<String>,
+}
+
+impl Settings {
+    pub fn new(
+        environment: String,
+        credentials: Option<&str>,
+        contact: bool,
+        consent: bool,
+        build: Option<&str>,
+    ) -> Self {
+        let expected = credentials
+            .filter(|s| {
+                !s.contains(['\r', '\n'])
+                    && s.split_once(':')
+                        .is_some_and(|(user, password)| !user.is_empty() && !password.is_empty())
+            })
+            .map(|s| Sha256::digest(format!("Basic {}", STANDARD.encode(s))).into());
+        let build = build
+            .map(|s| {
+                s.trim_matches(|c: char| c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace()))
+            })
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        Self {
+            environment,
+            expected,
+            contact,
+            consent,
+            build,
+        }
+    }
+
+    fn production(&self) -> bool {
+        self.environment == "production"
+    }
+
+    fn refusal(&self, headers: &HeaderMap) -> Option<Response> {
+        let Some(expected) = self.expected else {
+            return self
+                .production()
+                .then(|| StatusCode::SERVICE_UNAVAILABLE.into_response());
+        };
+        let mut values = headers.get_all(header::AUTHORIZATION).iter();
+        if let Some(value) = values.next()
+            && values.next().is_none()
+            && bool::from(expected.ct_eq(&Sha256::digest(value.as_bytes())))
+        {
+            return None;
+        }
+        Some(
+            (
+                StatusCode::UNAUTHORIZED,
+                [(header::WWW_AUTHENTICATE, "Basic realm=\"Login\"")],
+            )
+                .into_response(),
+        )
+    }
+}
+
+#[derive(Serialize)]
+struct Reason {
+    name: &'static str,
+    code: &'static str,
+}
+#[derive(Serialize)]
+struct Intake {
+    contact: &'static str,
+    consent: &'static str,
+}
+#[derive(Serialize)]
+struct Payload<'a> {
+    status: &'static str,
+    database: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<Reason>,
+    intake: Intake,
+    uptime: i64,
+    timestamp: String,
+    env: &'a str,
+    #[serde(rename = "buildSha")]
+    build_sha: Option<&'a str>,
+}
+
+struct Service<P, C> {
+    settings: Settings,
+    probe: P,
+    clock: C,
+    start: i64,
+}
+
+impl<P: Probe, C: Fn() -> DateTime<Utc>> Service<P, C> {
+    async fn handle(&self, method: Method, headers: &HeaderMap) -> Response {
+        if method != Method::GET {
+            if let Some(response) = self.settings.refusal(headers) {
+                return response;
+            }
+            if method == Method::OPTIONS {
+                return (
+                    StatusCode::NO_CONTENT,
+                    [(header::ALLOW, "GET, HEAD, OPTIONS")],
+                )
+                    .into_response();
+            }
+            if method != Method::HEAD {
+                return StatusCode::METHOD_NOT_ALLOWED.into_response();
+            }
+        }
+        let up = self.probe.ready().await;
+        let s = &self.settings;
+        let health = public_health(
+            up,
+            s.contact,
+            s.consent,
+            self.start as f64,
+            (self.clock)().timestamp_millis() as f64,
+        );
+        let body = Payload {
+            status: health.status,
+            database: health.database,
+            reason: (!up).then_some(Reason {
+                name: "PrismaClientKnownRequestError",
+                code: "P2010",
+            }),
+            intake: Intake {
+                contact: health.contact,
+                consent: health.consent,
+            },
+            uptime: health.uptime as i64,
+            timestamp: (self.clock)().to_rfc3339_opts(SecondsFormat::Millis, true),
+            env: &s.environment,
+            build_sha: s.build.as_deref(),
+        };
+        (
+            StatusCode::from_u16(health.http_status).expect("valid health status"),
+            [(header::CACHE_CONTROL, "no-store, max-age=0")],
+            Json(body),
+        )
+            .into_response()
+    }
+}
+
+pub fn router<P: Probe, C: Fn() -> DateTime<Utc> + Send + Sync + 'static>(
+    settings: Settings,
+    probe: P,
+    clock: C,
+) -> Router {
+    let start = clock().timestamp_millis();
+    let service = Arc::new(Service {
+        settings,
+        probe,
+        clock,
+        start,
+    });
+    let handler = |State(s): State<Arc<Service<P, C>>>, method: Method, headers: HeaderMap| async move {
+        let mut response = s.handle(method, &headers).await;
+        secure(response.headers_mut(), s.settings.production());
+        response
+    };
+    Router::new()
+        .route("/api/health", any(handler))
+        .with_state(service)
+}
+
+fn secure(headers: &mut HeaderMap, production: bool) {
+    for (name, value) in [
+        ("x-robots-tag", "noindex, nofollow"),
+        ("x-dns-prefetch-control", "on"),
+        ("x-frame-options", "SAMEORIGIN"),
+        ("x-content-type-options", "nosniff"),
+        ("referrer-policy", "strict-origin-when-cross-origin"),
+        (
+            "permissions-policy",
+            "camera=(), microphone=(), geolocation=(), autoplay=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), interest-cohort=()",
+        ),
+        ("cross-origin-opener-policy", "same-origin-allow-popups"),
+        ("cross-origin-resource-policy", "same-origin"),
+    ] {
+        headers.insert(name, header::HeaderValue::from_static(value));
+    }
+    let nonce = STANDARD.encode(Uuid::new_v4().to_string());
+    let (eval, ws, upgrade) = if production {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            header::HeaderValue::from_static("max-age=63072000; includeSubDomains; preload"),
+        );
+        ("", "", "; upgrade-insecure-requests")
+    } else {
+        (" 'unsafe-eval'", " ws://localhost:* wss://localhost:*", "")
+    };
+    let policy = format!(
+        "default-src 'self'; script-src 'self' 'nonce-{nonce}' 'strict-dynamic'{eval}; \
+        style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://api.fontshare.com; \
+        img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com https://cdn.fontshare.com; \
+        connect-src 'self'{ws}; frame-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'{upgrade}"
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        policy.parse().expect("valid policy"),
+    );
+}

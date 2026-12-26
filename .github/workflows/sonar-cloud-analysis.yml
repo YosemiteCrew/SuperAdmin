@@ -125,6 +125,26 @@ jobs:
             ../../scripts/ci/sbom.test.mjs
           cargo llvm-cov report --object native/index.node --fail-under-lines 95 --lcov --output-path coverage/rust.lcov
 
+      - name: Measure standalone HTTP service
+        working-directory: apps/admin/server
+        env:
+          CARGO_BUILD_JOBS: 2
+          RUSTFLAGS: -Cllvm-args=-runtime-counter-relocation
+        run: |
+          set -eo pipefail
+          cargo llvm-cov show-env --sh > "$RUNNER_TEMP/server-coverage-env"
+          source "$RUNNER_TEMP/server-coverage-env"
+          export LLVM_PROFILE_FILE="$PWD/target/server-%p%c.profraw"
+          cargo test --locked --lib --tests
+          cargo llvm-cov report --fail-under-lines 95 --fail-under-functions 95 --fail-under-regions 95 \
+            --lcov --output-path ../coverage/server.lcov
+          cargo llvm-cov report --json --summary-only | jq -e --args '
+            [.data[].files[]] as $files |
+            all($ARGS.positional[]; . as $source |
+              any($files[]; .filename == $source and
+                (.summary | [.lines, .functions, .regions] | all(.percent >= 95))))
+          ' "$PWD"/src/*.rs
+
       - name: Sonar Scan
         uses: SonarSource/sonarqube-scan-action@ba9859eae8dd6bd29e412f25ddbbef3d032000f4 # v8.2.2
         with:
