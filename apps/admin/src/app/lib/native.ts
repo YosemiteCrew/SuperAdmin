@@ -6,7 +6,7 @@ import type { OrgNote } from '@/app/features/organizations/notesShared';
 import type { InviteRecord, InviteStatus } from '@/app/features/invites/types';
 import type { AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditWhere } from '@/app/features/audit/store';
-import type { AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
+import type { AuditAction, AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
 import type { ConsentHistoryEntry, SubjectSummary } from '@/app/features/consent/store';
 import type { ConsentSubmission } from '@/app/features/consent/types';
 import type { ContactRequestView, RequestStatus } from '@/app/features/contact/store';
@@ -113,6 +113,40 @@ export type BulkUserTarget = { id: string; step: BulkUserStep };
 
 type InviteFailure = { error: string };
 type TrimField = (value: string) => string;
+
+type UserAction =
+  | 'disable'
+  | 'enable'
+  | 'verify'
+  | 'unverify'
+  | 'revokeSession'
+  | 'revokeAll'
+  | 'resetMfa'
+  | 'grant'
+  | 'revoke'
+  | 'export';
+
+type UserOutcome =
+  | { kind: 'bootstrap'; protected: boolean }
+  | { kind: 'disabled'; changed: boolean }
+  | { kind: 'metadata'; numeric: boolean }
+  | { kind: 'email'; verified: boolean; changed: boolean }
+  | { kind: 'session'; found: boolean }
+  | { kind: 'revoked'; revoked: boolean }
+  | { kind: 'sessions'; count: number }
+  | { kind: 'mfa'; removed: boolean; sessions: boolean }
+  | { kind: 'granted'; ok: boolean; alreadyHeld: boolean }
+  | { kind: 'permission'; allowed: boolean }
+  | { kind: 'removed'; ok: boolean; held: boolean }
+  | { kind: 'bundle'; found: boolean };
+
+type UserEffect =
+  | { kind: 'enable' }
+  | { kind: 'audit'; action: AuditAction }
+  | { kind: 'revokeAll' }
+  | { kind: 'detail'; prefix: string }
+  | { kind: 'refresh'; path: string }
+  | { kind: 'download'; indent: number };
 
 interface NativeApi {
   apRevocations(): {
@@ -429,6 +463,12 @@ interface NativeApi {
       targetLabel: RequestType | DataRequestStatus;
     };
   };
+  acceptsUserTarget(action: UserAction, value: unknown, actorId: string): value is string;
+  planUserAction(
+    outcome: UserOutcome
+  ):
+    | { kind: 'stop' | 'disable' | 'revokeSession' | 'removeRole' }
+    | { kind: 'complete'; effects: UserEffect[] };
   bulkUserTargets(
     action: BulkUserAction,
     limit: number,
@@ -864,6 +904,8 @@ export const {
   prepareRequestCreation,
   prepareRequestUpdate,
   finishRequestWrite,
+  acceptsUserTarget,
+  planUserAction,
   bulkUserTargets,
   bulkUserNext,
   bulkUserCounts,

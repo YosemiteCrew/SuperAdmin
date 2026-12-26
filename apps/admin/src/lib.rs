@@ -42,6 +42,7 @@ pub mod signout;
 pub mod social;
 pub mod statistics;
 pub mod subject;
+pub mod useractions;
 pub mod users;
 pub mod views;
 

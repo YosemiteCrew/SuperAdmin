@@ -36,6 +36,7 @@ mod signout;
 mod social;
 mod statistics;
 mod subject;
+mod useractions;
 mod views;
 use crate::{audit, consent, contact, csv, organizations, signals, users};
 use neon::prelude::*;
