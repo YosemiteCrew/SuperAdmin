@@ -4,8 +4,23 @@ import type { AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditEvent } from '@/app/features/audit/types';
 import type { ConsentSubmission } from '@/app/features/consent/types';
 import type { ContactSubmission } from '@/app/features/contact/intake';
+import type { OrgFilter } from '@/app/features/organizations/filter';
+import type { SuperAdminOrganization } from '@/app/features/organizations/types';
+import type { VerificationState } from '@/app/features/organizations/verification';
+import type { UserTypeFilter } from '@/app/features/users/filter';
+
+type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
 
 interface NativeApi {
+  userFilter(value: string): UserTypeFilter;
+  userMethods(filter: UserTypeFilter): string[] | null;
+  isMobileAppUser(methods: readonly string[]): boolean;
+  businessState(active: boolean, verified: boolean): VerificationState;
+  organizationFilter(value: string): OrgFilter;
+  matchingOrganizations(rows: Business[], state: OrgFilter, search: string): number[];
+  countOrganizations(rows: Business[]): Record<OrgFilter, number>;
+  approvalOrder(created: number[]): number[];
+  businessWait(created: number, now: number): string;
   filterAuditEvents(events: AuditEvent[], options: AuditFilterOptions): AuditEvent[];
   auditSearch(value: string): string;
   auditPage(
@@ -46,6 +61,15 @@ const load = process.getBuiltinModule('node:module').createRequire(`${process.cw
 const native: NativeApi = load('./native/index.node');
 
 export const {
+  userFilter,
+  userMethods,
+  isMobileAppUser,
+  businessState,
+  organizationFilter,
+  matchingOrganizations,
+  countOrganizations,
+  approvalOrder,
+  businessWait,
   filterAuditEvents,
   auditSearch,
   auditPage,

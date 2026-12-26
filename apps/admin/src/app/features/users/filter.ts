@@ -1,3 +1,7 @@
+import { userFilter, userMethods } from '@/app/lib/native';
+
+export { isMobileAppUser } from '@/app/lib/native';
+
 /**
  * Splits the directory by how an account signs in, which on this deployment is
  * a clean proxy for which product the person uses:
@@ -54,32 +58,10 @@ export function describeRecipeId(recipeId: string): string {
   return RECIPE_ID_LABELS[recipeId] ?? recipeId;
 }
 
-const MOBILE_RECIPE_IDS: readonly string[] = ['passwordless', 'thirdparty'];
-const BUSINESS_RECIPE_IDS: readonly string[] = ['emailpassword'];
-
-const RECIPE_IDS: Readonly<Record<UserTypeFilter, readonly string[] | undefined>> = {
-  all: undefined,
-  mobile: MOBILE_RECIPE_IDS,
-  business: BUSINESS_RECIPE_IDS,
-};
-
-/** Narrows an untrusted query-string value, falling back to "all". */
 export function parseUserTypeFilter(value: string | undefined): UserTypeFilter {
-  return USER_TYPE_FILTERS.includes(value as UserTypeFilter)
-    ? (value as UserTypeFilter)
-    : DEFAULT_USER_TYPE_FILTER;
+  return userFilter(value ?? '');
 }
 
-/**
- * Recipe ids to hand to `getUsersNewestFirst`. `undefined` means "no filter" —
- * an empty array would be sent as an empty `includeRecipeIds` and match nothing.
- */
 export function recipeIdsForUserType(filter: UserTypeFilter): string[] | undefined {
-  const ids = RECIPE_IDS[filter];
-  return ids ? [...ids] : undefined;
-}
-
-/** True when the account's login methods put it on the mobile-app side. */
-export function isMobileAppUser(recipeIds: readonly string[]): boolean {
-  return recipeIds.some((id) => MOBILE_RECIPE_IDS.includes(id));
+  return userMethods(filter) ?? undefined;
 }

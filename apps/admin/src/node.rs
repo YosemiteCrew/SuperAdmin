@@ -1,4 +1,4 @@
-use crate::{audit, consent, contact, csv};
+use crate::{audit, consent, contact, csv, organizations, users};
 use neon::prelude::*;
 use neon::types::extract::Json;
 use serde_json::{Value as Data, json};
@@ -222,4 +222,53 @@ fn audit_page<'cx>(
         output.set(cx, name, number)?;
     }
     Ok(output)
+}
+
+#[neon::export]
+fn business_state(active: bool, verified: bool) -> String {
+    organizations::state(active, verified).into()
+}
+
+#[neon::export]
+fn organization_filter(value: String) -> String {
+    organizations::parse_filter(&value).into()
+}
+
+#[neon::export]
+fn matching_organizations(
+    rows: Json<Vec<organizations::Business>>,
+    state: String,
+    search: String,
+) -> Json<Vec<usize>> {
+    Json(organizations::matching(&rows.0, &state, &search))
+}
+
+#[neon::export]
+fn count_organizations(rows: Json<Vec<organizations::Business>>) -> Json<organizations::Counts> {
+    Json(organizations::counts(&rows.0))
+}
+
+#[neon::export]
+fn approval_order(created: Json<Vec<Option<i64>>>) -> Json<Vec<usize>> {
+    Json(organizations::oldest_first(&created.0))
+}
+
+#[neon::export]
+fn business_wait(created: f64, now: f64) -> String {
+    organizations::waiting_label(created, now)
+}
+
+#[neon::export]
+fn user_filter(value: String) -> String {
+    users::parse_filter(&value).into()
+}
+
+#[neon::export]
+fn user_methods(filter: String) -> Json<Option<&'static [&'static str]>> {
+    Json(users::methods(&filter))
+}
+
+#[neon::export]
+fn is_mobile_app_user(methods: Json<Vec<String>>) -> bool {
+    users::is_mobile(&methods.0)
 }
