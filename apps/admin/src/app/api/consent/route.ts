@@ -4,6 +4,7 @@ import { serverEnv } from '@/app/config/env.server';
 import { parseConsentSubmission } from '@/app/features/consent/intake';
 import { recordConsent } from '@/app/features/consent/store';
 import { guardIntake } from '@/app/lib/intakeGuard';
+import { consentPlan, intakeFinish } from '@/app/lib/native';
 
 /**
  * Consent intake. The mobile/web apps report each banner/preference decision
@@ -25,13 +26,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     guard.body,
     request.headers.get('user-agent') ?? undefined
   );
-  if (!submission) {
-    return NextResponse.json(
-      { message: 'A consentId, a valid source, and at least one category decision are required' },
-      { status: 400 }
-    );
+  const plan = consentPlan(Boolean(submission));
+  if (plan.action === 'respond') {
+    return NextResponse.json(plan.reply.body, { status: plan.reply.status });
   }
+  if (plan.action !== 'append' || !submission) throw new Error('Unexpected consent decision');
 
   await recordConsent(submission);
-  return NextResponse.json({ ok: true });
+  const { body, status } = intakeFinish(false);
+  return NextResponse.json(body, { status });
 }

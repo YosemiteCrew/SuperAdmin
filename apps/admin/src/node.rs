@@ -37,6 +37,7 @@ mod organizationpage;
 mod orgnotes;
 mod privacypages;
 mod profile;
+mod publicintake;
 mod publishing;
 mod recipients;
 mod reels;

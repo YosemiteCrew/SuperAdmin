@@ -42,6 +42,7 @@ pub mod organizations;
 pub mod orgnotes;
 pub mod privacypages;
 pub mod profile;
+pub mod publicintake;
 pub mod publishing;
 pub mod recipients;
 pub mod reels;

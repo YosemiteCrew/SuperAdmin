@@ -153,6 +153,14 @@ export interface OrganizationNavigation {
   environments: Record<ApiEnvironment, string>;
 }
 
+type IntakeReply = { status: number; body: { ok: true } | { message: string } };
+type IntakeResponse = { action: 'respond'; reply: IntakeReply };
+type IntakeGate =
+  | { action: 'limited'; status: 429; message: string }
+  | { action: 'unconfigured'; status: 503 }
+  | { action: 'unauthorized'; status: 401; message: string }
+  | { action: 'read' };
+
 type SubjectRow = { id: string; type: string; subjectEmail: string };
 type SubjectEvent = Parameters<typeof import('@/app/features/audit/store').tryRecordAuditEvent>[0];
 type SubjectCounts = Pick<SubjectErasureReport, 'deleted' | 'retained'>;
@@ -790,6 +798,12 @@ interface NativeApi {
   connectionQuery(codePresent: boolean, statePresent: boolean): string | null;
   connectionLifetime(seconds: number): string | null;
   connectionExpiry(now: number, seconds: number): number;
+  intakeGate(allowed: boolean, configured: () => boolean, matches: () => boolean): IntakeGate;
+  intakeRetrySeconds(remainingMs: number): number;
+  intakeInvalidJson(): IntakeReply;
+  contactPlan(trapped: boolean, valid: boolean): IntakeResponse | { action: 'record' };
+  consentPlan(valid: boolean): IntakeResponse | { action: 'append' };
+  intakeFinish(conflict: boolean): IntakeReply;
   rateWindow(
     now: number,
     oldest: number,
@@ -1414,6 +1428,12 @@ export const {
   connectionQuery,
   connectionLifetime,
   connectionExpiry,
+  intakeGate,
+  intakeRetrySeconds,
+  intakeInvalidJson,
+  contactPlan,
+  consentPlan,
+  intakeFinish,
   rateWindow,
   rateRejection,
   authCacheFallback,

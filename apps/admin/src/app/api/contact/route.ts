@@ -8,6 +8,7 @@ import {
   recordContactSubmission,
 } from '@/app/features/contact/intake';
 import { guardIntake } from '@/app/lib/intakeGuard';
+import { contactPlan, intakeFinish } from '@/app/lib/native';
 
 /**
  * Public contact-us intake. The marketing site's backend forwards each
@@ -28,29 +29,21 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   });
   if (!guard.ok) return guard.response;
 
-  // Silent success for bots: no signal that the honeypot exists, nothing stored.
-  if (isHoneypotTripped(guard.body)) {
-    return NextResponse.json({ ok: true });
+  const trapped = isHoneypotTripped(guard.body);
+  const submission = trapped ? null : parseSubmission(guard.body);
+  const plan = contactPlan(trapped, Boolean(submission));
+  if (plan.action === 'respond') {
+    return NextResponse.json(plan.reply.body, { status: plan.reply.status });
   }
-
-  const submission = parseSubmission(guard.body);
-  if (!submission) {
-    return NextResponse.json(
-      { message: 'A valid email and message are required' },
-      { status: 400 }
-    );
-  }
+  if (plan.action !== 'record' || !submission) throw new Error('Unexpected contact decision');
 
   try {
     await recordContactSubmission(submission);
   } catch (error) {
-    if (error instanceof ContactIntakeConflictError) {
-      return NextResponse.json(
-        { message: 'This submission id is already recorded with different content' },
-        { status: 409 }
-      );
-    }
-    throw error;
+    if (!(error instanceof ContactIntakeConflictError)) throw error;
+    const conflict = intakeFinish(true);
+    return NextResponse.json(conflict.body, { status: conflict.status });
   }
-  return NextResponse.json({ ok: true });
+  const { body, status } = intakeFinish(false);
+  return NextResponse.json(body, { status });
 }

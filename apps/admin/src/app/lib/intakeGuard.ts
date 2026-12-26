@@ -4,6 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { logger } from '@/app/lib/logger';
 import { clientIp } from '@/app/lib/clientIp';
+import { intakeGate, intakeInvalidJson, intakeRetrySeconds } from '@/app/lib/native';
 import { checkRateLimit } from '@/app/lib/rateLimit';
 
 /**
@@ -43,52 +44,49 @@ export async function guardIntake(
   }
 ): Promise<IntakeGuard> {
   const { allowed, resetMs } = checkRateLimit(`${opts.bucket}:${clientIp(request)}`);
-  if (!allowed) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { message: 'Too many requests' },
-        {
-          status: 429,
-          headers: { 'Retry-After': String(Math.ceil((resetMs - Date.now()) / 1000)) },
-        }
-      ),
-    };
-  }
+  const gate = intakeGate(
+    Boolean(allowed),
+    () => Boolean(opts.expectedKey),
+    () => {
+      const presentedKey = request.headers.get(opts.header);
+      return Boolean(presentedKey && keyMatches(presentedKey, opts.expectedKey as string));
+    }
+  );
 
-  // Fail closed: with no key configured the endpoint refuses everything rather
-  // than silently accepting unauthenticated writes.
-  //
-  // Failing closed is only half of the intent. An unconfigured intake refuses
-  // real submissions indefinitely, and until this log line existed it did so
-  // with no trace anywhere: nothing in the platform log, nothing in the panel,
-  // and /api/health still reporting ok because its only probe is the database.
-  // One line per refusal is what makes the loss countable and alertable, which
-  // a permanently degraded health check would not be. The env var is named
-  // because "which value is missing" is the whole of the fix; neither the
-  // expected nor the presented secret is ever logged.
-  if (!opts.expectedKey) {
-    logger.error('Intake refused: not configured', {
-      intake: opts.bucket,
-      envVar: opts.envVar,
-    });
-    return {
-      ok: false,
-      response: NextResponse.json({ message: opts.unconfiguredMessage }, { status: 503 }),
-    };
-  }
-
-  const presentedKey = request.headers.get(opts.header);
-  if (!presentedKey || !keyMatches(presentedKey, opts.expectedKey)) {
-    return { ok: false, response: NextResponse.json({ message: 'Unauthorized' }, { status: 401 }) };
-  }
-
-  try {
-    return { ok: true, body: await request.json() };
-  } catch {
-    return {
-      ok: false,
-      response: NextResponse.json({ message: 'Invalid JSON body' }, { status: 400 }),
-    };
+  switch (gate.action) {
+    case 'limited':
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { message: gate.message },
+          {
+            status: gate.status,
+            headers: { 'Retry-After': String(intakeRetrySeconds(resetMs - Date.now())) },
+          }
+        ),
+      };
+    case 'unconfigured':
+      logger.error('Intake refused: not configured', {
+        intake: opts.bucket,
+        envVar: opts.envVar,
+      });
+      return {
+        ok: false,
+        response: NextResponse.json({ message: opts.unconfiguredMessage }, { status: gate.status }),
+      };
+    case 'unauthorized':
+      return {
+        ok: false,
+        response: NextResponse.json({ message: gate.message }, { status: gate.status }),
+      };
+    case 'read':
+      try {
+        return { ok: true, body: await request.json() };
+      } catch {
+        const { body, status } = intakeInvalidJson();
+        return { ok: false, response: NextResponse.json(body, { status }) };
+      }
+    default:
+      throw new Error('Unexpected intake decision');
   }
 }
