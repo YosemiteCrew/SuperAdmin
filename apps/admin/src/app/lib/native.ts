@@ -64,7 +64,9 @@ interface NativeApi {
 }
 
 const load = process.getBuiltinModule('node:module').createRequire(`${process.cwd()}/package.json`);
-const native: NativeApi = load('./native/index.node');
+const native: NativeApi = load(
+  process.env.NODE_ENV === 'production' ? './.next/server/superadmin.node' : './native/index.node'
+);
 
 export const {
   requestSignals,

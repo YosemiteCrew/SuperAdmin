@@ -1,3 +1,5 @@
+import { copyFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { NextConfig } from 'next';
 import { securityHeaders } from './src/securityHeaders';
 
@@ -27,8 +29,16 @@ const nextConfig: NextConfig = {
   // the CSP is `img-src 'self' data: blob:`, so a host allowed only here would
   // pass the optimizer and still be blocked by the browser. The test in
   // __tests__/config/remoteImages.test.ts fails if the two ever disagree.
+  compiler: {
+    async runAfterProductionCompile({ distDir, projectDir }) {
+      await copyFile(
+        join(projectDir, 'native/index.node'),
+        join(distDir, 'server/superadmin.node')
+      );
+    },
+  },
   outputFileTracingIncludes: {
-    '/*': ['./native/index.node'],
+    '/*': ['./.next/server/superadmin.node'],
   },
   experimental: {
     webpackMemoryOptimizations: true,

@@ -95,6 +95,10 @@ jobs:
       - name: Build
         run: pnpm run build --filter admin
 
+      - name: Check packaged submissions and downloads
+        working-directory: apps/admin
+        run: cargo run --locked --bin check-package -- "$(command -v node)"
+
       - name: Test
         run: pnpm run test --filter admin -- --ci --maxWorkers=2
 
