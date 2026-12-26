@@ -6,7 +6,7 @@ import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 
 import { ensureSuperTokensInit } from '@/app/config/backend';
 import { logger } from '@/app/lib/logger';
-import { auditPage, auditSearch } from '@/app/lib/native';
+import { auditPage, auditSearch, historyFromRow, historyToPublicEvent } from '@/app/lib/native';
 
 import { buildAuditEvent, isValidAuditEvent } from './audit';
 import { GENESIS_HASH, hashAuditEvent, verifyChain } from './chain';
@@ -57,31 +57,11 @@ export interface AuditPage extends Paginated<AuditEvent> {
 }
 
 function fromRow(row: AuditRow): StoredAuditEvent {
-  return {
-    id: row.id,
-    action: row.action as AuditAction,
-    actorId: row.actorId,
-    actorEmail: row.actorEmail,
-    targetType: row.targetType as AuditTargetType,
-    targetId: row.targetId,
-    ...(row.targetLabel ? { targetLabel: row.targetLabel } : {}),
-    at: row.at.getTime(),
-    prevHash: row.prevHash,
-    hash: row.hash,
-  };
+  return historyFromRow(row);
 }
 
 function toPublicEvent(event: StoredAuditEvent): AuditEvent {
-  return {
-    id: event.id,
-    action: event.action,
-    actorId: event.actorId,
-    actorEmail: event.actorEmail,
-    targetType: event.targetType,
-    targetId: event.targetId,
-    ...(event.targetLabel ? { targetLabel: event.targetLabel } : {}),
-    at: event.at,
-  };
+  return historyToPublicEvent(event);
 }
 
 function buildAuditWhere(options: AuditFilterOptions): AuditWhere {

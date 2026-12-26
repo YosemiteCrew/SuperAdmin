@@ -3,6 +3,7 @@ import { withSession } from 'supertokens-node/nextjs';
 import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 
 import { ensureSuperTokensInit, isPanelSession } from '@/app/config/backend';
+import { profileNames } from '@/app/lib/native';
 
 ensureSuperTokensInit();
 
@@ -14,16 +15,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  // Cap stored name length to bound metadata size (defense against oversized input).
-  const MAX_NAME_LEN = 100;
-  const readName = (value: unknown): string =>
-    typeof value === 'string' ? value.trim().slice(0, MAX_NAME_LEN) : '';
-  const firstName = readName((body as { firstName?: unknown })?.firstName);
-  const lastName = readName((body as { lastName?: unknown })?.lastName);
-
-  if (!firstName) {
+  const input = body as { firstName?: unknown; lastName?: unknown } | null;
+  const names = profileNames(input?.firstName, input?.lastName);
+  if (names === null) {
     return NextResponse.json({ error: 'firstName is required' }, { status: 400 });
   }
+  const [firstName, lastName] = names;
 
   return withSession(request, async (error, session) => {
     if (error) {

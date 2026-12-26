@@ -3,8 +3,7 @@ import 'server-only';
 import supertokens from 'supertokens-node';
 
 import { ensureSuperTokensInit } from '@/app/config/backend';
-
-const CACHE_TTL_MS = 60_000;
+import { statisticsExpired, statisticsSignup } from '@/app/lib/native';
 
 export interface CloudUsersStats {
   totalUsers: number;
@@ -19,10 +18,7 @@ async function loadStats(): Promise<CloudUsersStats> {
     supertokens.getUsersNewestFirst({ tenantId: 'public', limit: 1 }),
   ]);
   const latest = newest.users[0]?.timeJoined;
-  return {
-    totalUsers,
-    latestSignupAt: latest ? new Date(latest).toISOString() : null,
-  };
+  return statisticsSignup(totalUsers, latest, (timestamp) => new Date(timestamp).toISOString());
 }
 
 let cache: { stats: CloudUsersStats; fetchedAt: number } | null = null;
@@ -35,7 +31,7 @@ export async function getCachedStats(
   now: number,
   fetcher: () => Promise<CloudUsersStats> = loadStats
 ): Promise<CloudUsersStats> {
-  if (!cache || now - cache.fetchedAt > CACHE_TTL_MS) {
+  if (!cache || statisticsExpired(now - cache.fetchedAt)) {
     cache = { stats: await fetcher(), fetchedAt: now };
   }
   return cache.stats;

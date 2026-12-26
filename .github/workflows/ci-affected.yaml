@@ -86,7 +86,8 @@ jobs:
             --file src/account_export.rs --file src/subject.rs --file src/views.rs \
             --file src/campaign.rs --file src/publishing.rs --file src/evaluation.rs \
             --file src/adoption.rs --file src/clips.rs --file src/deadlines.rs \
-            --file src/inbox.rs --file src/ledger.rs --file src/reels.rs
+            --file src/inbox.rs --file src/ledger.rs --file src/reels.rs \
+            --file src/history.rs --file src/profile.rs --file src/statistics.rs
 
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs

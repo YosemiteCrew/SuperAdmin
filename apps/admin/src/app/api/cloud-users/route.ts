@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 import { getCachedStats } from '@/app/lib/cloudUsers';
+import { statisticsSuccess, statisticsUnavailable } from '@/app/lib/native';
 import { rateLimitResponse } from '@/app/lib/rateLimit';
 import { getServerTimestamp } from '@/app/lib/serverTime';
 
@@ -11,16 +12,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   try {
     const stats = await getCachedStats(getServerTimestamp());
-    return NextResponse.json(stats, {
-      headers: { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=60' },
-    });
+    return NextResponse.json(stats, statisticsSuccess());
   } catch (error) {
     // Same reasoning as /api/health's `describe()`: log the real error server-side,
     // never let a SuperTokens/network error message reach this unauthenticated response.
     console.error('[cloud-users] failed to load stats', error);
-    return NextResponse.json(
-      { error: 'unavailable' },
-      { status: 503, headers: { 'Cache-Control': 'no-store' } }
-    );
+    const [body, init] = statisticsUnavailable();
+    return NextResponse.json(body, init);
   }
 }

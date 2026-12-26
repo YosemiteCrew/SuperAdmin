@@ -2,7 +2,7 @@ import 'server-only';
 
 import type { MFAStats } from '@/app/features/analytics';
 import type { AuditFilterOptions } from '@/app/features/audit/filter';
-import type { AuditEvent } from '@/app/features/audit/types';
+import type { AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
 import type { ConsentHistoryEntry, SubjectSummary } from '@/app/features/consent/store';
 import type { ConsentSubmission } from '@/app/features/consent/types';
 import type { ContactRequestView, RequestStatus } from '@/app/features/contact/store';
@@ -39,6 +39,7 @@ import type { PublishStatus, UploadTarget } from '@/app/features/social/tiktok';
 import type { TikTokCreatorInfo, TikTokPrivacyLevel } from '@/app/features/social/types';
 import type { SubjectAuditEntry } from '@/app/features/users/dataExport';
 import type { UserTypeFilter } from '@/app/features/users/filter';
+import type { CloudUsersStats } from '@/app/lib/cloudUsers';
 
 type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
 
@@ -168,6 +169,17 @@ interface NativeApi {
   reelsPublishingLimit(data: unknown): { used: number; cap: number };
   reelsResumableFields(caption: string, share: string): Record<string, string>;
   reelsUrlFields(url: string, caption: string, share: string): Record<string, string>;
+  historyFromRow(row: object): StoredAuditEvent;
+  historyToPublicEvent(event: StoredAuditEvent): AuditEvent;
+  profileNames(firstName: unknown, lastName: unknown): [string, string] | null;
+  statisticsExpired(ageMs: number): boolean;
+  statisticsSignup(
+    total: number,
+    latest: number | undefined,
+    iso: (timestamp: number) => string
+  ): CloudUsersStats;
+  statisticsSuccess(): ResponseInit;
+  statisticsUnavailable(): [{ error: 'unavailable' }, ResponseInit];
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -282,6 +294,13 @@ export const {
   reelsResumableFields,
   reelsUploadTarget,
   reelsUrlFields,
+  historyFromRow,
+  historyToPublicEvent,
+  profileNames,
+  statisticsExpired,
+  statisticsSignup,
+  statisticsSuccess,
+  statisticsUnavailable,
   checkVideo,
   parsePostForm,
   parseReelForm,
