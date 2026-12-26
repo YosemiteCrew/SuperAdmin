@@ -6,6 +6,7 @@ import type { ConsentSubmission } from '@/app/features/consent/types';
 import type { ContactSubmission } from '@/app/features/contact/intake';
 import type { DataRequestSignal } from '@/app/features/contact/dataRequestSignal';
 import type { RequestType } from '@/app/features/dataRequests/types';
+import type { HealthCheck, SystemHealth } from '@/app/features/health/types';
 import type {
   CorroborationCheck,
   CorroborationLevel,
@@ -29,6 +30,27 @@ import type { UserTypeFilter } from '@/app/features/users/filter';
 type Business = Pick<SuperAdminOrganization, 'name' | 'isActive' | 'isVerified'>;
 
 interface NativeApi {
+  publicHealth(
+    up: boolean,
+    contact: boolean,
+    consent: boolean,
+    start: number,
+    now: number
+  ): {
+    status: 'ok' | 'degraded';
+    database: 'up' | 'down';
+    httpStatus: 200 | 503;
+    intake: Record<'contact' | 'consent', 'configured' | 'unconfigured'>;
+    uptime: number;
+  };
+  serviceCheck(ok: boolean, start: number, now: number): Pick<HealthCheck, 'status' | 'latencyMs'>;
+  runtimeStats(
+    rss: number,
+    used: number,
+    total: number,
+    uptime: number
+  ): Pick<SystemHealth, 'memory' | 'uptimeSec'>;
+  formatUptime(seconds: number): string;
   accountState(
     scope: 'signin' | 'page' | 'mutation',
     metadata: Record<string, unknown> | null,
@@ -99,6 +121,10 @@ const native: NativeApi = load(
 );
 
 export const {
+  publicHealth,
+  serviceCheck,
+  runtimeStats,
+  formatUptime,
   accountState,
   disableChange,
   isMfaComplete,

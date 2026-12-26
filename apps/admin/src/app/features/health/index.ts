@@ -5,21 +5,21 @@ import UserRolesNode from 'supertokens-node/recipe/userroles';
 
 import { serverEnv } from '@/app/config/env.server';
 import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
-import type { ContactIntakeHealth, HealthCheck, MemorySnapshot, SystemHealth } from './types';
+import { formatUptime as nativeFormatUptime, runtimeStats, serviceCheck } from '@/app/lib/native';
+import type { ContactIntakeHealth, HealthCheck, SystemHealth } from './types';
 
 async function checkSupertokens(): Promise<{ check: HealthCheck; totalUsers: number }> {
   const start = Date.now();
   try {
     const totalUsers = await supertokens.getUserCount();
     return {
-      check: { status: 'ok', latencyMs: Date.now() - start },
+      check: serviceCheck(true, start, Date.now()),
       totalUsers,
     };
   } catch (err) {
     return {
       check: {
-        status: 'error',
-        latencyMs: Date.now() - start,
+        ...serviceCheck(false, start, Date.now()),
         error: err instanceof Error ? err.message : 'Unknown error',
       },
       totalUsers: 0,
@@ -36,17 +36,9 @@ async function getAdminCount(): Promise<number> {
   }
 }
 
-function toMb(bytes: number): number {
-  return Math.round(bytes / (1024 * 1024));
-}
-
-function getMemory(): MemorySnapshot {
+function getRuntimeStats() {
   const mem = process.memoryUsage();
-  return {
-    rssmb: toMb(mem.rss),
-    heapUsedMb: toMb(mem.heapUsed),
-    heapTotalMb: toMb(mem.heapTotal),
-  };
+  return runtimeStats(mem.rss, mem.heapUsed, mem.heapTotal, process.uptime());
 }
 
 async function getContactIntakeHealth(): Promise<ContactIntakeHealth> {
@@ -72,8 +64,7 @@ export async function collectSystemHealth(): Promise<SystemHealth> {
     consentIntake: { keyConfigured: Boolean(serverEnv.consentIntakeKey) },
     totalUsers,
     adminCount,
-    memory: getMemory(),
-    uptimeSec: Math.floor(process.uptime()),
+    ...getRuntimeStats(),
     nodeVersion: process.version,
     env: process.env.NODE_ENV ?? 'development',
     buildSha: process.env.NEXT_PUBLIC_BUILD_SHA ?? 'local',
@@ -81,10 +72,5 @@ export async function collectSystemHealth(): Promise<SystemHealth> {
 }
 
 export function formatUptime(seconds: number): string {
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h ${m}m`;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m ${seconds % 60}s`;
+  return nativeFormatUptime(seconds);
 }

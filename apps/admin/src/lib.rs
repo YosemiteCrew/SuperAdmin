@@ -4,6 +4,7 @@ pub mod consent;
 pub mod contact;
 pub mod corroboration;
 pub mod csv;
+pub mod health;
 #[cfg(feature = "node")]
 mod node;
 
