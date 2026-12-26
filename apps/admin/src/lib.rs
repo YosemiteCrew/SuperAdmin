@@ -9,6 +9,7 @@ pub mod contact;
 pub mod corroboration;
 pub mod csv;
 pub mod deadlines;
+pub mod directory;
 pub mod evaluation;
 pub mod health;
 pub mod history;

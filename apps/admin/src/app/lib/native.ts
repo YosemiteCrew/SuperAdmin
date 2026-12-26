@@ -47,6 +47,10 @@ type CampaignRun = { readonly campaign: unique symbol };
 
 type PublishResponse = { status: number; body: Record<string, unknown> };
 
+type DirectoryFailure = { body: { error: string }; init: { status: number } };
+type DirectoryOrg = { orgId: string };
+type DirectoryFields = { instanceHost: string; actorUri: string; orgName: string; handle: string };
+
 interface NativeApi {
   publicHealth(
     up: boolean,
@@ -180,6 +184,40 @@ interface NativeApi {
   ): CloudUsersStats;
   statisticsSuccess(): ResponseInit;
   statisticsUnavailable(): [{ error: 'unavailable' }, ResponseInit];
+  directoryLicenses(now: Date): {
+    where: { revokedAt: null; expiresAt: { gt: Date } };
+    select: { orgId: true };
+    distinct: ['orgId'];
+  };
+  directoryListings(licenses: DirectoryOrg[]): {
+    where: { listed: true; orgId: { in: string[] } };
+    select: Record<keyof DirectoryFields, true>;
+    orderBy: { orgName: 'asc' };
+  };
+  directoryResult(rows: DirectoryFields[]): {
+    body: { clinics: DirectoryFields[] };
+    init: { headers: { 'Cache-Control': string } };
+  };
+  directoryInvalidJson(): DirectoryFailure;
+  directoryListing(
+    body: unknown,
+    orgId: string,
+    domain: string,
+    parse: (uri: string) => URL
+  ):
+    | DirectoryFailure
+    | { unlist: { where: DirectoryOrg; data: { listed: false } }; body: { listed: false } }
+    | {
+        lookup: { where: { actorUri: string }; select: { orgId: true } };
+        write: {
+          where: DirectoryOrg;
+          create: DirectoryOrg & DirectoryFields & { listed: true };
+          update: DirectoryFields & { listed: true };
+        };
+        body: { listed: true };
+      };
+  directoryOwner(clash: DirectoryOrg | null, orgId: string): DirectoryFailure | null;
+  directoryConflict(error: unknown): DirectoryFailure | null;
   checkVideo(value: unknown): ParseFailure | UploadedVideo;
   parsePostForm(form: FormData): ParsedPost | ParseFailure;
   parseReelForm(form: FormData): ParsedReel | ParseFailure;
@@ -301,6 +339,13 @@ export const {
   statisticsSignup,
   statisticsSuccess,
   statisticsUnavailable,
+  directoryLicenses,
+  directoryListings,
+  directoryResult,
+  directoryInvalidJson,
+  directoryListing,
+  directoryOwner,
+  directoryConflict,
   checkVideo,
   parsePostForm,
   parseReelForm,

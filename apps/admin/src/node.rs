@@ -5,6 +5,7 @@ mod campaign;
 mod clips;
 mod corroboration;
 mod deadlines;
+mod directory;
 mod evaluation;
 mod health;
 mod history;
