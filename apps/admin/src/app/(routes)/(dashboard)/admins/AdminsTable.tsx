@@ -48,6 +48,9 @@ function formatDateTime(ms: number): string {
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    // The same zone the server-rendered lists use, so one sign-in reads the
+    // same on every screen.
+    timeZone: 'UTC',
   });
 }
 

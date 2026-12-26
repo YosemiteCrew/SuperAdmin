@@ -65,6 +65,60 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Review queue →')).toBeInTheDocument();
   });
 
+  it('names sign-in methods in words and prints an old signup date once per place', async () => {
+    const timeJoined = 1_700_000_000_000;
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [
+        {
+          id: 'u-1',
+          emails: ['user@example.com'],
+          loginMethods: [{ recipeId: 'emailpassword' }],
+          tenantIds: ['public'],
+          timeJoined,
+        },
+      ],
+      nextPaginationToken: undefined,
+    });
+    const mod = await import('@/app/(routes)/(dashboard)/dashboard/page');
+    render(await mod.default());
+
+    expect(screen.getByText('Email and password')).toBeInTheDocument();
+    expect(screen.queryByText('emailpassword')).not.toBeInTheDocument();
+    const date = new Date(timeJoined).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+    // Once as the stat and once in the signups table, not twice in the stat.
+    expect(screen.getAllByText(date)).toHaveLength(2);
+  });
+
+  it('keeps the exact date under a recent signup', async () => {
+    const timeJoined = Date.now() - 2 * 60 * 60 * 1000;
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [
+        {
+          id: 'u-1',
+          emails: ['user@example.com'],
+          loginMethods: [{ recipeId: 'emailpassword' }],
+          tenantIds: ['public'],
+          timeJoined,
+        },
+      ],
+      nextPaginationToken: undefined,
+    });
+    const mod = await import('@/app/(routes)/(dashboard)/dashboard/page');
+    render(await mod.default());
+
+    expect(screen.getAllByText('2 hr ago').length).toBeGreaterThan(0);
+    const date = new Date(timeJoined).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+    expect(screen.getByText(date)).toBeInTheDocument();
+  });
+
   it('reads the queue as clear when no business is waiting', async () => {
     loadOrganizationsMock.mockResolvedValue({
       organizations: [business('verified', true)],

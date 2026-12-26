@@ -82,6 +82,17 @@ describe('UsersPage', () => {
     expect(screen.queryByText(/emailpassword/)).not.toBeInTheDocument();
   });
 
+  it('labels the join time as such when no sign-in has been recorded', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [user(['emailpassword'])],
+      nextPaginationToken: undefined,
+    });
+
+    await renderPage();
+
+    expect(screen.getByText(/^Joined /)).toBeInTheDocument();
+  });
+
   it('shows a recipe it does not know as its raw id', async () => {
     getUsersNewestFirstMock.mockResolvedValue({
       users: [user(['webauthn'])],

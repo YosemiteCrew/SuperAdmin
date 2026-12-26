@@ -69,6 +69,20 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute(ARIA_CURRENT, PAGE);
   });
 
+  it.each([
+    ['/crm/requests', 'Requests'],
+    ['/crm/discord', 'Discord'],
+    ['/crm', 'Campaigns'],
+  ])('marks exactly one entry as current on %s', (pathname, name) => {
+    (usePathname as jest.Mock).mockReturnValue(pathname);
+    render(<Sidebar />);
+
+    const current = screen
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute(ARIA_CURRENT) === PAGE);
+    expect(current.map((link) => link.textContent)).toEqual([name]);
+  });
+
   it('does NOT mark Dashboard active on /users routes (exact match for /dashboard)', () => {
     (usePathname as jest.Mock).mockReturnValue('/users');
     render(<Sidebar />);

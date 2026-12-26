@@ -8,6 +8,7 @@ import { AuditTimeline } from '@/app/features/audit/AuditTimeline';
 import { getRecentAuditEvents } from '@/app/features/audit/store';
 import { approvalQueue } from '@/app/features/organizations/approvals';
 import { loadOrganizations } from '@/app/features/organizations/load';
+import { describeRecipeId } from '@/app/features/users/filter';
 import { getServerTimestamp } from '@/app/lib/serverTime';
 
 export const metadata: Metadata = {
@@ -51,6 +52,13 @@ function relativeFromNow(ms: number): string {
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days} day${days === 1 ? '' : 's'} ago`;
   return formatDate(ms);
+}
+
+/** The exact date under a relative value, and nothing when the value already is that date. */
+function latestSignupHint(ms: number | undefined): string | undefined {
+  if (ms === undefined) return undefined;
+  const date = formatDate(ms);
+  return relativeFromNow(ms) === date ? undefined : date;
 }
 
 function initialsFor(email: string): string {
@@ -142,7 +150,7 @@ export default async function DashboardPage() {
         <Stat
           label="Latest signup"
           value={latestSignup ? relativeFromNow(latestSignup) : '—'}
-          hint={latestSignup ? formatDate(latestSignup) : undefined}
+          hint={latestSignupHint(latestSignup)}
         />
         <Link href="/approvals" className="group">
           <Stat
@@ -165,7 +173,7 @@ export default async function DashboardPage() {
             <div className="p-5 text-sm text-[color:var(--ink-faint)]">No signups yet.</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="min-w-[560px] border-collapse text-[13.5px]">
+              <table className="w-full min-w-[560px] border-collapse text-[13.5px]">
                 <thead>
                   <tr className="border-b border-[var(--hairline)] bg-[var(--screen-2)] text-left text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]">
                     <th className="px-[18px] py-2.5 font-bold">Email</th>
@@ -176,9 +184,9 @@ export default async function DashboardPage() {
                 <tbody>
                   {recent.map((user) => {
                     const primaryEmail = user.emails[0] ?? '—';
-                    const methods = Array.from(
-                      new Set(user.loginMethods.map((m) => m.recipeId))
-                    ).join(', ');
+                    const methods = Array.from(new Set(user.loginMethods.map((m) => m.recipeId)))
+                      .map(describeRecipeId)
+                      .join(', ');
                     const tone = toneFor(user.id);
                     return (
                       <tr

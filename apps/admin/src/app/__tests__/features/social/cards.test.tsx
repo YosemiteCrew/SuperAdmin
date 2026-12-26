@@ -13,6 +13,7 @@ jest.mock('@/app/features/social/instagramClient', () => ({
 import {
   InstagramConnected,
   InstagramDisconnected,
+  InstagramLapsed,
   InstagramUnconfigured,
 } from '@/app/(routes)/(dashboard)/social/InstagramCard';
 import {
@@ -112,6 +113,19 @@ describe('Instagram card', () => {
     render(<InstagramDisconnected />);
     expect(screen.getByRole('button', { name: 'Connect Instagram' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Connect Instagram' })).not.toBeInTheDocument();
+  });
+
+  it('says a lapsed connection is over and offers to connect again', () => {
+    render(<InstagramLapsed connection={INSTAGRAM} />);
+    expect(screen.getByText('@yosemite_crew')).toBeInTheDocument();
+    expect(screen.getByText(/lapsed on/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect Instagram' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Post to Instagram' })).not.toBeInTheDocument();
+  });
+
+  it('names a lapsed connection generically when the handle is unknown', () => {
+    render(<InstagramLapsed connection={{ ...INSTAGRAM, username: '' }} />);
+    expect(screen.getByText(/the Instagram account/)).toBeInTheDocument();
   });
 
   it('lists the missing variables and explains which app id is meant', () => {

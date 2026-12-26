@@ -25,6 +25,7 @@ const HEALTH: SystemHealth = {
     keyConfigured: true,
     newestSubmissionAt: new Date('2026-09-18T18:00:00.000Z'),
   },
+  consentIntake: { keyConfigured: true },
   totalUsers: 42,
   adminCount: 2,
   memory: { rssmb: 100, heapUsedMb: 40, heapTotalMb: 80 },
@@ -44,7 +45,8 @@ describe('System Health page contact intake', () => {
     render(await HealthPage());
 
     expect(screen.getByText('Contact intake')).toBeInTheDocument();
-    expect(screen.getByText('Configured')).toBeInTheDocument();
+    expect(screen.getByText('Consent intake')).toBeInTheDocument();
+    expect(screen.getAllByText('Configured')).toHaveLength(2);
     expect(screen.getByText(/Sep 18, 2026.*UTC/)).toBeInTheDocument();
     expect(screen.getByText('2 hr ago')).toBeInTheDocument();
   });
@@ -76,6 +78,37 @@ describe('System Health page contact intake', () => {
 
     expect(screen.getByText('Not configured')).toBeInTheDocument();
     expect(screen.getByText('2 hr ago')).toBeInTheDocument();
+  });
+
+  it('reports everything as working only when both intake keys are set', async () => {
+    render(await HealthPage());
+
+    expect(screen.getByText('All systems operational')).toBeInTheDocument();
+    expect(screen.getAllByText('Configured')).toHaveLength(2);
+  });
+
+  it.each([
+    ['consent', { consentIntake: { keyConfigured: false } }],
+    ['contact', { contactIntake: { ...HEALTH.contactIntake, keyConfigured: false } }],
+  ])('flags an absent %s key instead of reporting all clear', async (_name, patch) => {
+    collectSystemHealthMock.mockResolvedValueOnce({ ...HEALTH, ...patch });
+
+    render(await HealthPage());
+
+    expect(screen.getByText('Setup incomplete')).toBeInTheDocument();
+    expect(screen.queryByText('All systems operational')).not.toBeInTheDocument();
+    expect(screen.getByText('Not configured')).toBeInTheDocument();
+  });
+
+  it('reports a service that is down as degraded', async () => {
+    collectSystemHealthMock.mockResolvedValueOnce({
+      ...HEALTH,
+      supertokens: { status: 'error', latencyMs: 4, error: 'down' },
+    });
+
+    render(await HealthPage());
+
+    expect(screen.getByText('Degraded')).toBeInTheDocument();
   });
 
   it('reads no health data when the page guard rejects the caller', async () => {

@@ -51,13 +51,25 @@ function subscribeCollapsed(listener: () => void) {
 
 const getCollapsedServerSnapshot = () => false;
 
-function isActive(pathname: string, href: string): boolean {
-  if (href === '/dashboard') return pathname === href;
-  return pathname === href || pathname.startsWith(`${href}/`);
+/**
+ * The entry that owns the current page: the longest route the path sits under.
+ * Campaigns (/crm) and Requests (/crm/requests) both match a request page, and
+ * only the more specific one may light up.
+ */
+function activeHref(pathname: string): string | undefined {
+  let best: string | undefined;
+  for (const group of ROUTE_GROUPS) {
+    for (const { href } of group.routes) {
+      const owns = pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
+      if (owns && (best === undefined || href.length > best.length)) best = href;
+    }
+  }
+  return best;
 }
 
 export function Sidebar() {
   const pathname = usePathname() ?? '';
+  const current = activeHref(pathname);
   const [mobileOpen, setMobileOpen] = useState(false);
   const collapsed = useSyncExternalStore(
     subscribeCollapsed,
@@ -130,7 +142,7 @@ export function Sidebar() {
               {showLabels ? <div className={styles.routeGroupLabel}>{group.label}</div> : null}
               <div className={styles.routeGroupItems}>
                 {group.routes.map((route) => {
-                  const active = isActive(pathname, route.href);
+                  const active = route.href === current;
                   const RouteIcon = route.icon;
                   const className = active ? `${styles.route} ${styles.routeActive}` : styles.route;
 

@@ -60,6 +60,24 @@ export function InstagramDisconnected() {
   );
 }
 
+export function InstagramLapsed({
+  connection,
+}: Readonly<{ connection: InstagramConnectionSummary }>) {
+  const label = connection.username ? `@${connection.username}` : 'the Instagram account';
+  return (
+    <section className={CARD} aria-labelledby="instagram-heading">
+      <h2 id="instagram-heading" className="text-lg font-medium text-ink">
+        Instagram
+      </h2>
+      <p className="mt-1 mb-4 text-sm text-ink-3">
+        The connection to <span className="font-medium text-ink">{label}</span> lapsed on{' '}
+        {formatDate(connection.expiresAt)}. Nothing can be posted until it is connected again.
+      </p>
+      <ConnectButton endpoint="/api/social/instagram/connect" network="Instagram" />
+    </section>
+  );
+}
+
 export function InstagramUnconfigured({ missing }: Readonly<{ missing: string[] }>) {
   return (
     <section className={CARD} aria-labelledby="instagram-heading">

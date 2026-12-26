@@ -127,7 +127,9 @@ export default async function UsersPage({
           .join(', '),
         tenants: user.tenantIds.join(', ') || DEFAULT_TENANT,
         shortId: truncate(user.id),
-        lastSeen: formatDateTime(lastSignInAt ?? user.timeJoined),
+        lastSeen: lastSignInAt
+          ? formatDateTime(lastSignInAt)
+          : `Joined ${formatDateTime(user.timeJoined)}`,
         lastSeenTitle: lastSignInAt
           ? 'Last sign-in'
           : 'Has not signed in since lastSignInAt tracking was enabled — falling back to account creation time',
