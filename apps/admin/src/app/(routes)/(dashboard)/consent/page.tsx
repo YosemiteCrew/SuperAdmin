@@ -5,7 +5,13 @@ import { IoArrowForward, IoSearchOutline } from 'react-icons/io5';
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { normalizeCursor } from '@/app/features/contact/store';
 import { listConsentSubjects, type CategoryState } from '@/app/features/consent/store';
-import type { ConsentCategory } from '@/app/features/consent/types';
+import {
+  consentEmpty,
+  consentLayout,
+  consentNextPrefix,
+  consentQuery,
+  consentTruncateAt,
+} from '@/app/lib/native';
 
 export const metadata: Metadata = { title: 'Consent' };
 
@@ -31,17 +37,6 @@ const STATE_STYLE: Record<CategoryState, string> = {
   unset: 'border-[var(--hairline)] bg-[var(--inset)] text-[color:var(--ink-faint)]',
 };
 
-const STATE_LABEL: Record<CategoryState, string> = {
-  granted: 'Granted',
-  withdrawn: 'Withdrawn',
-  unset: 'Not set',
-};
-
-const CATEGORIES: { key: ConsentCategory; label: string }[] = [
-  { key: 'analytics', label: 'Analytics' },
-  { key: 'marketing', label: 'Marketing' },
-];
-
 function formatDate(ms: number): string {
   return new Date(ms).toLocaleString('en-US', {
     month: 'short',
@@ -53,8 +48,9 @@ function formatDate(ms: number): string {
   });
 }
 
-function truncate(value: string, max = 20): string {
-  return value.length > max ? `${value.slice(0, max)}…` : value;
+function truncate(value: string, compact = false): string {
+  const max = consentTruncateAt(value.length, compact);
+  return max === null ? value : `${value.slice(0, max)}…`;
 }
 
 export default async function ConsentPage({
@@ -66,11 +62,10 @@ export default async function ConsentPage({
   await requireSuperAdmin('page');
 
   const { search, cursor } = await searchParams;
-  const trimmed = normalizeCursor(search)?.trim() ?? '';
-  const { subjects, nextCursor } = await listConsentSubjects({
-    search: trimmed || undefined,
-    cursor: normalizeCursor(cursor),
-  });
+  const { trimmed, params } = consentQuery(search, cursor, normalizeCursor);
+  const { subjects, nextCursor } = await listConsentSubjects(params);
+  const layout = consentLayout();
+  const empty = consentEmpty(subjects.length, Boolean(trimmed));
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -84,7 +79,7 @@ export default async function ConsentPage({
         </p>
       </header>
 
-      <form action="/consent" method="get" className="flex items-center gap-[10px]">
+      <form action={layout.register} method="get" className="flex items-center gap-[10px]">
         <div className="relative w-[380px] max-w-full">
           <IoSearchOutline
             aria-hidden
@@ -108,9 +103,9 @@ export default async function ConsentPage({
       </form>
 
       <section className={CARD}>
-        {subjects.length === 0 ? (
+        {empty ? (
           <p className="p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]">
-            {trimmed ? `No consent records matched “${trimmed}”.` : 'No consent recorded yet.'}
+            {`${empty.before}${trimmed}${empty.after}`}
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -118,9 +113,9 @@ export default async function ConsentPage({
               <thead>
                 <tr className="border-b border-[color:var(--hairline)] bg-[var(--screen-2)] text-left">
                   <th className={TH}>Subject</th>
-                  {CATEGORIES.map((c) => (
-                    <th key={c.key} className={TH}>
-                      {c.label}
+                  {layout.categories.map((category) => (
+                    <th key={category} className={TH}>
+                      {layout.labels[category]}
                     </th>
                   ))}
                   <th className={TH}>Updated</th>
@@ -143,14 +138,14 @@ export default async function ConsentPage({
                           {s.email ?? truncate(s.consentId)}
                         </span>
                         <span className="flex-none font-mono text-[10.5px] text-[color:var(--ink-faint)]">
-                          {s.email ? truncate(s.consentId, 12) : 'anonymous'}
+                          {s.email ? truncate(s.consentId, true) : 'anonymous'}
                         </span>
                       </span>
                     </td>
-                    {CATEGORIES.map((c) => (
-                      <td key={c.key} className="px-[18px] py-3">
-                        <span className={`${BADGE} ${STATE_STYLE[s.state[c.key]]}`}>
-                          {STATE_LABEL[s.state[c.key]]}
+                    {layout.categories.map((category) => (
+                      <td key={category} className="px-[18px] py-3">
+                        <span className={`${BADGE} ${STATE_STYLE[s.state[category]]}`}>
+                          {layout.states[s.state[category]]}
                         </span>
                       </td>
                     ))}
@@ -161,7 +156,7 @@ export default async function ConsentPage({
                     </td>
                     <td className="px-[18px] py-3 text-right">
                       <Link
-                        href={`/consent/${s.id}`}
+                        href={`${layout.register}/${s.id}`}
                         className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[color:var(--blue-text)] hover:underline"
                       >
                         History
@@ -186,7 +181,7 @@ export default async function ConsentPage({
       >
         {nextCursor ? (
           <Link
-            href={`/consent?${trimmed ? `search=${encodeURIComponent(trimmed)}&` : ''}cursor=${nextCursor}`}
+            href={`${consentNextPrefix(trimmed)}${nextCursor}`}
             className="inline-flex h-8 items-center rounded-full bg-[var(--btn)] px-[14px] font-semibold text-[color:var(--btn-ink)] transition-opacity hover:opacity-90"
           >
             Next →

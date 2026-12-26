@@ -5,7 +5,13 @@ import { IoArrowBack, IoArrowForward, IoLockClosedOutline } from 'react-icons/io
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { getSubjectDetail, type CategoryState } from '@/app/features/consent/store';
-import type { ConsentCategory } from '@/app/features/consent/types';
+import {
+  consentDecision,
+  consentEventSuffix,
+  consentInitials,
+  consentLayout,
+  consentNoEvents,
+} from '@/app/lib/native';
 
 export const metadata: Metadata = { title: 'Consent history' };
 
@@ -23,12 +29,7 @@ const BADGE =
 const FOOTER_NOTE =
   'border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]';
 
-const CATEGORY_LABEL: Record<ConsentCategory, string> = {
-  analytics: 'Analytics',
-  marketing: 'Marketing',
-};
-
-const CATEGORIES: ConsentCategory[] = ['analytics', 'marketing'];
+const layout = consentLayout();
 
 /**
  * Warm-bone tokens per consent state, mirroring VERIFICATION_META: granted reads
@@ -40,12 +41,6 @@ const STATE_STYLE: Record<CategoryState, string> = {
     'border-[var(--avatar-green-ink)]/30 bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)]',
   withdrawn: 'border-[var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]',
   unset: 'border-[var(--hairline)] bg-[var(--inset)] text-[color:var(--ink-faint)]',
-};
-
-const STATE_LABEL: Record<CategoryState, string> = {
-  granted: 'Granted',
-  withdrawn: 'Withdrawn',
-  unset: 'Not set',
 };
 
 function formatDate(ms: number): string {
@@ -63,13 +58,17 @@ function formatDate(ms: number): string {
 function initialsFor(email: string | null): string {
   if (!email) return '—';
   const local = email.split('@')[0] ?? '';
-  const parts = local.split(/[._-]+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return local.slice(0, 2).toUpperCase() || '—';
+  const offsets = consentInitials(local.replace(/[^._-]/g, 'x'));
+  return (
+    offsets
+      .map((index) => local[index])
+      .join('')
+      .toUpperCase() || '—'
+  );
 }
 
 function StateBadge({ state }: Readonly<{ state: CategoryState }>) {
-  return <span className={`${BADGE} ${STATE_STYLE[state]}`}>{STATE_LABEL[state]}</span>;
+  return <span className={`${BADGE} ${STATE_STYLE[state]}`}>{layout.states[state]}</span>;
 }
 
 function InfoRow({ label, value }: Readonly<{ label: string; value: string }>) {
@@ -97,7 +96,7 @@ function SubjectHeader({
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <h1 className="font-[family-name:var(--font-serif-display)] text-[27px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]">
-            {email ?? 'Anonymous subject'}
+            {email ?? layout.anonymous}
           </h1>
           <p className="truncate font-mono text-[11.5px] text-[color:var(--ink-faint)]">
             {consentId}
@@ -106,16 +105,14 @@ function SubjectHeader({
       </div>
       {userId ? (
         <Link
-          href={`/users/${userId}`}
+          href={`${layout.accountPrefix}${userId}`}
           className="inline-flex flex-none items-center gap-1.5 text-[12.5px] font-semibold text-[color:var(--blue-text)] hover:underline"
         >
           Linked account
           <IoArrowForward aria-hidden className="text-[12px]" />
         </Link>
       ) : (
-        <p className="flex-none text-[12.5px] text-[color:var(--ink-faint)]">
-          Not linked to an account
-        </p>
+        <p className="flex-none text-[12.5px] text-[color:var(--ink-faint)]">{layout.unlinked}</p>
       )}
     </header>
   );
@@ -138,12 +135,12 @@ export default async function ConsentDetailPage({
   // needing the OLDEST event (a "first seen") is omitted, because the store caps
   // the trail at its newest 500 and the oldest row fetched is not necessarily
   // the first one that ever landed.
-  const latest = history[0];
+  const latest = history[layout.latestIndex];
 
   return (
     <div className="flex flex-col gap-[22px]">
       <div>
-        <Link href="/consent" className={BACK_LINK}>
+        <Link href={layout.register} className={BACK_LINK}>
           <IoArrowBack aria-hidden className="text-[12px]" />
           Back to consent
         </Link>
@@ -156,13 +153,13 @@ export default async function ConsentDetailPage({
           <section className={CARD}>
             <h2 className={CARD_HEAD}>Current state</h2>
             <div>
-              {CATEGORIES.map((c) => (
+              {layout.categories.map((c) => (
                 <div
                   key={c}
                   className="flex items-center justify-between gap-3 border-b border-[var(--hairline)] px-[18px] py-[14px] last:border-b-0"
                 >
                   <span className="text-[13.5px] font-semibold text-[color:var(--ink)]">
-                    {CATEGORY_LABEL[c]}
+                    {layout.labels[c]}
                   </span>
                   <StateBadge state={subject.state[c]} />
                 </div>
@@ -194,9 +191,9 @@ export default async function ConsentDetailPage({
 
         <section className={CARD}>
           <h2 className={CARD_HEAD}>
-            Audit trail ({history.length} event{history.length === 1 ? '' : 's'})
+            Audit trail ({history.length} event{consentEventSuffix(history.length)})
           </h2>
-          {history.length === 0 ? (
+          {consentNoEvents(history.length) ? (
             <p className="p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]">
               No consent events for this subject.
             </p>
@@ -224,10 +221,10 @@ export default async function ConsentDetailPage({
                         </time>
                       </td>
                       <td className="px-[18px] py-3 text-[13.5px] font-semibold text-[color:var(--ink)]">
-                        {CATEGORY_LABEL[e.category] ?? e.category}
+                        {layout.labels[e.category] ?? e.category}
                       </td>
                       <td className="px-[18px] py-3">
-                        <StateBadge state={e.granted ? 'granted' : 'withdrawn'} />
+                        <StateBadge state={consentDecision(Boolean(e.granted))} />
                       </td>
                       <td className={`${TD} capitalize`}>{e.source}</td>
                       <td className="px-[18px] py-3 text-[13.5px] text-[color:var(--ink-faint)]">

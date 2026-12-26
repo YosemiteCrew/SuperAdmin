@@ -14,6 +14,7 @@ mod caseload;
 mod clips;
 mod compose;
 mod connections;
+mod consentpages;
 mod corroboration;
 mod crmpages;
 mod dashboard;

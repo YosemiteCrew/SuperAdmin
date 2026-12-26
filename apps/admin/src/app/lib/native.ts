@@ -10,8 +10,12 @@ import type { InviteRecord, InviteStatus } from '@/app/features/invites/types';
 import type { AuditActionFilter, AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditWhere } from '@/app/features/audit/store';
 import type { AuditAction, AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
-import type { ConsentHistoryEntry, SubjectSummary } from '@/app/features/consent/store';
-import type { ConsentSubmission } from '@/app/features/consent/types';
+import type {
+  CategoryState,
+  ConsentHistoryEntry,
+  SubjectSummary,
+} from '@/app/features/consent/store';
+import type { ConsentCategory, ConsentSubmission } from '@/app/features/consent/types';
 import type { ContactRequestView, RequestStatus } from '@/app/features/contact/store';
 import type { ContactSubmission } from '@/app/features/contact/intake';
 import type { DataRequestSignal } from '@/app/features/contact/dataRequestSignal';
@@ -826,6 +830,28 @@ interface NativeApi {
   intakeRetrySeconds(remainingMs: number): number;
   intakeInvalidJson(): IntakeReply;
   contactPlan(trapped: boolean, valid: boolean): IntakeResponse | { action: 'record' };
+  consentLayout(): {
+    categories: ConsentCategory[];
+    labels: Record<ConsentCategory, string>;
+    states: Record<CategoryState, string>;
+    register: string;
+    latestIndex: number;
+    accountPrefix: string;
+    anonymous: string;
+    unlinked: string;
+  };
+  consentQuery(
+    search: unknown,
+    cursor: unknown,
+    normalize: (value: unknown) => string | undefined
+  ): { trimmed: string; params: { search?: string; cursor?: string } };
+  consentNextPrefix(trimmed: string): string;
+  consentEmpty(size: number, searching: boolean): { before: string; after: string } | null;
+  consentTruncateAt(size: number, compact: boolean): number | null;
+  consentInitials(mask: string): number[];
+  consentEventSuffix(size: number): string;
+  consentNoEvents(size: number): boolean;
+  consentDecision(granted: boolean): 'granted' | 'withdrawn';
   consentPlan(valid: boolean): IntakeResponse | { action: 'append' };
   intakeFinish(conflict: boolean): IntakeReply;
   crmOverview(
@@ -1544,6 +1570,15 @@ export const {
   intakeRetrySeconds,
   intakeInvalidJson,
   contactPlan,
+  consentLayout,
+  consentQuery,
+  consentNextPrefix,
+  consentEmpty,
+  consentTruncateAt,
+  consentInitials,
+  consentEventSuffix,
+  consentNoEvents,
+  consentDecision,
   consentPlan,
   intakeFinish,
   crmOverview,

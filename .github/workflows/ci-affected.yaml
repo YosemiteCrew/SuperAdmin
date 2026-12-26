@@ -97,7 +97,7 @@ jobs:
             --file src/connections.rs --file src/adminpage.rs --file src/session.rs --file src/directorysearch.rs \
             --file src/socialpage.rs --file src/dashboard.rs --file src/socialstore.rs --file src/privacypages.rs \
             --file src/organizationpage.rs --file src/publicintake.rs --file src/analyticspage.rs --file src/crmpages.rs \
-            --file src/settingspage.rs --file src/orgdetail.rs --file src/userpages.rs
+            --file src/settingspage.rs --file src/orgdetail.rs --file src/userpages.rs --file src/consentpages.rs
 
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs

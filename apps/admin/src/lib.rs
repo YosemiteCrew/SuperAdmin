@@ -15,6 +15,7 @@ pub mod clips;
 pub mod compose;
 pub mod connections;
 pub mod consent;
+pub mod consentpages;
 pub mod contact;
 pub mod corroboration;
 pub mod crmpages;
