@@ -2,40 +2,28 @@ import { getAppDirRequestHandler } from 'supertokens-node/nextjs';
 import { NextRequest, NextResponse } from 'next/server';
 import { ensureSuperTokensInit } from '../../../config/backend';
 import { clientIp } from '../../../lib/clientIp';
+import { authCacheFallback, authExpirations, rateRejection } from '../../../lib/native';
 import { checkRateLimit } from '../../../lib/rateLimit';
 
 ensureSuperTokensInit();
 
 const handleCall = getAppDirRequestHandler();
 
-const CLEARED = 'expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; HttpOnly';
-const SESSION_COOKIES = [
-  'sAccessToken',
-  'sRefreshToken',
-  'sFrontToken',
-  'sAntiCsrf',
-  'st-last-access-token-update',
-];
-
 export async function GET(request: NextRequest) {
   const res = await handleCall(request);
-  if (!res.headers.has('Cache-Control')) {
-    // This is needed for production deployments with Vercel
-    res.headers.set('Cache-Control', 'no-cache, no-store, max-age=0, must-revalidate');
-  }
+  const fallback = authCacheFallback(res.headers.has('Cache-Control'));
+  if (fallback !== null) res.headers.set('Cache-Control', fallback);
   return res;
 }
 
 export async function POST(request: NextRequest) {
   const { allowed, resetMs } = checkRateLimit(clientIp(request));
   if (!allowed) {
-    return NextResponse.json(
-      { message: 'Too many requests' },
-      {
-        status: 429,
-        headers: { 'Retry-After': String(Math.ceil((resetMs - Date.now()) / 1000)) },
-      }
-    );
+    const plan = rateRejection(true, resetMs, Date.now());
+    return NextResponse.json(plan.body, {
+      status: plan.status,
+      headers: { 'Retry-After': String(plan.retrySeconds) },
+    });
   }
   return handleCall(request);
 }
@@ -44,12 +32,13 @@ export async function DELETE(request: NextRequest) {
   const res = await handleCall(request);
   const { pathname } = new URL(request.url);
 
-  if (pathname === '/api/auth/signout') {
+  const expirations = authExpirations(pathname);
+  if (expirations) {
     const next = new NextResponse(res.body, {
       status: res.status,
       headers: res.headers,
     });
-    SESSION_COOKIES.forEach((name) => next.headers.append('Set-Cookie', `${name}=; ${CLEARED}`));
+    for (const value of expirations) next.headers.append('Set-Cookie', value);
     return next;
   }
 

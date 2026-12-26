@@ -4,6 +4,7 @@ pub mod adoption;
 pub mod ap;
 pub mod approvals;
 pub mod audit;
+pub mod authroute;
 pub mod bulkusers;
 pub mod businesses;
 pub mod campaign;

@@ -570,6 +570,30 @@ interface NativeApi {
       targetLabel: RequestType | DataRequestStatus;
     };
   };
+  rateWindow(
+    now: number,
+    oldest: number,
+    start?: number,
+    count?: number
+  ): {
+    windowStart: number;
+    count: number;
+    allowed: boolean;
+    remaining: number;
+    resetMs: number;
+    sweepMs?: number;
+  };
+  rateRejection(
+    auth: boolean,
+    resetMs: number,
+    now: number
+  ): {
+    body: { message: string } | { error: string };
+    status: number;
+    retrySeconds: number;
+  };
+  authCacheFallback(present: boolean): string | null;
+  authExpirations(pathname: string): string[] | null;
   messageSettings(
     empty: boolean,
     valid: boolean,
@@ -1092,6 +1116,10 @@ export const {
   prepareRequestCreation,
   prepareRequestUpdate,
   finishRequestWrite,
+  rateWindow,
+  rateRejection,
+  authCacheFallback,
+  authExpirations,
   messageSettings,
   messageTest,
   messageBroadcast,
