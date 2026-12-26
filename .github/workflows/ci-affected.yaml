@@ -67,6 +67,21 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
 
+      - name: Check submission and download behavior
+        if: github.event_name == 'pull_request'
+        working-directory: apps/admin
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet "$BASE_COMMIT"...HEAD -- Cargo.toml Cargo.lock 'src/*.rs' tests; then
+            exit 0
+          fi
+          cargo install cargo-mutants --locked --version 27.1.0 --debug --jobs 2
+          cargo mutants --jobs 2 --jobserver-tasks 2 --cargo-arg=--locked \
+            --file src/lib.rs --file src/csv.rs \
+            --file src/contact.rs --file src/consent.rs
+
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs
 

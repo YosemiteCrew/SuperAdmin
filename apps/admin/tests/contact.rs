@@ -13,6 +13,23 @@ fn form() -> Value {
 }
 
 #[test]
+fn displays_the_subject_for_each_form_category() {
+    for (kind, label) in [
+        ("GENERAL_ENQUIRY", "General Enquiry"),
+        ("FEATURE_REQUEST", "Feature Request"),
+        ("DSAR", "Data Subject Access Request"),
+        ("COMPLAINT", "Complaint"),
+    ] {
+        let mut body = form();
+        body["type"] = json!(kind);
+        assert_eq!(json!(parse(&body).unwrap())["subject"], label);
+    }
+    let mut body = form();
+    body["type"] = json!("unknown");
+    assert!(json!(parse(&body).unwrap()).get("subject").is_none());
+}
+
+#[test]
 fn accepts_both_field_names_with_explicit_values_first() {
     let mut body = form();
     let mut expected = json!({
@@ -61,6 +78,8 @@ fn preserves_the_address_and_message_boundaries() {
         body["email"] = json!(invalid);
         assert!(parse(&body).is_none());
     }
+    body["email"] = json!(format!("{}@b.c", "x".repeat(251)));
+    assert!(parse(&body).is_none());
     body["email"] = json!(format!("{}@b.c", "x".repeat(250)));
     body["message"] = json!("🐾".repeat(2500));
     assert!(parse(&body).is_some());
