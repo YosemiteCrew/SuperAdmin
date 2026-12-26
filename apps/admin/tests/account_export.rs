@@ -63,18 +63,36 @@ fn failed_timestamp_stops_before_target_fields() {
 fn incomplete_audit_rows_stop_at_the_first_unavailable_field() {
     let fields = ["id", "action", "at", "targetType", "targetLabel"];
     for (as_target, count) in [(false, 4), (true, 5)] {
-        for (index, &missing) in fields[..count].iter().enumerate() {
+        for missing in fields.into_iter().map(Some).chain([None]) {
             let mut reads = Vec::new();
             let result = audit_row(
                 as_target,
                 |key| {
                     reads.push(key);
-                    if key == missing { Err(key) } else { Ok(key) }
+                    if Some(key) == missing {
+                        Err(key)
+                    } else {
+                        Ok(key)
+                    }
                 },
                 ADMIN_ROLE,
             );
-            assert_eq!(result, Err(missing));
-            assert_eq!(reads, fields[..=index]);
+            if let Some(index) = fields[..count].iter().position(|&key| Some(key) == missing) {
+                assert_eq!(result, Err(fields[index]));
+                assert_eq!(reads, fields[..=index]);
+            } else {
+                // An unavailable target label must not block an actor's export.
+                assert_eq!(reads, fields[..count]);
+                let row = result.unwrap();
+                if as_target {
+                    assert_eq!(
+                        &row[4..],
+                        &[("subjectLabel", "targetLabel"), ("performedBy", ADMIN_ROLE)]
+                    );
+                } else {
+                    assert_eq!(row.len(), 4);
+                }
+            }
         }
     }
 }

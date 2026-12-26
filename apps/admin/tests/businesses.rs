@@ -94,3 +94,37 @@ fn load_message_keeps_unpaired_utf16_units_and_whitespace() {
     let parts = load_message(Some(base), true, Some(detail), units);
     assert_eq!(parts.concat(), expected);
 }
+
+#[test]
+fn malformed_id_only_blocks_scoped_operations_and_retry_uses_fresh_encoding() {
+    for op in [
+        Operation::List,
+        Operation::Members,
+        Operation::Detail,
+        Operation::Update,
+    ] {
+        for encoding in [Err("bad surrogate"), Ok("%25%2F")] {
+            let mut called = false;
+            let result = op.request(|| {
+                called = true;
+                encoding.map(str::to_owned)
+            });
+            assert_eq!(called, op != Operation::List);
+            if op == Operation::List {
+                assert_eq!(result.unwrap().path, "/v1/super-admin/businesses");
+            } else if let Err(error) = encoding {
+                assert_eq!(result.err(), Some(error));
+            } else {
+                let suffix = if op == Operation::Members {
+                    "/members"
+                } else {
+                    ""
+                };
+                assert_eq!(
+                    result.unwrap().path,
+                    format!("/v1/super-admin/businesses/%25%2F{suffix}")
+                );
+            }
+        }
+    }
+}

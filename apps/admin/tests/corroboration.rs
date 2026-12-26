@@ -119,19 +119,32 @@ fn structural_errors_stop_before_any_later_field_is_read() {
         "googlePlacesId",
         "googlePlacesId",
     ];
-    for fail_at in 0..fields.len() {
-        let mut reads = Vec::new();
-        let result = structural_checks(|key| {
-            let index = reads.len();
-            reads.push(key.to_owned());
-            if index == fail_at {
-                Err(index)
+    for fail_at in (0..fields.len()).map(Some).chain([None]) {
+        for present in [false, true] {
+            let mut reads = Vec::new();
+            let result = structural_checks(|key| {
+                let index = reads.len();
+                reads.push(key.to_owned());
+                if Some(index) == fail_at {
+                    Err(index)
+                } else {
+                    // Only the last certificate can satisfy this fixture.
+                    Ok(present
+                        && !matches!(
+                            key,
+                            "healthAndSafetyCertNo" | "animalWelfareComplianceCertNo"
+                        ))
+                }
+            });
+            if let Some(index) = fail_at {
+                assert_eq!(result, Err(index));
+                assert_eq!(reads, fields[..=index]);
             } else {
-                Ok(false)
+                assert_eq!(reads, fields);
+                let status = if present { "pass" } else { "warn" };
+                assert_eq!(result.unwrap().map(|check| check.status), [status; 5]);
             }
-        });
-        assert_eq!(result, Err(fail_at));
-        assert_eq!(reads, fields[..=fail_at]);
+        }
     }
 }
 

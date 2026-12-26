@@ -93,3 +93,21 @@ fn distinguishes_an_empty_website_from_supplied_text() {
     assert!(!filled_website(Some(" \u{feff} ")));
     assert!(filled_website(Some(" x ")));
 }
+
+#[test]
+fn missing_or_non_string_email_cannot_be_replaced_by_a_name() {
+    let mut body = json!({"message":"Hello", "name":"a@example.test"});
+    assert!(parse(&body).is_none());
+    body["email"] = json!(["a@example.test"]);
+    assert!(parse(&body).is_none());
+}
+
+#[test]
+fn missing_or_non_string_type_leaves_subject_unset() {
+    let mut body = json!({"email":"a@example.test","message":"Hello"});
+    assert!(json!(parse(&body).unwrap()).get("subject").is_none());
+    body["type"] = json!(false);
+    assert!(json!(parse(&body).unwrap()).get("subject").is_none());
+    body["subject"] = json!(" Follow up ");
+    assert_eq!(json!(parse(&body).unwrap())["subject"], "Follow up");
+}
