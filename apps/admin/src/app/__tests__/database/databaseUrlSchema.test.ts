@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -127,6 +127,13 @@ function runGuard(rootFile?: string, schemaFile?: string | typeof unreadable, in
     const nested = join(root, 'prisma', '.env');
     mkdirSync(dirname(script));
     mkdirSync(dirname(nested));
+    // Resolve the package's loader even when the temporary directory is inside another project.
+    mkdirSync(join(root, 'node_modules'));
+    symlinkSync(
+      join(packageDir, 'node_modules', 'dotenv'),
+      join(root, 'node_modules', 'dotenv'),
+      'junction'
+    );
     copyFileSync(guard, script);
     if (rootFile !== undefined) writeFileSync(join(root, '.env'), rootFile);
     if (schemaFile === unreadable) mkdirSync(nested);
@@ -137,7 +144,6 @@ function runGuard(rootFile?: string, schemaFile?: string | typeof unreadable, in
       encoding: 'utf8',
       env: {
         NODE_ENV: 'test',
-        NODE_PATH: join(packageDir, 'node_modules'),
         DOTENV_CONFIG_QUIET: 'true',
         ...(inherited === undefined ? {} : { DATABASE_URL: inherited }),
       },
@@ -163,6 +169,11 @@ describe('migration schema check', () => {
 
   it('reads the file beside the schema even when the package file is missing', () => {
     expect(runGuard(undefined, `export DATABASE_URL = "${wrong}" # comment`)).toEqual(rejected);
+  });
+
+  it('uses the package loader settings when opening the file beside the schema', () => {
+    const root = `DATABASE_URL=${right}\nDOTENV_OVERRIDE=true`;
+    expect(runGuard(root, `DATABASE_URL=${wrong}`)).toEqual(rejected);
   });
 
   it('keeps the inherited value ahead of both files, including an explicit empty value', () => {
