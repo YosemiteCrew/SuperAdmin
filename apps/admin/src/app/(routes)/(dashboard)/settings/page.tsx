@@ -1,8 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import supertokens from 'supertokens-node';
-import SessionNode from 'supertokens-node/recipe/session';
-import type { SessionInformation } from 'supertokens-node/recipe/session/types';
 import TotpNode from 'supertokens-node/recipe/totp';
 import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 import UserRolesNode from 'supertokens-node/recipe/userroles';
@@ -13,12 +11,12 @@ import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
 import { AuditTimeline } from '@/app/features/audit/AuditTimeline';
 import { getAuditEventsForActor } from '@/app/features/audit/store';
 import { buildSystemInfo, maskCoreHost } from '@/app/features/settings/systemInfo';
+import { loadSessions } from '@/app/features/users/sessions';
 import {
   adminHolderIds,
   settingsAdminLabel,
   settingsBootstrapPlaceholder,
   settingsDeviceLabel,
-  settingsSessionIndices,
 } from '@/app/lib/native';
 import { ThemeToggle } from '@/app/ui/components/ThemeToggle';
 
@@ -55,18 +53,6 @@ async function loadNames(userId: string): Promise<{ firstName: string; lastName:
     };
   } catch {
     return { firstName: '', lastName: '' };
-  }
-}
-
-async function loadSessions(userId: string): Promise<SessionInformation[]> {
-  try {
-    const handles = await SessionNode.getAllSessionHandlesForUser(userId);
-    const sessions = await Promise.all(
-      handles.map((handle) => SessionNode.getSessionInformation(handle).catch(() => undefined))
-    );
-    return settingsSessionIndices(sessions.map(Boolean)).map((index) => sessions[index]!);
-  } catch {
-    return [];
   }
 }
 

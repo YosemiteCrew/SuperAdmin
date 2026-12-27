@@ -2,8 +2,6 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import supertokens from 'supertokens-node';
-import SessionNode from 'supertokens-node/recipe/session';
-import type { SessionInformation } from 'supertokens-node/recipe/session/types';
 import TotpNode from 'supertokens-node/recipe/totp';
 import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 import UserRolesNode from 'supertokens-node/recipe/userroles';
@@ -15,6 +13,7 @@ import { AuditTimeline } from '@/app/features/audit/AuditTimeline';
 import { getAuditEventsForTarget } from '@/app/features/audit/store';
 import { hasVerifiedBootstrapEmail } from '@/app/features/users/bootstrap';
 import { describeLoginMethods } from '@/app/features/users/filter';
+import { loadSessions } from '@/app/features/users/sessions';
 import { accountState, userDetailDisplay } from '@/app/lib/native';
 import { formatAccountTime } from '@/app/lib/serverTime';
 
@@ -39,20 +38,6 @@ export async function generateMetadata({
     return { title: user?.emails[0] ?? 'User detail' };
   } catch {
     return { title: 'User detail' };
-  }
-}
-
-async function loadSessions(userId: string): Promise<SessionInformation[]> {
-  try {
-    const handles = await SessionNode.getAllSessionHandlesForUser(userId);
-    return (
-      await Promise.all(
-        handles.map((handle) => SessionNode.getSessionInformation(handle).catch(() => undefined))
-      )
-    ).filter((s): s is SessionInformation => Boolean(s));
-  } catch {
-    /* sessions fetch is non-essential; identity + danger zone still render */
-    return [];
   }
 }
 

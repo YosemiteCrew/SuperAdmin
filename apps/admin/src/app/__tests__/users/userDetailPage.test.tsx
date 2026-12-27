@@ -1,9 +1,13 @@
 import { render, screen } from '@testing-library/react';
-import { accountState } from '@/app/lib/native';
+import { accountState, settingsSessionIndices } from '@/app/lib/native';
 
 jest.mock('@/app/lib/native', () => {
   const native = jest.requireActual<typeof import('@/app/lib/native')>('@/app/lib/native');
-  return { ...native, accountState: jest.fn(native.accountState) };
+  return {
+    ...native,
+    accountState: jest.fn(native.accountState),
+    settingsSessionIndices: jest.fn(native.settingsSessionIndices),
+  };
 });
 
 const getUserMock = jest.fn();
@@ -56,8 +60,12 @@ jest.mock('next/navigation', () => ({
   }),
 }));
 
+const sessionProps = jest.fn();
 jest.mock('@/app/(routes)/(dashboard)/users/[id]/SessionsSection', () => ({
-  SessionsSection: () => <div data-testid="sessions" />,
+  SessionsSection: (props: unknown) => {
+    sessionProps(props);
+    return <div data-testid="sessions" />;
+  },
 }));
 jest.mock('@/app/(routes)/(dashboard)/users/[id]/ResetMfaButton', () => ({
   ResetMfaButton: () => <div data-testid="reset-mfa" />,
@@ -140,6 +148,58 @@ describe('UserDetailPage', () => {
   it('calls notFound when the user does not exist', async () => {
     getUserMock.mockResolvedValueOnce(undefined);
     await expect(renderPage()).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(getAllSessionHandlesMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a denied page before reading either the target or its sessions', async () => {
+    const denied = new Error('Access denied');
+    requireSuperAdminMock.mockRejectedValueOnce(denied);
+    await expect(renderPage()).rejects.toBe(denied);
+    expect(getUserMock).not.toHaveBeenCalled();
+    expect(getAllSessionHandlesMock).not.toHaveBeenCalled();
+    expect(settingsSessionIndices).not.toHaveBeenCalled();
+  });
+
+  it('keeps target order and repeats when individual session reads expire or fail', async () => {
+    const first = { sessionHandle: 'recent' };
+    const last = { sessionHandle: 'older' };
+    getAllSessionHandlesMock.mockResolvedValueOnce([
+      'recent',
+      'expired',
+      'gone',
+      'recent',
+      'older',
+    ]);
+    getSessionInformationMock
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(last);
+
+    await renderPage('target');
+    expect(getAllSessionHandlesMock).toHaveBeenCalledWith('target');
+    expect(getSessionInformationMock.mock.calls).toEqual([
+      ['recent'],
+      ['expired'],
+      ['gone'],
+      ['recent'],
+      ['older'],
+    ]);
+    expect(settingsSessionIndices).toHaveBeenCalledTimes(1);
+    expect(settingsSessionIndices).toHaveBeenCalledWith([true, false, false, true, true]);
+    expect(sessionProps).toHaveBeenCalledWith({ sessions: [first, first, last], userId: 'u-1' });
+  });
+
+  it('keeps the account visible when session selection fails', async () => {
+    getAllSessionHandlesMock.mockResolvedValueOnce(['unavailable']);
+    getSessionInformationMock.mockResolvedValueOnce({ sessionHandle: 'unavailable' });
+    jest.mocked(settingsSessionIndices).mockImplementationOnce(() => {
+      throw new Error('Selection failed');
+    });
+    await expect(renderPage()).resolves.toBeUndefined();
+    expect(screen.getByRole('heading', { name: 'user@example.com' })).toBeVisible();
+    expect(sessionProps).toHaveBeenCalledWith({ sessions: [], userId: 'u-1' });
   });
 
   it('renders a standard (non-admin) user with a role-management button', async () => {

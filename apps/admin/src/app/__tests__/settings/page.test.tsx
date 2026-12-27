@@ -1,12 +1,16 @@
 import { render, screen } from '@testing-library/react';
 
 import SettingsPage from '@/app/(routes)/(dashboard)/settings/page';
-import { adminHolderIds } from '@/app/lib/native';
+import { adminHolderIds, settingsSessionIndices } from '@/app/lib/native';
 
 jest.mock('server-only', () => ({}));
 jest.mock('@/app/lib/native', () => {
   const api = jest.requireActual('@/app/lib/native');
-  return { ...api, adminHolderIds: jest.fn(api.adminHolderIds) };
+  return {
+    ...api,
+    adminHolderIds: jest.fn(api.adminHolderIds),
+    settingsSessionIndices: jest.fn(api.settingsSessionIndices),
+  };
 });
 
 const authorize = jest.fn();
@@ -118,12 +122,37 @@ it('counts all holders and lists only surviving sessions in their original order
     .mockResolvedValueOnce({ id: 'two' });
   render(await SettingsPage());
   expect(screen.getByText('2 accounts hold the superadmin role.')).toBeVisible();
+  expect(settingsSessionIndices).toHaveBeenCalledWith([true, false, true]);
   expect(screen.getByText('one@example.test, two@example.test')).toBeVisible();
   expect(sessions).toHaveBeenCalledWith({
     sessions: [{ id: 'one' }, { id: 'two' }],
     userId: 'owner',
     showRevokeAll: false,
   });
+});
+
+it('keeps session results separate when two settings reads finish in reverse order', async () => {
+  const first = Promise.withResolvers<{ id: string }>();
+  const started = Promise.withResolvers<void>();
+  handles.mockResolvedValueOnce(['slow']).mockResolvedValueOnce(['fast']);
+  details
+    .mockImplementationOnce(() => {
+      started.resolve();
+      return first.promise;
+    })
+    .mockResolvedValueOnce({ id: 'fast' });
+  const pending = SettingsPage();
+  await started.promise;
+  render(await SettingsPage());
+  expect(sessions).toHaveBeenLastCalledWith(
+    expect.objectContaining({ sessions: [{ id: 'fast' }] })
+  );
+  first.resolve({ id: 'slow' });
+  render(await pending);
+  expect(sessions).toHaveBeenLastCalledWith(
+    expect.objectContaining({ sessions: [{ id: 'slow' }] })
+  );
+  expect(settingsSessionIndices).toHaveBeenCalledTimes(2);
 });
 
 it('ignores a non-success role list and non-text names without reading its users', async () => {
