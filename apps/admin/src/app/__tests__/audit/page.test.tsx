@@ -1,13 +1,16 @@
-import { render, screen } from '@testing-library/react';
+import { createHash } from 'node:crypto';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const requireSuperAdminMock = jest.fn();
 jest.mock('@/app/config/backend', () => ({
   requireSuperAdmin: (...args: unknown[]) => requireSuperAdminMock(...args),
 }));
 
+const getFilteredAuditEventsMock = jest.fn();
 const getAuditEventPageMock = jest.fn();
 const verifyAuditChainMock = jest.fn();
 jest.mock('@/app/features/audit/store', () => ({
+  getFilteredAuditEvents: (...args: unknown[]) => getFilteredAuditEventsMock(...args),
   getAuditEventPage: (...args: unknown[]) => getAuditEventPageMock(...args),
   verifyAuditChain: (...args: unknown[]) => verifyAuditChainMock(...args),
 }));
@@ -55,6 +58,7 @@ describe('AuditLogPage', () => {
       'href',
       '/audit?q=a_b%25&page=3'
     );
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
     expect(screen.queryByText(/No super-admin actions/)).not.toBeInTheDocument();
   });
 
@@ -84,6 +88,134 @@ describe('AuditLogPage', () => {
     expect(screen.getByText('Every privileged action, newest first')).toBeInTheDocument();
   });
 
+  it.each([
+    [500, 54937, '51fa0ef11bf77deec1795926b592b26634d6335179d6c1a649a8842af6c7038f'],
+    [5000, 548801, '08c62c5dd99cfa2a9839e896840882b5eff6c3490b1d74a660a95b52072f5685'],
+  ] as const)(
+    'downloads all %i matches from a filtered second page',
+    async (total, size, digest) => {
+      const labels = [
+        'plain',
+        'north, west',
+        'A "quoted" label',
+        'line\nbreak',
+        '東京 😀',
+        '+preview',
+        '\tsample',
+        undefined,
+      ];
+      const items = Array.from({ length: total }, (_, offset) => {
+        const index = total - offset - 1;
+        const id = 'match-' + String(index).padStart(6, '0');
+        return {
+          id,
+          action: 'user.disable',
+          actorId: 'agent-001',
+          actorEmail: 'history-fixture@example.invalid',
+          targetType: 'user',
+          targetId: 'member-' + id,
+          targetLabel: labels[index % labels.length],
+          at: Date.UTC(2024, 0, 15) + index * 1000,
+        };
+      });
+      getAuditEventPageMock.mockResolvedValueOnce({
+        items: items.slice(25, 50),
+        page: 2,
+        totalPages: total / 25,
+        total,
+        hasEvents: true,
+      });
+      getFilteredAuditEventsMock.mockResolvedValueOnce(items);
+      const filters = {
+        action: 'user.disable',
+        search: 'history-fixture',
+        from: Date.UTC(2024, 0, 15),
+        to: Date.UTC(2024, 0, 16) - 1,
+      };
+      render(
+        await AuditLogPage({
+          searchParams: Promise.resolve({
+            action: filters.action,
+            q: ' history-fixture ',
+            page: '2',
+            from: '2024-01-15',
+            to: '2024-01-15',
+          }),
+        })
+      );
+
+      expect(getAuditEventPageMock).toHaveBeenCalledWith(filters, 2);
+      expect(screen.getAllByText('history-fixture@example.invalid')).toHaveLength(25);
+      expect(getFilteredAuditEventsMock).not.toHaveBeenCalled();
+      const create = jest.fn<string, [Blob]>().mockReturnValue('blob:history');
+      const revoke = jest.fn();
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: create });
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revoke });
+      const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement
+      ) {
+        expect(this.isConnected).toBe(true);
+      });
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+        await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+        expect(requireSuperAdminMock.mock.calls).toEqual([['page'], []]);
+        expect(getFilteredAuditEventsMock.mock.calls).toEqual([[filters]]);
+        const [link] = click.mock.contexts;
+        expect(link).toBeInstanceOf(HTMLAnchorElement);
+        if (!(link instanceof HTMLAnchorElement)) throw new Error('Missing download');
+        expect(link.download).toMatch(/^audit-log-\d{4}-\d{2}-\d{2}\.csv$/);
+        expect(link.href).toBe('blob:history');
+        expect(link.isConnected).toBe(false);
+        expect(revoke).toHaveBeenCalledWith('blob:history');
+        const [[blob]] = create.mock.calls;
+        expect(blob.type).toBe('text/csv;charset=utf-8');
+        expect(blob.size).toBe(size);
+        const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            if (reader.result === null || typeof reader.result === 'string')
+              reject(new Error('Missing file bytes'));
+            else resolve(reader.result);
+          };
+          reader.onerror = () => reject(reader.error);
+          reader.readAsArrayBuffer(blob);
+        });
+        expect(createHash('sha256').update(new Uint8Array(bytes)).digest('hex')).toBe(digest);
+      } finally {
+        click.mockRestore();
+        Reflect.deleteProperty(URL, 'createObjectURL');
+        Reflect.deleteProperty(URL, 'revokeObjectURL');
+      }
+    }
+  );
+
+  it('refuses a download when access changes after the page opens', async () => {
+    render(await AuditLogPage({ searchParams: Promise.resolve({}) }));
+    requireSuperAdminMock.mockRejectedValueOnce(new Error('Access changed'));
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect(await screen.findByText(/export could not be produced/i)).toBeInTheDocument();
+    expect(getFilteredAuditEventsMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+  });
+
+  it.each([
+    [false, 'No super-admin actions have been recorded yet.'],
+    [true, 'No activity matches these filters.'],
+  ] as const)('disables empty downloads when prior history is %s', async (hasEvents, message) => {
+    getAuditEventPageMock.mockResolvedValueOnce({
+      items: [],
+      page: 1,
+      totalPages: 1,
+      total: 0,
+      hasEvents,
+    });
+    render(await AuditLogPage({ searchParams: Promise.resolve({ q: 'absent' }) }));
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
   it('treats repeated query parameters as invalid input', async () => {
     render(
       await AuditLogPage({
@@ -109,5 +241,6 @@ describe('AuditLogPage', () => {
 
     await expect(AuditLogPage({ searchParams: Promise.resolve({}) })).rejects.toBe(redirected);
     expect(getAuditEventPageMock).not.toHaveBeenCalled();
+    expect(verifyAuditChainMock).not.toHaveBeenCalled();
   });
 });
