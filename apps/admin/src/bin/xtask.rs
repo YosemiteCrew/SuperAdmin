@@ -1,0 +1,270 @@
+use serde::Deserialize;
+use std::{env, io, process::ExitCode};
+
+const REQUIRED: [&str; 6] = [
+    "web-tests",
+    "ui-analysis",
+    "browser",
+    "package",
+    "runtime",
+    "code-quality",
+];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Receipt {
+    version: u8,
+    application: String,
+    platform: String,
+    jobs: Vec<Job>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Job {
+    name: String,
+    revision: String,
+    result: String,
+    executed: u64,
+    skipped: u64,
+    artifact: Option<String>,
+    staged: Option<String>,
+    packaged: Option<String>,
+}
+
+fn digest(value: &str, width: usize) -> bool {
+    value.len() == width
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        && value.bytes().any(|b| b != b'0')
+}
+
+impl Job {
+    fn has_artifact(&self, revision: &str) -> bool {
+        let Some(id) = self.artifact.as_deref() else {
+            return false;
+        };
+        match self.name.as_str() {
+            "package" => {
+                digest(id, 64)
+                    && self.staged.as_deref() == Some(id)
+                    && self.packaged.as_deref() == Some(id)
+            }
+            "browser" => digest(id, 64),
+            _ => id == revision,
+        }
+    }
+
+    fn problem(&self, revision: &str) -> Option<&'static str> {
+        if self.revision != revision {
+            return Some("different revision");
+        }
+        if self.result != "success" {
+            return Some("job did not pass");
+        }
+        if self.executed == 0 {
+            return Some("no execution evidence");
+        }
+        if self.skipped != 0 {
+            return Some("skipped cases");
+        }
+        if !self.has_artifact(revision) {
+            return Some("missing or inconsistent artifact");
+        }
+        None
+    }
+}
+
+fn assess(receipt: &Receipt, revision: &str) -> Result<Vec<String>, &'static str> {
+    if !digest(revision, 40) {
+        return Err("Expected a full revision");
+    }
+    if receipt.version != 1 || receipt.application != "admin" || receipt.platform != "linux-x64" {
+        return Err("Unsupported receipt");
+    }
+    if receipt
+        .jobs
+        .iter()
+        .any(|job| !REQUIRED.contains(&job.name.as_str()))
+    {
+        return Err("Unexpected job");
+    }
+    let mut failures = Vec::new();
+    for name in REQUIRED {
+        let mut jobs = receipt.jobs.iter().filter(|job| job.name == name);
+        let reason = match (jobs.next(), jobs.next()) {
+            (None, _) => Some("missing job"),
+            (_, Some(_)) => Some("duplicate job"),
+            (Some(job), None) => job.problem(revision),
+        };
+        if let Some(reason) = reason {
+            failures.push(format!("{name} - {reason}"));
+        }
+    }
+    Ok(failures)
+}
+
+fn run() -> Result<(), &'static str> {
+    let mut args = env::args().skip(1);
+    let (Some(command), Some(revision), None) = (args.next(), args.next(), args.next()) else {
+        return Err("Usage: cargo xtask doctor <revision> < receipt.json");
+    };
+    if command != "doctor" {
+        return Err("Expected doctor");
+    }
+    let receipt: Receipt =
+        serde_json::from_reader(io::stdin().lock()).map_err(|_| "Invalid receipt")?;
+    let failures = assess(&receipt, &revision)?;
+    if failures.is_empty() {
+        println!("{} checks accounted for on {revision}", REQUIRED.len());
+        return Ok(());
+    }
+    for failure in failures {
+        eprintln!("{failure}");
+    }
+    Err("Incomplete verification")
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Receipt, assess, digest};
+    use serde_json::json;
+
+    fn fixture() -> Receipt {
+        let jobs = [
+            "web-tests",
+            "ui-analysis",
+            "browser",
+            "package",
+            "runtime",
+            "code-quality",
+        ]
+        .map(|name| {
+            let artifact = match name {
+                "browser" => "b".repeat(64),
+                "package" => "c".repeat(64),
+                _ => "a".repeat(40),
+            };
+            let mut job = json!({"name": name,"revision":"a".repeat(40),"result":"success",
+                "executed":1,"skipped":0,"artifact":artifact});
+            if name == "package" {
+                job["staged"] = json!(artifact);
+                job["packaged"] = json!(artifact);
+            }
+            job
+        });
+        serde_json::from_value(
+            json!({"version":1,"application":"admin","platform":"linux-x64","jobs":jobs}),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn every_required_job_must_be_accounted_for_once() {
+        let mut receipt = fixture();
+        let sha = "a".repeat(40);
+        receipt.jobs.reverse();
+        assert_eq!(assess(&receipt, &sha), Ok(vec![]));
+        receipt.jobs.pop();
+        assert_eq!(assess(&receipt, &sha).unwrap(), ["web-tests - missing job"]);
+        receipt.jobs.push(fixture().jobs.remove(2));
+        assert_eq!(
+            assess(&receipt, &sha).unwrap(),
+            ["web-tests - missing job", "browser - duplicate job"]
+        );
+        receipt.jobs[0].name = "unrelated".to_owned();
+        assert_eq!(assess(&receipt, &sha), Err("Unexpected job"));
+    }
+
+    #[test]
+    fn rejects_empty_scans_and_skips_inside_successful_jobs() {
+        let mut receipt = fixture();
+        receipt.jobs[1].executed = 0;
+        receipt.jobs[2].skipped = 3;
+        assert_eq!(
+            assess(&receipt, &"a".repeat(40)).unwrap(),
+            [
+                "ui-analysis - no execution evidence",
+                "browser - skipped cases"
+            ]
+        );
+    }
+
+    #[test]
+    fn reports_all_unsuccessful_jobs() {
+        let mut receipt = fixture();
+        for (job, status) in receipt
+            .jobs
+            .iter_mut()
+            .zip(["failure", "skipped", "pending"])
+        {
+            job.result = status.to_owned();
+        }
+        assert_eq!(
+            assess(&receipt, &"a".repeat(40)).unwrap(),
+            [
+                "web-tests - job did not pass",
+                "ui-analysis - job did not pass",
+                "browser - job did not pass"
+            ]
+        );
+    }
+
+    #[test]
+    fn requires_the_same_application_platform_and_revision() {
+        let sha = "a".repeat(40);
+        assert!(assess(&fixture(), "abc").is_err());
+        assert!(!digest(&"0".repeat(40), 40));
+        assert!(!digest(&"z".repeat(64), 64));
+        assert!(!digest(&"A".repeat(40), 40));
+        let mut receipt = fixture();
+        receipt.jobs[0].revision = "b".repeat(40);
+        assert_eq!(
+            assess(&receipt, &sha).unwrap(),
+            ["web-tests - different revision"]
+        );
+        let mut receipt = fixture();
+        receipt.version = 2;
+        assert!(assess(&receipt, &sha).is_err());
+        let mut receipt = fixture();
+        receipt.application = "other".into();
+        assert!(assess(&receipt, &sha).is_err());
+        let mut receipt = fixture();
+        receipt.platform = "other".into();
+        assert!(assess(&receipt, &sha).is_err());
+    }
+
+    #[test]
+    fn binds_the_release_to_both_copies_and_records_what_was_tested() {
+        let sha = "a".repeat(40);
+        let mut receipt = fixture();
+        receipt.jobs[0].artifact = Some("d".repeat(40));
+        receipt.jobs[2].artifact = None;
+        receipt.jobs[3].packaged = Some("d".repeat(64));
+        assert_eq!(
+            assess(&receipt, &sha).unwrap(),
+            [
+                "web-tests - missing or inconsistent artifact",
+                "browser - missing or inconsistent artifact",
+                "package - missing or inconsistent artifact"
+            ]
+        );
+        let mut receipt = fixture();
+        receipt.jobs[3].staged = None;
+        assert_eq!(
+            assess(&receipt, &sha).unwrap(),
+            ["package - missing or inconsistent artifact"]
+        );
+    }
+}
