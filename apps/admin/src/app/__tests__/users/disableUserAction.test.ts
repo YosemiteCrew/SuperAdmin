@@ -1,3 +1,10 @@
+import { bulkUserNext } from '@/app/lib/native';
+
+jest.mock('@/app/lib/native', () => {
+  const native = jest.requireActual<typeof import('@/app/lib/native')>('@/app/lib/native');
+  return { ...native, bulkUserNext: jest.fn(native.bulkUserNext) };
+});
+
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
 
 const revokeAllSessionsForUserMock = jest.fn();
@@ -59,6 +66,7 @@ function makeForm(entries: Record<string, string | undefined>): FormData {
 }
 
 beforeEach(() => {
+  jest.mocked(bulkUserNext).mockClear();
   const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };
   revalidatePath.mockClear();
   requireSuperAdminMock.mockReset();
@@ -177,6 +185,60 @@ describe('disableUserAction', () => {
 });
 
 describe('enableUserAction', () => {
+  it('only enables the account with a numeric timestamp across simultaneous requests', async () => {
+    const { enableUserAction } = await import('@/app/(routes)/(dashboard)/users/[id]/actions');
+    const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };
+    getUserMetadataMock.mockImplementation(async (id: string) => ({
+      metadata: { disabledAt: id === 'first' ? '0' : 0 },
+    }));
+
+    await Promise.all(['first', 'second'].map((userId) => enableUserAction(makeForm({ userId }))));
+
+    expect(bulkUserNext).toHaveBeenCalledTimes(2);
+    expect(bulkUserNext).toHaveBeenCalledWith('readMetadata', '0');
+    expect(bulkUserNext).toHaveBeenCalledWith('readMetadata', 0);
+    expect(updateUserMetadataMock).toHaveBeenCalledTimes(1);
+    expect(updateUserMetadataMock).toHaveBeenCalledWith('second', { disabledAt: null });
+    expect(recordAuditEventMock).toHaveBeenCalledTimes(1);
+    expect(recordAuditEventMock).toHaveBeenCalledWith({
+      actorId: 'admin-1',
+      action: 'user.enable',
+      targetType: 'user',
+      targetId: 'second',
+    });
+    expect(revalidatePath).toHaveBeenCalledWith('/users/first');
+    expect(revalidatePath).toHaveBeenCalledWith('/users/second');
+  });
+
+  it('halts before updating or refreshing on an unrelated operation', async () => {
+    const { enableUserAction } = await import('@/app/(routes)/(dashboard)/users/[id]/actions');
+    const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };
+    jest.mocked(bulkUserNext).mockReturnValueOnce('delete');
+
+    await expect(enableUserAction(makeForm({ userId: 'u-9' }))).rejects.toThrow(
+      'Unexpected account update decision'
+    );
+
+    expect(updateUserMetadataMock).not.toHaveBeenCalled();
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('preserves the write and stops before refresh when recording fails', async () => {
+    const { enableUserAction } = await import('@/app/(routes)/(dashboard)/users/[id]/actions');
+    const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };
+    const failure = new Error('recording failed');
+    recordAuditEventMock.mockRejectedValueOnce(failure);
+
+    await expect(enableUserAction(makeForm({ userId: 'u-9' }))).rejects.toBe(failure);
+
+    expect(updateUserMetadataMock).toHaveBeenCalledWith('u-9', { disabledAt: null });
+    expect(updateUserMetadataMock.mock.invocationCallOrder[0]).toBeLessThan(
+      recordAuditEventMock.mock.invocationCallOrder[0]
+    );
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
   it('does not read, update, or audit when the caller is not a super admin', async () => {
     requireSuperAdminMock.mockRejectedValueOnce(new Error('NEXT_REDIRECT'));
     const { enableUserAction } = await import('@/app/(routes)/(dashboard)/users/[id]/actions');

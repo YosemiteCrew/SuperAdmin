@@ -162,6 +162,18 @@ describe('revokeSuperAdminAction', () => {
     canRevokeSuperAdminRole.mockReset().mockResolvedValue(true);
   });
 
+  it('stops before checking roles when the target is missing', async () => {
+    const { canRevokeSuperAdminRole } = await import('@/app/features/users/adminRoleRevocation');
+    const { revokeSuperAdminAction } =
+      await import('@/app/(routes)/(dashboard)/users/[id]/actions');
+
+    await revokeSuperAdminAction(makeForm({}));
+
+    expect(requireSuperAdminMock).toHaveBeenCalledTimes(1);
+    expect(canRevokeSuperAdminRole).not.toHaveBeenCalled();
+    expect(removeUserRoleMock).not.toHaveBeenCalled();
+  });
+
   it('refuses to remove the caller’s own role (self-lockout guard)', async () => {
     const { canRevokeSuperAdminRole } = jest.requireMock(
       '@/app/features/users/adminRoleRevocation'

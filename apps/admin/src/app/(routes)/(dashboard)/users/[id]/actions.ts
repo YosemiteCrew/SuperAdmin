@@ -12,7 +12,7 @@ import { setEmailVerified } from '@/app/features/users/emailVerification';
 import { complete, revokeAdminRole } from '@/app/features/users/actionEffects';
 import { isBootstrapAdmin } from '@/app/features/users/bootstrap';
 import { disableAccount } from '@/app/features/users/disable';
-import { acceptsUserTarget, planUserAction } from '@/app/lib/native';
+import { acceptsUserTarget, bulkUserNext, planUserAction } from '@/app/lib/native';
 
 export async function disableUserAction(formData: FormData) {
   const { userId: actorId } = await requireSuperAdmin();
@@ -30,10 +30,10 @@ export async function enableUserAction(formData: FormData) {
   if (!acceptsUserTarget('enable', userId, actorId)) return;
 
   const { metadata } = await UserMetadataNode.getUserMetadata(userId);
-  await complete(actorId, userId, {
-    kind: 'metadata',
-    numeric: typeof metadata.disabledAt === 'number',
-  });
+  const step = bulkUserNext('readMetadata', metadata.disabledAt);
+  if (step !== 'enable' && step !== 'skipped')
+    throw new Error('Unexpected account update decision');
+  await complete(actorId, userId, { kind: 'metadata', numeric: step === 'enable' });
 }
 
 async function changeEmail(actorId: string, formData: FormData, verified: boolean) {
