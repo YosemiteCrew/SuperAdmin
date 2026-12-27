@@ -86,3 +86,22 @@ fn loading_announces_progress_and_keeps_three_cards_and_five_rows() {
         );
     }
 }
+
+#[test]
+fn loading_stops_on_the_first_failed_bar_card_row_or_container() {
+    let mut order = ["div"; 21];
+    order[20] = "output";
+    for fail_at in 0..=order.len() {
+        let mut visits = Vec::new();
+        let result = superadmin::views::dashboard_loading(|tag, _, _: Vec<()>| {
+            let i = visits.len();
+            visits.push(tag);
+            if i == fail_at { Err((i, tag)) } else { Ok(()) }
+        });
+        let expected = order
+            .get(fail_at)
+            .map_or(Ok(()), |&tag| Err((fail_at, tag)));
+        assert_eq!(result, expected);
+        assert_eq!(visits, order[..order.len().min(fail_at + 1)]);
+    }
+}
