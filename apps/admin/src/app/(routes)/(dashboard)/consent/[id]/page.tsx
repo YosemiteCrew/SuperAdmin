@@ -12,6 +12,7 @@ import {
   consentLayout,
   consentNoEvents,
 } from '@/app/lib/native';
+import { displayLabel } from '@/app/lib/utils';
 
 export const metadata: Metadata = { title: 'Consent history' };
 
@@ -221,7 +222,7 @@ export default async function ConsentDetailPage({
                         </time>
                       </td>
                       <td className="px-[18px] py-3 text-[13.5px] font-semibold text-[color:var(--ink)]">
-                        {layout.labels[e.category] ?? e.category}
+                        {displayLabel(layout.labels, e.category)}
                       </td>
                       <td className="px-[18px] py-3">
                         <StateBadge state={consentDecision(Boolean(e.granted))} />

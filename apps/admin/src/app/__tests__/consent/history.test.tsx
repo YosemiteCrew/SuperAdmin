@@ -1,0 +1,132 @@
+import { render, screen, within } from '@testing-library/react';
+
+import { ledgerHistoryEntry } from '@/app/lib/native';
+
+const requireSuperAdminMock = jest.fn();
+const getSubjectDetailMock = jest.fn();
+
+jest.mock('@/app/config/backend', () => ({
+  ensureSuperTokensInit: jest.fn(),
+  requireSuperAdmin: (kind: string) => requireSuperAdminMock(kind),
+}));
+
+jest.mock('@/app/features/consent/store', () => ({
+  getSubjectDetail: (id: string) => getSubjectDetailMock(id),
+}));
+
+jest.mock('next/navigation', () => ({
+  notFound() {
+    throw new Error('not found');
+  },
+}));
+
+const subject = {
+  id: 'subject-1',
+  consentId: 'consent-1',
+  email: 'alex.river@example.test',
+  userId: 'account-1',
+  state: { analytics: 'withdrawn', marketing: 'unset' },
+};
+
+function entry(category: string, granted: boolean, policyVersion: string | null) {
+  return ledgerHistoryEntry({
+    id: `${category}-${policyVersion}`,
+    category,
+    granted,
+    source: 'web',
+    policyVersion,
+    createdAt: new Date('2025-12-31T23:59:58Z'),
+  });
+}
+
+async function renderHistory() {
+  const page = await import('@/app/(routes)/(dashboard)/consent/[id]/page');
+  render(await page.default({ params: Promise.resolve({ id: subject.id }) }));
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  requireSuperAdminMock.mockResolvedValue({ userId: 'admin-1' });
+});
+
+describe('Consent history', () => {
+  it('refuses to load the record when access is denied', async () => {
+    requireSuperAdminMock.mockRejectedValueOnce(new Error('denied'));
+
+    await expect(renderHistory()).rejects.toThrow('denied');
+
+    expect(requireSuperAdminMock).toHaveBeenCalledWith('page');
+    expect(getSubjectDetailMock).not.toHaveBeenCalled();
+  });
+
+  it('shows the missing page when the requested subject is absent', async () => {
+    getSubjectDetailMock.mockResolvedValueOnce(null);
+
+    await expect(renderHistory()).rejects.toThrow('not found');
+
+    expect(getSubjectDetailMock).toHaveBeenCalledWith(subject.id);
+  });
+
+  it('keeps an anonymous subject with no decisions unlinked', async () => {
+    getSubjectDetailMock.mockResolvedValueOnce({
+      subject: { ...subject, email: null, userId: null },
+      history: [],
+    });
+
+    await renderHistory();
+
+    expect(screen.getByRole('heading', { name: 'Anonymous subject' })).toBeInTheDocument();
+    expect(screen.getByText('Not linked to an account')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Linked account' })).not.toBeInTheDocument();
+    expect(screen.getByText('No consent events for this subject.')).toBeInTheDocument();
+    expect(screen.queryByText('Last decision')).not.toBeInTheDocument();
+  });
+
+  it('uses the first event for the policy when decisions share a timestamp', async () => {
+    getSubjectDetailMock.mockResolvedValueOnce({
+      subject,
+      history: [entry('analytics', false, 'version-b'), entry('analytics', true, 'version-a')],
+    });
+
+    await renderHistory();
+
+    expect(screen.getByText('AR')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Linked account' })).toHaveAttribute(
+      'href',
+      '/users/account-1'
+    );
+    expect(screen.getByRole('heading', { name: 'Audit trail (2 events)' })).toBeInTheDocument();
+    expect(screen.getAllByText('version-b')).toHaveLength(2);
+    expect(screen.getByText('version-a')).toBeInTheDocument();
+    const [, latest, earlier] = screen.getAllByRole('row');
+    expect(within(latest).getByText('Withdrawn')).toBeInTheDocument();
+    expect(within(latest).getByText('Analytics')).toBeInTheDocument();
+    expect(within(earlier).getByText('Granted')).toBeInTheDocument();
+  });
+
+  it('keeps a single decision without a recorded version visible', async () => {
+    getSubjectDetailMock.mockResolvedValueOnce({
+      subject,
+      history: [entry('marketing', true, null)],
+    });
+
+    await renderHistory();
+
+    expect(screen.getByRole('heading', { name: 'Audit trail (1 event)' })).toBeInTheDocument();
+    expect(screen.getAllByText('—')).toHaveLength(2);
+    expect(within(screen.getByRole('table')).getByText('Marketing')).toBeInTheDocument();
+  });
+
+  it('displays unfamiliar category names exactly as recorded', async () => {
+    const categories = ['future-option', '__proto__', 'constructor', 'toString'];
+    getSubjectDetailMock.mockResolvedValueOnce({
+      subject,
+      history: categories.map((name) => entry(name, false, 'old')),
+    });
+
+    await renderHistory();
+
+    const table = within(screen.getByRole('table'));
+    for (const name of categories) expect(table.getByText(name)).toBeInTheDocument();
+  });
+});
