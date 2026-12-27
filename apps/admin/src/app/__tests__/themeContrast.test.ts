@@ -3,6 +3,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import visuals from '@/app/features/organizations/visuals.json';
 
 const APP = join(__dirname, '..');
 const SRC = join(APP, '..');
@@ -99,6 +100,23 @@ describe('theme contrast', () => {
     expect(
       contrast(colorToken(lightTheme, 'ink-faint'), colorToken(lightTheme, background))
     ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('keeps organization avatars readable in both themes', () => {
+    function token(css: string): string {
+      const match = /^var\(--([a-z\d-]+)\)$/.exec(css);
+      if (!match) throw new Error(`Invalid avatar color ${css}`);
+      return match[1];
+    }
+
+    const avatars = [...Object.values(visuals.types), visuals.fallback];
+    expect(avatars).toHaveLength(5);
+    for (const theme of [lightTheme, darkTheme]) {
+      for (const { color, background } of avatars) {
+        const ink = colorToken(theme, token(color));
+        expect(worstOver(theme, ink, value(theme, token(background)))).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 
   it.each(['light', 'dark'])('%s erase confirmation meets WCAG AA at rest and hover', (name) => {
