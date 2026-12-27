@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { ensureSuperTokensInit } from '@/app/config/backend';
 import { getInviteByToken } from '@/app/features/invites/store';
+import { InviteExpiry } from '@/app/features/invites/InviteExpiry';
 import { inviteStatus } from '@/app/features/invites/types';
 import { invitePresentation } from '@/app/lib/native';
 
@@ -30,16 +31,6 @@ function StatusCard({
       <p className={`mt-2 ${BODY_COPY}`}>{message}</p>
     </div>
   );
-}
-
-function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
 }
 
 export default async function AcceptInvitePage({
@@ -86,11 +77,7 @@ export default async function AcceptInvitePage({
           become a Super Admin.
         </p>
         <p className="mt-1 text-[12px] text-[color:var(--ink-faint)]">
-          This link expires{' '}
-          <time dateTime={new Date(invite.expiresAt).toISOString()}>
-            {formatDate(invite.expiresAt)}
-          </time>
-          .
+          This link expires <InviteExpiry expiresAt={invite.expiresAt} />.
         </p>
 
         <AcceptButton token={token} />

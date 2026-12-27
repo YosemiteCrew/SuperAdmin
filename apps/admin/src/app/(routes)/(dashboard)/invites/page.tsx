@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { getInvites, INVITE_TTL_MS } from '@/app/features/invites/store';
+import { InviteExpiry } from '@/app/features/invites/InviteExpiry';
 import { inviteStatus, type InviteRecord, type InviteStatus } from '@/app/features/invites/types';
 import { invitationHasRows, invitationQuery, invitePresentation } from '@/app/lib/native';
 
@@ -35,16 +36,6 @@ const TH =
 const CARD_FOOT =
   'border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]';
 
-function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
 function InviteRow({ invite }: { readonly invite: InviteRecord }) {
   const status = inviteStatus(invite);
   const { label, canRevoke } = invitePresentation(status);
@@ -57,9 +48,7 @@ function InviteRow({ invite }: { readonly invite: InviteRecord }) {
         <span className="block truncate">{invite.createdByEmail}</span>
       </td>
       <td className="px-5 py-3 text-[13.5px] text-[color:var(--ink-muted)]">
-        <time dateTime={new Date(invite.expiresAt).toISOString()}>
-          {formatDate(invite.expiresAt)}
-        </time>
+        <InviteExpiry expiresAt={invite.expiresAt} />
       </td>
       <td className="px-5 py-3">
         <span
