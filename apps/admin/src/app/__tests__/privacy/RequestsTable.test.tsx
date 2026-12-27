@@ -48,6 +48,21 @@ beforeEach(() => {
 });
 
 describe('RequestsTable', () => {
+  it('passes just the display fields and update identity to the interactive list', () => {
+    const request = makeRequest({ notes: 'Follow up', handledBy: 'reviewer' });
+    const list = RequestsTable({ requests: [request], nowMs: NOW_MS });
+    expect(list.props.requests).toStrictEqual([
+      {
+        id: request.id,
+        subjectEmail: request.subjectEmail,
+        type: 'Access',
+        status: 'received',
+        received: '7/1/2026',
+        deadline: { days: 27, tone: 'later' },
+      },
+    ]);
+  });
+
   it('shows empty state when there are no requests', () => {
     render(<RequestsTable requests={[]} nowMs={NOW_MS} />);
     expect(screen.getByText(/No data-subject requests logged yet/)).toBeInTheDocument();
@@ -100,6 +115,23 @@ describe('RequestsTable', () => {
     const req = makeRequest({ dueAt: new Date('2026-07-01T12:00:00.000Z') });
     render(<RequestsTable requests={[req]} nowMs={NOW_MS} />);
     expect(screen.getByText(/Overdue by 3 days/)).toBeInTheDocument();
+  });
+
+  it('uses the same instant for both sides of the deadline and the seven-day warning', () => {
+    const week = 7 * 86_400_000;
+    const requests = [-1, 0, week, week + 1].map((offset) =>
+      makeRequest({
+        id: String(offset),
+        status: 'in_progress',
+        dueAt: new Date(NOW_MS + offset),
+      })
+    );
+    render(<RequestsTable requests={requests} nowMs={NOW_MS} />);
+
+    expect(screen.getByText('Overdue by 1 day')).toHaveClass('bg-[var(--danger-bg)]');
+    expect(screen.getByText('Due in 0 days')).toHaveClass('bg-[var(--warn-bg)]');
+    expect(screen.getByText('Due in 7 days')).toHaveClass('bg-[var(--warn-bg)]');
+    expect(screen.getByText('Due in 8 days')).toHaveClass('bg-[var(--inset)]');
   });
 
   it('uses singular "day" when exactly one day remains', () => {
@@ -250,6 +282,31 @@ describe('RequestsTable', () => {
     expect(status).toHaveValue('fulfilled');
   });
 
+  it('resets the rejected selection when the same row returns with a new status', async () => {
+    mockUpdate.mockResolvedValueOnce({ ok: false, error: 'Row changed' });
+    const { rerender } = render(<RequestsTable requests={[makeRequest()]} nowMs={NOW_MS} />);
+    const select = () => screen.getByLabelText('Status for person@example.com');
+    fireEvent.change(select(), { target: { value: 'fulfilled' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Row changed');
+
+    const changed = makeRequest({ status: 'in_progress' });
+    rerender(<RequestsTable requests={[changed]} nowMs={NOW_MS} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(select()).toHaveValue('in_progress');
+    mockUpdate.mockResolvedValueOnce({ ok: true });
+    fireEvent.change(select(), { target: { value: 'rejected' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(2));
+    const [submission] = mockUpdate.mock.calls[1];
+    expect(Object.fromEntries(submission)).toEqual({
+      id: changed.id,
+      expectedStatus: 'in_progress',
+      status: 'rejected',
+    });
+  });
+
   it('renders the current status badge for a row', () => {
     render(<RequestsTable requests={[makeRequest({ status: 'in_progress' })]} nowMs={NOW_MS} />);
     // "In progress" also appears as a <select> option, so match the badge span.
@@ -259,6 +316,26 @@ describe('RequestsTable', () => {
 });
 
 describe('RequestsTable prefill', () => {
+  it('retains a draft for the same contact but clears it when the kind or subject changes', () => {
+    const form = (subjectEmail: string, type: 'access' | 'erasure') => (
+      <RequestsTable requests={[]} nowMs={NOW_MS} prefill={{ subjectEmail, type }} />
+    );
+    const { rerender } = render(form('first@example.test', 'access'));
+    const notes = () => screen.getByLabelText('Notes (optional)');
+    fireEvent.change(notes(), { target: { value: 'Pending confirmation' } });
+    rerender(form('first@example.test', 'access'));
+    expect(notes()).toHaveValue('Pending confirmation');
+
+    rerender(form('first@example.test', 'erasure'));
+    expect(screen.getByLabelText('Type')).toHaveValue('erasure');
+    expect(notes()).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('Received on'), { target: { value: '2026-07-01' } });
+    rerender(form('second@example.test', 'erasure'));
+    expect(screen.getByLabelText('Subject email')).toHaveValue('second@example.test');
+    expect(screen.getByLabelText('Received on')).toHaveValue('');
+    expect(mockLog).not.toHaveBeenCalled();
+  });
+
   it('opens the log form with the subject email and type filled in', () => {
     render(
       <RequestsTable
