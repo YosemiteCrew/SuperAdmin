@@ -593,6 +593,46 @@ describe('audit readers', () => {
     expect(getUserMetadataMock).not.toHaveBeenCalled();
   });
 
+  it('reads recent legacy history without a second presence lookup', async () => {
+    databaseFindFirstMock.mockResolvedValue({ id: 'later' });
+    getUserMetadataMock.mockResolvedValue({
+      metadata: { events: [event({ id: 'first' }), event({ id: 'second' })] },
+    });
+
+    await expect(getRecentAuditEvents(1)).resolves.toEqual([event({ id: 'first' })]);
+    expect(databaseFindFirstMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps only public fields and preserves duplicate entries in legacy downloads', async () => {
+    const first = event({ id: 'same', at: 0 });
+    const second = event({ id: 'second', targetLabel: '' });
+    getUserMetadataMock.mockResolvedValue({
+      metadata: {
+        events: [
+          { ...first, hash: 'internal', extra: 'internal' },
+          { ...first, action: 'unknown' },
+          { ...second, prevHash: 'internal' },
+          { ...first, actorId: 12 },
+          first,
+        ],
+      },
+    });
+
+    const exported = await getFilteredAuditEvents({});
+    expect(exported).toEqual([first, { ...second, targetLabel: undefined }, first]);
+    expect(exported[1]).not.toHaveProperty('targetLabel');
+  });
+
+  it('distinguishes malformed legacy collections from unavailable downloads', async () => {
+    const failure = new Error('history unavailable');
+    getUserMetadataMock
+      .mockResolvedValueOnce({ metadata: { events: { 0: event(), length: 1 } } })
+      .mockRejectedValueOnce(failure);
+
+    await expect(getFilteredAuditEvents({})).resolves.toEqual([]);
+    await expect(getFilteredAuditEvents({})).rejects.toBe(failure);
+  });
+
   it('filters legacy rows for export while the database is empty', async () => {
     getUserMetadataMock.mockResolvedValue({
       metadata: {
