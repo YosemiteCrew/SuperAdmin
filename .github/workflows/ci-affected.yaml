@@ -70,7 +70,7 @@ jobs:
       - name: Check browser and deployment outcomes
         run: |
           set -euo pipefail
-          for source in scripts/ci/admin_e2e_workflow.rs scripts/ci/deployed_commit_workflow.rs; do
+          for source in scripts/ci/admin_e2e_workflow.rs scripts/ci/deployed_commit_workflow.rs scripts/ci/build_order.rs; do
             rustfmt --edition 2024 --check "$source"
             rustc --edition 2024 --test -D warnings "$source" -o "$RUNNER_TEMP/workflow-test"
             "$RUNNER_TEMP/workflow-test" --test-threads=1
