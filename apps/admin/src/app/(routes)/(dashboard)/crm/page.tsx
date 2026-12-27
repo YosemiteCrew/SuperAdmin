@@ -4,10 +4,11 @@ import type { IconType } from 'react-icons';
 import { IoLogoDiscord, IoMailOutline } from 'react-icons/io5';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
-import { getCampaigns } from '@/app/features/crm/campaigns/store';
+import { getCampaignHistory } from '@/app/features/crm/campaigns/store';
 import { getDiscordConfig } from '@/app/features/crm/discord/store';
 import { serverEnv } from '@/app/config/env.server';
 import { crmEmpty, crmOverview, crmShowFailures } from '@/app/lib/native';
+import { formatAccountTime } from '@/app/lib/serverTime';
 
 import { SyncContactsButton } from './SyncContactsButton';
 
@@ -28,16 +29,6 @@ const BADGE =
 const BADGE_OK =
   'border-[var(--success)]/40 bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)]';
 const BADGE_IDLE = 'border-[color:var(--hairline)] bg-[var(--inset)] text-[color:var(--ink-faint)]';
-
-function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
 
 /**
  * Connection state for an outbound integration. Green here is a status, not
@@ -104,7 +95,10 @@ export default async function CrmPage() {
   ensureSuperTokensInit();
   await requireSuperAdmin('page');
 
-  const [campaigns, discordConfig] = await Promise.all([getCampaigns(), getDiscordConfig()]);
+  const [{ campaigns, limit }, discordConfig] = await Promise.all([
+    getCampaignHistory(),
+    getDiscordConfig(),
+  ]);
 
   const { plunk, discord, discordFallback, compose, configure } = crmOverview(
     Boolean(serverEnv.plunkApiKey),
@@ -185,7 +179,7 @@ export default async function CrmPage() {
                         </span>
                       ) : null}
                     </td>
-                    <td className={TD}>{formatDate(c.sentAt)}</td>
+                    <td className={TD}>{formatAccountTime(c.sentAt)}</td>
                     <td className={TD}>{c.sentByEmail}</td>
                   </tr>
                 ))}
@@ -193,10 +187,8 @@ export default async function CrmPage() {
             </table>
           </div>
         )}
-        {/* The store caps history at MAX_CAMPAIGNS (50), so the design's footnote
-            states a real retention rule rather than decoration. */}
         <p className="border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]">
-          Last 50 campaigns are kept. Plunk handles unsubscribe links and suppression.
+          {`Last ${limit} campaigns are kept. Plunk handles unsubscribe links and suppression.`}
         </p>
       </section>
     </div>

@@ -32,13 +32,20 @@ function toCampaignRecord(row: Omit<CampaignRecord, 'sentAt'> & { sentAt: Date }
   return { ...row, sentAt: row.sentAt.getTime() };
 }
 
-export async function getCampaigns(): Promise<CampaignRecord[]> {
+export async function getCampaignHistory() {
   const query = campaignQuery();
   const [rows, legacy] = await Promise.all([
     prisma.crmCampaign.findMany(query),
     readLegacyCampaigns(),
   ]);
-  return mergeCampaigns([...legacy, ...rows.map(toCampaignRecord)]);
+  return {
+    campaigns: mergeCampaigns([...legacy, ...rows.map(toCampaignRecord)]),
+    limit: query.take,
+  };
+}
+
+export async function getCampaigns(): Promise<CampaignRecord[]> {
+  return (await getCampaignHistory()).campaigns;
 }
 
 export async function recordCampaign(record: Omit<CampaignRecord, 'id'>): Promise<CampaignRecord> {
