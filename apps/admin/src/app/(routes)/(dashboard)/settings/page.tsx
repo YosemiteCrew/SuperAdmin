@@ -14,6 +14,7 @@ import { AuditTimeline } from '@/app/features/audit/AuditTimeline';
 import { getAuditEventsForActor } from '@/app/features/audit/store';
 import { buildSystemInfo, maskCoreHost } from '@/app/features/settings/systemInfo';
 import {
+  adminHolderIds,
   settingsAdminLabel,
   settingsBootstrapPlaceholder,
   settingsDeviceLabel,
@@ -72,7 +73,7 @@ async function loadSessions(userId: string): Promise<SessionInformation[]> {
 async function loadAdminCount(): Promise<number> {
   try {
     const result = await UserRolesNode.getUsersThatHaveRole(DEFAULT_TENANT_ID, SUPERADMIN_ROLE);
-    return result.status === 'OK' ? result.users.length : 0;
+    return adminHolderIds(result).length;
   } catch {
     return 0;
   }
