@@ -51,7 +51,7 @@ function Pagination({
       aria-label="Pagination"
     >
       <span>
-        Page {page} of {totalPages} · {total} {total === 1 ? 'event' : 'events'}
+        Page {page} of {totalPages} · {total} events
       </span>
       <div className="flex items-center gap-2">
         {page > 1 ? (

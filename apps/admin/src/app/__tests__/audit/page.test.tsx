@@ -16,6 +16,27 @@ jest.mock('@/app/features/audit/store', () => ({
 }));
 
 import AuditLogPage from '@/app/(routes)/(dashboard)/audit/page';
+import { paginate } from '@/app/features/audit/filter';
+
+const event = {
+  id: 'older-than-250',
+  action: 'user.delete',
+  actorId: 'admin-1',
+  actorEmail: 'admin@example.com',
+  targetType: 'user',
+  targetId: 'user-1',
+  at: Date.parse('2026-01-02T00:00:00.000Z'),
+};
+
+async function renderHistory(total: number, page: number) {
+  const events = Array.from({ length: total }, (_, index) => ({ ...event, id: String(index) }));
+  getAuditEventPageMock.mockResolvedValueOnce({ ...paginate(events, page), hasEvents: true });
+  render(
+    await AuditLogPage({
+      searchParams: Promise.resolve({ q: ' admin ', page: String(page) }),
+    })
+  );
+}
 
 describe('AuditLogPage', () => {
   beforeEach(() => {
@@ -23,22 +44,38 @@ describe('AuditLogPage', () => {
     requireSuperAdminMock.mockResolvedValue({ userId: 'admin-1' });
     verifyAuditChainMock.mockResolvedValue({ ok: true, length: 51, total: 51 });
     getAuditEventPageMock.mockResolvedValue({
-      items: [
-        {
-          id: 'older-than-250',
-          action: 'user.delete',
-          actorId: 'admin-1',
-          actorEmail: 'admin@example.com',
-          targetType: 'user',
-          targetId: 'user-1',
-          at: Date.parse('2026-01-02T00:00:00.000Z'),
-        },
-      ],
+      items: [{ ...event }],
       page: 2,
       totalPages: 3,
       total: 51,
       hasEvents: true,
     });
+  });
+
+  it.each([1, 25])('omits navigation when all %i matches fit on one page', async (total) => {
+    await renderHistory(total, 1);
+    expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('row')).toHaveLength(total + 1);
+  });
+
+  it('only links forward from the first page and keeps the search', async () => {
+    await renderHistory(26, 1);
+    expect(screen.getByText('Page 1 of 2 · 26 events')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Previous/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Next/ })).toHaveAttribute(
+      'href',
+      '/audit?q=admin&page=2'
+    );
+  });
+
+  it('only links back from the last page and drops the first page number', async () => {
+    await renderHistory(26, 2);
+    expect(screen.getByText('Page 2 of 2 · 26 events')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Next/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Previous/ })).toHaveAttribute(
+      'href',
+      '/audit?q=admin'
+    );
   });
 
   it('offers a retry for the requested page when history fails but integrity succeeds', async () => {
