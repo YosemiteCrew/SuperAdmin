@@ -79,6 +79,17 @@ fn count(root: &View) -> &View {
 }
 
 #[test]
+fn queue_spacing_belongs_to_the_page_and_not_the_tabs() {
+    let root = screen(vec![], None);
+    assert_eq!(prop(&root, "className"), &text("flex flex-col gap-[22px]"));
+    let Node::Element { tag, props, .. } = &children(&root)[1] else {
+        panic!("expected environment tabs")
+    };
+    assert_eq!(*tag, "EnvironmentTabs");
+    assert!(!props.iter().any(|(key, _)| *key == "className"));
+}
+
+#[test]
 fn clear_queue_keeps_zero_and_accessible_icon() {
     let root = screen(vec![], None);
     let content = children(&root);

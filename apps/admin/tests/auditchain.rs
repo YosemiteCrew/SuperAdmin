@@ -1,10 +1,25 @@
 use serde_json::{json, to_value};
-use superadmin::auditchain::{Check::*, Failure, Status, verify};
+use superadmin::auditchain::{Check, Check::*, Failure, Status, verify};
+
+fn verify_history<E>(mut read: impl FnMut(Check, usize) -> Result<bool, E>) -> Result<Status, E> {
+    let mut next = 0;
+    verify(|step, index| {
+        match step {
+            InBounds => {
+                assert_eq!(index, next, "visit each entry once and in order");
+                next += 1;
+            }
+            HasOlder | OlderHasHash => assert_eq!(index, next, "read the adjacent older entry"),
+            _ => assert_eq!(index + 1, next, "check the current entry"),
+        }
+        read(step, index)
+    })
+}
 
 #[test]
 fn capped_and_empty_histories_omit_failure_fields() {
     for size in [0, 1, 50, 5000] {
-        let result = verify::<()>(|step, i| {
+        let result = verify_history::<()>(|step, i| {
             Ok(match step {
                 InBounds | HasOlder => i < size,
                 HasHash | ContentMatches | OlderHasHash | LinkMatches => true,
@@ -20,7 +35,7 @@ fn capped_and_empty_histories_omit_failure_fields() {
 fn hashless_head_checks_for_history_once() {
     for found in [false, true] {
         let mut calls = Vec::new();
-        let result = verify::<()>(|step, i| {
+        let result = verify_history::<()>(|step, i| {
             calls.push((step, i));
             Ok(match step {
                 InBounds => true,
@@ -44,7 +59,7 @@ fn hashless_head_checks_for_history_once() {
 #[test]
 fn legacy_boundary_counts_only_a_genesis_link() {
     for genesis in [false, true] {
-        let result = verify::<()>(|step, i| {
+        let result = verify_history::<()>(|step, i| {
             Ok(match step {
                 InBounds => i < 2,
                 OlderHasHash => i == 1,
@@ -65,7 +80,7 @@ fn first_failure_stops_before_any_further_read() {
         (LinkMatches, Failure::LinkBroken),
     ] {
         let mut failed = false;
-        let result = verify::<()>(|s, i| {
+        let result = verify_history::<()>(|s, i| {
             assert!(!failed);
             assert!(i <= 2);
             failed = s == step && i == 1;

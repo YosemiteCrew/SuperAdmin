@@ -94,6 +94,14 @@ fn initials_preserve_prefix_and_first_two_word_offsets() {
 }
 
 #[test]
+fn avatar_wraps_before_selecting_a_color() {
+    assert_eq!(card(&[254, 1], 7).color, 0);
+    assert_eq!(card(&[254, 2], 7).color, 1);
+    assert_eq!(card(&[1, u32::MAX], 7).color, 1);
+    assert_eq!(card(&[0x1f600], 0).color, 0);
+}
+
+#[test]
 fn card_uses_code_points_and_rotates_after_modulo() {
     let row = card(&[0x1f600, 0xd800, 65], 7);
     assert_eq!(row.color, ((0x1f600 + 0xd800 + 65) % 255) % 7);

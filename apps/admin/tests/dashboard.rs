@@ -60,6 +60,21 @@ fn latest_distinguishes_missing_and_falsy_dates() {
 }
 
 #[test]
+fn signup_age_is_relative_to_the_actual_join_time() {
+    let joined = 1_730_123_456_789.0;
+    assert_eq!(relative(joined - 1.0, joined).as_deref(), Some("just now"));
+    assert_eq!(
+        relative(joined + 60_000.0, joined).as_deref(),
+        Some("1 min ago")
+    );
+    assert_eq!(
+        relative(joined + 3_600_000.0, joined).as_deref(),
+        Some("1 hr ago")
+    );
+    assert_eq!(relative(joined + 604_800_000.0, joined), None);
+}
+
+#[test]
 fn relative_uses_whole_units_then_locale() {
     for (elapsed, label) in [
         (-1.0, "just now"),

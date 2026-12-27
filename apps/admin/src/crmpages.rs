@@ -131,8 +131,8 @@ pub fn initials(mask: &str) -> Vec<usize> {
 pub fn avatar(points: &[u32], colors: u32) -> u32 {
     let hash = points
         .iter()
-        .fold(0, |sum, point| (sum + point % 255) % 255);
-    hash % colors.max(1)
+        .fold(0_u64, |sum, &point| (sum + u64::from(point)) % 255);
+    hash as u32 % colors.max(1)
 }
 
 pub fn empty_message(list: &str, size: f64) -> Option<&'static str> {
