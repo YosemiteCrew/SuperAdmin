@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
 
 import type { Dispatch, RefObject } from 'react';
 
 import { useDebounce } from '@/app/hooks/useDebounce';
+import { useHydrated } from '@/app/hooks/useHydrated';
 import navigation from '@/app/ui/layout/navigation.json';
 import { Modal } from '@/app/ui/overlays/Modal';
 
@@ -352,11 +353,7 @@ export function CommandPalette() {
   const inputRef = useRef<HTMLInputElement>(null);
   const activeRowRef = useRef<HTMLButtonElement>(null);
   const resultsRef = useRef<HTMLUListElement>(null);
-  const isMounted = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false
-  );
+  const isMounted = useHydrated();
   const liveHits = useLiveDirectorySearch(query, isOpen);
   const resultItems = useResultItems(query, liveHits);
 

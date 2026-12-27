@@ -7,6 +7,7 @@ import { MultiFactorAuthPreBuiltUI } from 'supertokens-auth-react/recipe/multifa
 import { TOTPPreBuiltUI } from 'supertokens-auth-react/recipe/totp/prebuiltui';
 import { signIn } from 'supertokens-auth-react/recipe/emailpassword';
 
+import { useHydrated } from '@/app/hooks/useHydrated';
 import { Button } from '@/app/ui/components/Button';
 
 import styles from '../auth.module.css';
@@ -251,18 +252,20 @@ function safeInviteReturnTo(value: string | null): string {
   return DEFAULT_AUTH_DESTINATION;
 }
 
+function Challenge() {
+  const hydrated = useHydrated();
+  if (!hydrated) return null;
+  if (canHandleRoute(MFA_PREBUILT_UI)) return getRoutingComponent(MFA_PREBUILT_UI);
+  redirect('/auth');
+}
+
 function AuthContent(props: ScreenProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
   const normalizedPath = stripTrailingSlashes(pathname ?? '/auth') || '/auth';
 
-  if (normalizedPath.startsWith('/auth/mfa')) {
-    if (canHandleRoute(MFA_PREBUILT_UI)) {
-      return getRoutingComponent(MFA_PREBUILT_UI);
-    }
-    redirect('/auth');
-  }
+  if (normalizedPath.startsWith('/auth/mfa')) return <Challenge />;
 
   // Sign-in is the only screen here; any other /auth path goes back to it.
   if (normalizedPath !== '/auth') redirect('/auth');
