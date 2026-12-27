@@ -63,7 +63,7 @@ function resolveIcon(id: string): IconType {
   return icons[id as keyof typeof icons];
 }
 
-export const ROUTE_GROUPS: RouteGroup[] = navigation.map(({ label, routes }) => ({
+export const ROUTE_GROUPS: RouteGroup[] = navigation.groups.map(({ label, routes }) => ({
   label,
   routes: routes.map((route) => ({ ...route, icon: resolveIcon(route.icon) })),
 }));

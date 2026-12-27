@@ -7,7 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { Dispatch, RefObject } from 'react';
 
 import { useDebounce } from '@/app/hooks/useDebounce';
-import { NAV_ROUTES } from '@/app/ui/layout/nav';
+import navigation from '@/app/ui/layout/navigation.json';
 import { Modal } from '@/app/ui/overlays/Modal';
 
 import type { DirectoryHit } from './searchAction';
@@ -27,40 +27,6 @@ type SearchItem = {
   isQuick?: boolean;
 };
 
-// Shortcuts shown while the query is empty, in this order. Each names a route
-// in NAV_ROUTES; PaletteQuickLinks in the test suite pins that they all resolve.
-const QUICK_LINK_HREFS = ['/dashboard', '/users', '/organizations', '/analytics', '/settings'];
-
-// Every sidebar destination is searchable, and the badge is its sidebar group,
-// so the palette and the sidebar cannot drift apart again (#556).
-const navigableItems: SearchItem[] = NAV_ROUTES.map((route) => ({
-  id: `page:${route.href.slice(1)}`,
-  badge: route.group,
-  title: route.name,
-  subtitle: route.description ?? '',
-  // The group label is searchable too: it is what makes "privacy" find both
-  // Consent and Data requests without repeating the word in either entry.
-  keywords: `${route.keywords ?? ''} ${route.group}`.trim(),
-  href: route.href,
-}));
-
-const quickLinkItems: SearchItem[] = QUICK_LINK_HREFS.flatMap((href) => {
-  const route = NAV_ROUTES.find((candidate) => candidate.href === href);
-  return route
-    ? [
-        {
-          id: `quick:${href}`,
-          badge: route.group,
-          title: `Open ${route.name}`,
-          subtitle: '',
-          keywords: route.name,
-          href,
-          isQuick: true,
-        },
-      ]
-    : [];
-});
-
 const getNextResultIndex = (activeIndex: number, resultCount: number, direction: 1 | -1) => {
   const safeCount = Math.max(resultCount, 1);
   return (activeIndex + direction + safeCount) % safeCount;
@@ -68,12 +34,11 @@ const getNextResultIndex = (activeIndex: number, resultCount: number, direction:
 
 const buildResultItems = (query: string): SearchItem[] => {
   const q = query.trim().toLowerCase();
-  if (!q) return quickLinkItems;
+  if (!q) return navigation.shortcuts;
 
   const tokens = q.split(/\s+/).filter(Boolean);
-  return navigableItems
-    .map((item) => {
-      const haystack = `${item.title} ${item.subtitle} ${item.keywords}`.toLowerCase();
+  return navigation.pages
+    .map(({ item, haystack }) => {
       const allTokensMatch = tokens.every((token) => haystack.includes(token));
       if (!allTokensMatch) return null;
       const score = tokens.reduce((total, token) => {

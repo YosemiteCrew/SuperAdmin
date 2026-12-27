@@ -167,8 +167,90 @@ const GROUPS: &[Group] = &[
     },
 ];
 
+#[derive(Serialize)]
+struct Item {
+    id: String,
+    badge: &'static str,
+    title: String,
+    subtitle: &'static str,
+    keywords: String,
+    href: &'static str,
+    #[serde(rename = "isQuick", skip_serializing_if = "Option::is_none")]
+    quick: Option<bool>,
+}
+
+#[derive(Serialize)]
+struct Page {
+    item: Item,
+    haystack: String,
+}
+
+impl Page {
+    fn new(badge: &'static str, route: &Route) -> Self {
+        let item = Item {
+            id: format!("page:{}", &route.href[1..]),
+            badge,
+            title: route.name.into(),
+            subtitle: route.description.unwrap_or_default(),
+            keywords: format!("{} {badge}", route.keywords).trim().into(),
+            href: route.href,
+            quick: None,
+        };
+        let haystack = format!("{} {} {}", item.title, item.subtitle, item.keywords).to_lowercase();
+        Self { item, haystack }
+    }
+
+    fn shortcut(&self) -> Item {
+        let item = &self.item;
+        Item {
+            id: format!("quick:{}", item.href),
+            badge: item.badge,
+            title: format!("Open {}", item.title),
+            subtitle: "",
+            keywords: item.title.clone(),
+            href: item.href,
+            quick: Some(true),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Navigation {
+    groups: &'static [Group],
+    pages: Vec<Page>,
+    shortcuts: Vec<Item>,
+}
+
+fn navigation() -> Navigation {
+    let pages: Vec<_> = GROUPS
+        .iter()
+        .flat_map(|group| {
+            group
+                .routes
+                .iter()
+                .map(|route| Page::new(group.label, route))
+        })
+        .collect();
+    let shortcuts = [
+        "/dashboard",
+        "/users",
+        "/organizations",
+        "/analytics",
+        "/settings",
+    ]
+    .into_iter()
+    .filter_map(|href| pages.iter().find(|page| page.item.href == href))
+    .map(Page::shortcut)
+    .collect();
+    Navigation {
+        groups: GROUPS,
+        pages,
+        shortcuts,
+    }
+}
+
 fn main() -> serde_json::Result<()> {
-    println!("{}", serde_json::to_string(GROUPS)?);
+    println!("{}", serde_json::to_string(&navigation())?);
     Ok(())
 }
 
@@ -185,7 +267,7 @@ mod tests {
     fn projection_is_current() {
         let checked: serde_json::Value =
             serde_json::from_str(include_str!("../app/ui/layout/navigation.json")).unwrap();
-        assert_eq!(checked, serde_json::to_value(GROUPS).unwrap());
+        assert_eq!(checked, serde_json::to_value(navigation()).unwrap());
     }
 
     #[test]
@@ -288,5 +370,61 @@ mod tests {
                 "IoSettingsOutline"
             ]
         );
+    }
+
+    #[test]
+    fn search_records_follow_routes() {
+        let nav = navigation();
+        assert_eq!(nav.pages.len(), routes().count());
+        for (page, route) in nav.pages.iter().zip(routes()) {
+            let item = &page.item;
+            assert_eq!(
+                item.id,
+                format!("page:{}", route.href.strip_prefix('/').unwrap())
+            );
+            assert_eq!(item.href, route.href);
+            assert_eq!(item.title, route.name);
+            assert_eq!(item.subtitle, route.description.unwrap_or(""));
+            assert_eq!(item.keywords, format!("{} {}", route.keywords, item.badge));
+            assert!(serde_json::to_value(item).unwrap().get("isQuick").is_none());
+        }
+        assert_eq!(
+            nav.pages[0].haystack,
+            "dashboard stats overview, recent signups overview home stats signups overview"
+        );
+        assert_eq!(
+            nav.pages[2].haystack,
+            "approvals  approve review queue pending people & access"
+        );
+    }
+
+    #[test]
+    fn ordered_shortcuts() {
+        let nav = navigation();
+        let links: Vec<_> = nav.shortcuts.iter().map(|item| item.href).collect();
+        assert_eq!(
+            links,
+            [
+                "/dashboard",
+                "/users",
+                "/organizations",
+                "/analytics",
+                "/settings"
+            ]
+        );
+        for item in nav.shortcuts {
+            let page = &nav
+                .pages
+                .iter()
+                .find(|page| page.item.href == item.href)
+                .unwrap()
+                .item;
+            assert_eq!(item.badge, page.badge);
+            assert_eq!(item.id, format!("quick:{}", item.href));
+            assert_eq!(item.title, format!("Open {}", page.title));
+            assert!(item.subtitle.is_empty());
+            assert_eq!(item.keywords, page.title);
+            assert_eq!(item.quick, Some(true));
+        }
     }
 }

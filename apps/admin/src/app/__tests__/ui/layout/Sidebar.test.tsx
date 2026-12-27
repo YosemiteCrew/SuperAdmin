@@ -188,7 +188,7 @@ describe('Sidebar', () => {
 
 it.each(['UnknownIcon', 'constructor'])('rejects an unregistered sidebar icon %s', (icon) => {
   jest.isolateModules(() => {
-    const groups = jest.requireActual<typeof import('@/app/ui/layout/navigation.json')>(
+    const { groups } = jest.requireActual<typeof import('@/app/ui/layout/navigation.json')>(
       '@/app/ui/layout/navigation.json'
     );
     groups[0].routes[0].icon = icon;
