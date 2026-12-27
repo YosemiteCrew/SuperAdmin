@@ -10,8 +10,12 @@ import {
   consentWrites,
   inboxCursor,
   inboxFallback,
-  inboxTake,
+  ledgerDecisions,
+  ledgerHistory,
   ledgerHistoryEntry,
+  ledgerLatest,
+  ledgerLookup,
+  ledgerPage,
   ledgerStates,
   ledgerSubject,
 } from '@/app/lib/native';
@@ -129,19 +133,11 @@ async function currentStateFor(
   const result = new Map<string, Record<ConsentCategory, CategoryState>>();
   if (subjectIds.length === 0) return result;
 
-  const latest = await prisma.consentEvent.groupBy({
-    by: ['subjectId', 'category'],
-    where: { subjectId: { in: subjectIds } },
-    _max: { seq: true },
-  });
+  const latest = await prisma.consentEvent.groupBy(ledgerLatest(subjectIds));
+  const query = ledgerDecisions(latest.map((entry) => entry._max.seq));
+  if (!query) return result;
 
-  const maxSeqs = latest
-    .map((l) => l._max.seq)
-    .filter((s): s is bigint => s !== null && s !== undefined);
-  if (maxSeqs.length === 0) return result;
-
-  const events = await prisma.consentEvent.findMany({ where: { seq: { in: maxSeqs } } });
-
+  const events = await prisma.consentEvent.findMany(query);
   ledgerStates(events, result, categories);
   return result;
 }
@@ -187,29 +183,9 @@ export async function listConsentSubjects(params: {
   cursor?: string;
 }): Promise<{ subjects: SubjectSummary[]; nextCursor: string | null }> {
   const search = params.search?.trim();
-  const searchFilter = search
-    ? {
-        OR: [
-          { email: { contains: search, mode: 'insensitive' as const } },
-          { consentId: { contains: search } },
-        ],
-      }
-    : {};
   const cursor = parseConsentCursor(params.cursor);
-  const cursorFilter = cursor
-    ? {
-        OR: [
-          { updatedAt: { lt: cursor.updatedAt } },
-          { updatedAt: cursor.updatedAt, id: { lt: cursor.id } },
-        ],
-      }
-    : {};
-  const take = inboxTake();
-  const query = {
-    where: { AND: [searchFilter, cursorFilter] },
-    orderBy: [{ updatedAt: 'desc' as const }, { id: 'desc' as const }],
-    take,
-  };
+  const query = ledgerPage(search, cursor);
+  const { take } = query;
 
   let rows = await prisma.consentSubject.findMany(query);
 
@@ -220,7 +196,7 @@ export async function listConsentSubjects(params: {
   if (inboxFallback(rows.length, Boolean(cursor))) {
     rows = await prisma.consentSubject.findMany({
       ...query,
-      where: searchFilter,
+      where: query.where.AND[0],
     });
   }
 
@@ -248,20 +224,13 @@ export interface SubjectDetail {
   history: ConsentHistoryEntry[];
 }
 
-const HISTORY_LIMIT = 500;
-
 export async function getSubjectDetail(subjectId: string): Promise<SubjectDetail | null> {
-  const row = await prisma.consentSubject.findUnique({ where: { id: subjectId } });
+  const row = await prisma.consentSubject.findUnique(ledgerLookup(subjectId));
   if (!row) return null;
 
   const [states, events] = await Promise.all([
     currentStateFor([row.id]),
-    prisma.consentEvent.findMany({
-      where: { subjectId: row.id },
-      // seq desc is true reverse-chronological even within a millisecond.
-      orderBy: { seq: 'desc' },
-      take: HISTORY_LIMIT,
-    }),
+    prisma.consentEvent.findMany(ledgerHistory(row.id)),
   ]);
 
   return {

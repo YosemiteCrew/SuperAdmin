@@ -271,6 +271,33 @@ describe('listConsentSubjects', () => {
     expect(subjects[0].state).toEqual({ analytics: 'granted', marketing: 'withdrawn' });
   });
 
+  it('fetches only the exact sequences returned for the requested subjects', async () => {
+    const high = BigInt('9223372036854775807');
+    mockSubjFind.mockResolvedValue([subject('s2'), subject('s1')]);
+    mockGroupBy.mockResolvedValue(
+      [high, null, BigInt(0), undefined, high].map((seq) => ({ _max: { seq } }))
+    );
+
+    await listConsentSubjects({});
+
+    expect(mockGroupBy).toHaveBeenCalledTimes(1);
+    expect(mockGroupBy).toHaveBeenCalledWith({
+      by: ['subjectId', 'category'],
+      where: { subjectId: { in: ['s2', 's1'] } },
+      _max: { seq: true },
+    });
+    expect(mockEventMany).toHaveBeenCalledTimes(1);
+    expect(mockEventMany).toHaveBeenCalledWith({ where: { seq: { in: [high, BigInt(0), high] } } });
+  });
+
+  it('does not request decisions for groups without a sequence', async () => {
+    mockSubjFind.mockResolvedValue([subject('missing')]);
+    mockGroupBy.mockResolvedValue([{ _max: { seq: null } }, { _max: {} }]);
+    const { subjects } = await listConsentSubjects({});
+    expect(subjects[0].state.analytics).toBe('unset');
+    expect(mockEventMany).not.toHaveBeenCalled();
+  });
+
   it('marks categories with no events as unset', async () => {
     mockSubjFind.mockResolvedValue([subject('s1')]);
     const { subjects } = await listConsentSubjects({});

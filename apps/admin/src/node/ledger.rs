@@ -1,4 +1,5 @@
-use crate::ledger;
+use super::query::{build, present};
+use crate::{ledger, query::Boundary};
 use neon::prelude::*;
 
 fn category_names(cx: &mut FunctionContext) -> NeonResult<Vec<String>> {
@@ -79,4 +80,51 @@ fn ledger_states(cx: &mut FunctionContext) -> NeonResult<()> {
         set.call(cx, states, [id, current.upcast()])?;
     }
     Ok(())
+}
+
+#[neon::export]
+fn ledger_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let term = cx.argument::<JsValue>(0)?;
+    let search = present(cx, term)?.then_some(term);
+    let cursor = cx.argument::<JsValue>(1)?;
+    let edge = if cursor.is_a::<JsUndefined, _>(cx) {
+        None
+    } else {
+        let cursor = cursor.downcast_or_throw::<JsObject, _>(cx)?;
+        let at = cursor.get_value(cx, "updatedAt")?;
+        Some(Boundary {
+            before: at,
+            at,
+            id: cursor.get_value(cx, "id")?,
+        })
+    };
+    build(cx, ledger::subjects(search, edge))
+}
+
+#[neon::export]
+fn ledger_lookup<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let id = cx.argument::<JsValue>(0)?;
+    build(cx, ledger::subject(id))
+}
+
+#[neon::export]
+fn ledger_history<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let id = cx.argument::<JsValue>(0)?;
+    build(cx, ledger::history(id))
+}
+
+#[neon::export]
+fn ledger_latest<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let ids = cx.argument::<JsArray>(0)?;
+    build(cx, ledger::latest(ids.upcast()))
+}
+
+#[neon::export]
+fn ledger_decisions<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let values = cx.argument::<JsArray>(0)?.to_vec(cx)?;
+    let sequences = values.into_iter().map(|value| {
+        (!value.is_a::<JsNull, _>(cx) && !value.is_a::<JsUndefined, _>(cx)).then_some(value)
+    });
+    let query = ledger::decisions(sequences);
+    build(cx, query)
 }

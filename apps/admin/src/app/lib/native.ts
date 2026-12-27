@@ -112,6 +112,11 @@ type InboxParams = { status?: RequestStatus; cursor?: string };
 type InboxFilter = { status: RequestStatus | { not: 'spam' } };
 type InboxBound = { OR?: [{ createdAt: { lt: Date } }, { createdAt: Date; id: { lt: string } }] };
 
+type SubjectSearch = {
+  OR?: [{ email: { contains: string; mode: 'insensitive' } }, { consentId: { contains: string } }];
+};
+type SubjectBound = { OR?: [{ updatedAt: { lt: Date } }, { updatedAt: Date; id: { lt: string } }] };
+
 type StoredNote = Omit<OrgNote, 'at'> & { orgId: string; at: Date };
 type NoteScope = { orgId: string };
 type NoteOrder = { where: NoteScope; orderBy: [{ at: 'desc' }, { id: 'desc' }] };
@@ -881,6 +886,28 @@ interface NativeApi {
     rows: readonly object[],
     statuses: readonly RequestStatus[]
   ): Record<RequestStatus, number>;
+  ledgerPage(
+    search: string | undefined,
+    cursor: Pick<SubjectSummary, 'updatedAt' | 'id'> | undefined
+  ): {
+    where: { AND: [SubjectSearch, SubjectBound] };
+    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }];
+    take: number;
+  };
+  ledgerLookup(id: string): { where: { id: string } };
+  ledgerHistory(id: string): {
+    where: { subjectId: string };
+    orderBy: { seq: 'desc' };
+    take: number;
+  };
+  ledgerLatest(ids: string[]): {
+    by: ['subjectId', 'category'];
+    where: { subjectId: { in: string[] } };
+    _max: { seq: true };
+  };
+  ledgerDecisions(
+    values: readonly (bigint | null | undefined)[]
+  ): { where: { seq: { in: bigint[] } } } | null;
   ledgerSubject(
     row: object,
     states: Map<string, SubjectSummary['state']>,
@@ -1943,6 +1970,11 @@ export const {
   inboxFallback,
   inboxPage,
   inboxCounts,
+  ledgerDecisions,
+  ledgerHistory,
+  ledgerLatest,
+  ledgerLookup,
+  ledgerPage,
   ledgerSubject,
   ledgerHistoryEntry,
   ledgerStates,

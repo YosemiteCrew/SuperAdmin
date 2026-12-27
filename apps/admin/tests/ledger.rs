@@ -1,4 +1,9 @@
+#[path = "support/query.rs"]
+mod query;
+use query::materialize;
+use serde_json::{Value, json};
 use superadmin::ledger::{HISTORY, SUBJECT, UNSET, decision, project};
+use superadmin::{ledger, query::Boundary};
 
 #[test]
 fn summary_fields_in_read_order() {
@@ -87,5 +92,78 @@ fn known_category_rereads_key_and_propagates_errors() {
     assert_eq!(
         decision::<(), _>(&keys, Some("b"), || Err("read")),
         Err("read")
+    );
+}
+
+#[test]
+fn register_bounds_use_the_updated_timestamp_and_subject_id() {
+    let edge = Boundary {
+        before: json!(42),
+        at: json!(42),
+        id: json!("last"),
+    };
+    let plan = ledger::subjects(Some(json!("t%_")), Some(edge));
+    assert_eq!(
+        materialize(plan),
+        json!({
+            "where": {"AND":[
+              {"OR":[{"email":{"contains":"t%_","mode":"insensitive"}},{"consentId":{"contains":"t%_"}}]},
+              {"OR":[{"updatedAt":{"lt":42}},{"updatedAt":42,"id":{"lt":"last"}}]}
+            ]},
+            "orderBy":[{"updatedAt":"desc"},{"id":"desc"}],
+            "take":26
+        })
+    );
+}
+
+#[test]
+fn the_first_page_has_no_search_or_cursor_by_default() {
+    assert_eq!(
+        materialize(ledger::subjects::<Value>(None, None)),
+        json!({
+            "where":{"AND":[{},{}]},
+            "orderBy":[{"updatedAt":"desc"},{"id":"desc"}],
+            "take":26
+        })
+    );
+}
+
+#[test]
+fn groups_only_include_the_requested_subjects_and_latest_sequence() {
+    let ids = json!(["b", "a"]);
+    assert_eq!(
+        materialize(ledger::latest(ids)),
+        json!({
+            "by":["subjectId","category"],
+            "where":{"subjectId":{"in":["b","a"]}},
+            "_max":{"seq":true}
+        })
+    );
+}
+
+#[test]
+fn decisions_keep_zero_and_large_sequences_and_omit_missing_values() {
+    let high = json!(i64::MAX);
+    let query = ledger::decisions([None, Some(high.clone()), Some(json!(0)), None, Some(high)]);
+    assert_eq!(
+        materialize(query),
+        json!({"where":{"seq":{"in":[i64::MAX,0,i64::MAX]}}})
+    );
+    for seqs in [vec![], vec![None, None]] {
+        assert_eq!(materialize(ledger::decisions(seqs)), Value::Null);
+    }
+}
+
+#[test]
+fn detail_and_history_are_limited_to_the_selected_subject() {
+    assert_eq!(
+        materialize(ledger::subject(json!("chosen"))),
+        json!({"where":{"id":"chosen"}})
+    );
+    assert_eq!(
+        materialize(ledger::history(json!("chosen"))),
+        json!({
+            "where":{"subjectId":"chosen"},"orderBy":{"seq":"desc"},"take":500
+        })
     );
 }

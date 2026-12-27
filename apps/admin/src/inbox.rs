@@ -1,4 +1,8 @@
-use crate::query::Query::{self, Fixed, Input, List, Object};
+pub use crate::query::Boundary;
+use crate::query::{
+    Query::{self, Fixed, Input, Object},
+    page_filter,
+};
 use serde_json::{Value, json};
 
 const PAGE_SIZE: usize = 25;
@@ -35,31 +39,9 @@ pub fn plan<T>(status: Option<T>, cursor: Option<T>) -> Query<T> {
     ])
 }
 
-pub struct Boundary<T> {
-    pub before: T,
-    pub at: T,
-    pub id: T,
-}
-
-fn earlier<T>(value: T) -> Query<T> {
-    Object(vec![("lt", Input(value))])
-}
-
 pub fn page_query<T>(filter: T, cursor: Option<Boundary<T>>) -> Query<T> {
-    let bound = match cursor {
-        None => Object(vec![]),
-        Some(edge) => {
-            let older = Object(vec![("createdAt", earlier(edge.before))]);
-            let tied = Object(vec![
-                ("createdAt", Input(edge.at)),
-                ("id", earlier(edge.id)),
-            ]);
-            Object(vec![("OR", List(vec![older, tied]))])
-        }
-    };
-    let terms = List(vec![Input(filter), bound]);
     Object(vec![
-        ("where", Object(vec![("AND", terms)])),
+        ("where", page_filter("createdAt", Input(filter), cursor)),
         ("include", Fixed(json!({"lead":true}))),
         (
             "orderBy",
