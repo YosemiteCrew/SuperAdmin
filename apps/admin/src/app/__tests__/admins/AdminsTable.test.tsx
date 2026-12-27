@@ -37,6 +37,34 @@ describe('AdminsTable', () => {
     expect(screen.getByText('Alice Smith')).toBeInTheDocument();
   });
 
+  it('updates admin avatar initials from the name and colors from the email', () => {
+    const table = (displayName: string, email: string) => (
+      <AdminsTable rows={[{ ...base, displayName, email }]} />
+    );
+    const { rerender } = render(table('  ßeta\u00a0River North ', '😁@example.test'));
+    const initials = screen.getByText('SSR');
+    expect(initials).toHaveAttribute('aria-hidden', 'true');
+    expect(initials).toHaveClass(
+      'bg-[var(--avatar-violet-bg)]',
+      'text-[color:var(--avatar-violet-ink)]'
+    );
+
+    rerender(table('  ', 'two@example.test'));
+    expect(screen.getByText('TE')).toHaveClass(
+      'bg-[var(--avatar-amber-bg)]',
+      'text-[color:var(--avatar-amber-ink)]'
+    );
+
+    rerender(table('Double  Space', 'ada@example.test'));
+    expect(screen.getByText('D')).toHaveClass(
+      'bg-[var(--avatar-green-bg)]',
+      'text-[color:var(--avatar-green-ink)]'
+    );
+
+    rerender(table('', ''));
+    expect(screen.getByText('?')).toHaveAttribute('aria-hidden', 'true');
+  });
+
   it('shows the last sign-in in UTC, like the other lists', () => {
     render(<AdminsTable rows={[base]} />);
     expect(screen.getByText('Nov 14, 2023, 10:13 PM')).toBeInTheDocument();

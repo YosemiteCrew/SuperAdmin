@@ -120,6 +120,31 @@ describe('UsersTable', () => {
     expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
   });
 
+  it('updates user avatar initials while keeping the account color across email changes', () => {
+    const table = (primaryEmail: string) => (
+      <UsersTable rows={[row({ id: 'subject-😁', primaryEmail })]} />
+    );
+    const { rerender } = render(table('ßeta._-river.next@example.test'));
+    const initials = screen.getByText('SSR');
+    expect(initials).toHaveAttribute('aria-hidden', 'true');
+    expect(initials).toHaveClass(
+      'bg-[var(--avatar-green-bg)]',
+      'text-[color:var(--avatar-green-ink)]'
+    );
+
+    rerender(table('😁.ant@example.test'));
+    expect(screen.getByText('\uD83DA')).toHaveClass(
+      'bg-[var(--avatar-green-bg)]',
+      'text-[color:var(--avatar-green-ink)]'
+    );
+
+    rerender(table('zane@example.test'));
+    expect(screen.getByText('ZA')).toHaveAttribute('aria-hidden', 'true');
+
+    rerender(table('@example.test'));
+    expect(screen.getByText('—')).toHaveAttribute('aria-hidden', 'true');
+  });
+
   it('shows the bulk bar with a count when a row is selected', () => {
     render(<UsersTable rows={ROWS} />);
     fireEvent.click(screen.getByRole('checkbox', { name: /select a@x\.com/i }));
