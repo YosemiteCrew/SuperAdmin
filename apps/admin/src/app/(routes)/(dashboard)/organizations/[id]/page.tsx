@@ -23,7 +23,7 @@ import type {
   SuperAdminOrganizationMember,
 } from '@/app/features/organizations/types';
 import { VERIFICATION_META, verificationState } from '@/app/features/organizations/verification';
-import { orgDetailPlan } from '@/app/lib/native';
+import { businessLoadConfig, orgDetailPlan } from '@/app/lib/native';
 import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
 
 import { CorroborationFlag, CorroborationPanel } from '../CorroborationPanel';
@@ -112,17 +112,14 @@ export default async function OrganizationDetailPage({
     environment === DEFAULT_API_ENVIRONMENT ? '' : environment
   );
   const backHref = `/organizations${plan.environmentQuery}`;
-  const cookie = (await headers()).get('cookie') ?? '';
+  const cookie = (await headers()).get('cookie');
 
   let org: SuperAdminOrganizationDetail | null = null;
   if (plan.demo) {
     org = getDemoOrganization(id);
   } else {
     try {
-      org = await getOrganization(id, {
-        headers: { cookie },
-        baseUrl: apiBaseUrl(environment),
-      });
+      org = await getOrganization(id, businessLoadConfig(cookie, apiBaseUrl(environment)));
     } catch {
       /* backend not connected (or business missing) — render the unavailable state */
     }
@@ -149,10 +146,9 @@ export default async function OrganizationDetailPage({
     // A backend that does not serve this endpoint yet must leave the rest of
     // the page intact; null renders as "could not read", never as an empty
     // roster, because an empty roster reads as a diagnosis.
-    listOrganizationMembers(org.id, {
-      headers: { cookie },
-      baseUrl: apiBaseUrl(environment),
-    }).catch((): SuperAdminOrganizationMember[] | null => null),
+    listOrganizationMembers(org.id, businessLoadConfig(cookie, apiBaseUrl(environment))).catch(
+      (): SuperAdminOrganizationMember[] | null => null
+    ),
   ]);
   const activityHref = `/organizations/${encodeURIComponent(org.id)}/activity${plan.environmentQuery}`;
   const checksHref = `/organizations/${encodeURIComponent(org.id)}${plan.checksQuery}`;

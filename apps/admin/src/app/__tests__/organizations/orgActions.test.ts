@@ -1,3 +1,8 @@
+jest.mock('@/app/lib/native', () => {
+  const native = jest.requireActual<typeof import('@/app/lib/native')>('@/app/lib/native');
+  return { ...native, businessLoadConfig: jest.fn(native.businessLoadConfig) };
+});
+
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
 
 const cookieHeader = { value: 'sAccessToken=abc' };
@@ -52,6 +57,42 @@ beforeEach(() => {
 });
 
 describe('verifyOrganizationAction', () => {
+  it('uses the same request for the original record and the update', async () => {
+    const { verifyOrganizationAction } = await import(ACTIONS);
+    const previous = cookieHeader.value;
+    try {
+      cookieHeader.value = 'first';
+      getOrganizationMock.mockImplementationOnce(async () => {
+        cookieHeader.value = 'second';
+        return { id: 'o2', name: 'Test' };
+      });
+      await verifyOrganizationAction(makeForm({ organizationId: 'o2', env: 'development' }));
+    } finally {
+      cookieHeader.value = previous;
+    }
+    const options = getOrganizationMock.mock.calls[0][1];
+    expect(options).toEqual({
+      headers: { cookie: 'first' },
+      baseUrl: 'https://devapi.example.com',
+    });
+    expect(updateOrganizationMock.mock.calls[0][2]).toBe(options);
+  });
+
+  it('stops before reading or changing the organization if request setup fails', async () => {
+    const { verifyOrganizationAction } = await import(ACTIONS);
+    const { businessLoadConfig } = await import('@/app/lib/native');
+    const failure = new Error('Request setup unavailable');
+    jest.mocked(businessLoadConfig).mockImplementationOnce(() => {
+      throw failure;
+    });
+    await expect(verifyOrganizationAction(makeForm({ organizationId: 'o1' }))).rejects.toBe(
+      failure
+    );
+    expect(getOrganizationMock).not.toHaveBeenCalled();
+    expect(updateOrganizationMock).not.toHaveBeenCalled();
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
+  });
+
   it('verifies the business and revalidates', async () => {
     const { verifyOrganizationAction } = await import(ACTIONS);
     const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };

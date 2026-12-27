@@ -15,7 +15,7 @@ import {
   getOrganization,
   updateOrganization,
 } from '@/app/features/organizations/services/organizationsService';
-import { organizationId, organizationStatusPlan } from '@/app/lib/native';
+import { businessLoadConfig, organizationId, organizationStatusPlan } from '@/app/lib/native';
 
 async function patchOrganization(
   actorId: string,
@@ -30,11 +30,8 @@ async function patchOrganization(
 
   // The list page reads with the admin's session cookie; the mutation has to
   // present the same one or the platform backend rejects it as unauthenticated.
-  const cookie = (await headers()).get('cookie') ?? '';
-  const requestConfig = {
-    headers: { cookie },
-    baseUrl: apiBaseUrl(environment),
-  };
+  const cookie = (await headers()).get('cookie');
+  const requestConfig = businessLoadConfig(cookie, apiBaseUrl(environment));
   const organization = await getOrganization(id, requestConfig);
   const plan = organizationStatusPlan(
     intent,

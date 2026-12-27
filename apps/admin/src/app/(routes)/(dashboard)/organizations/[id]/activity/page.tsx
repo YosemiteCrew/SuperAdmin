@@ -14,7 +14,7 @@ import { getAuditEventsForTarget } from '@/app/features/audit/store';
 import type { AuditAction, AuditEvent } from '@/app/features/audit/types';
 import { getOrganizationMetadataName } from '@/app/features/organizations/metadata';
 import { getOrganization } from '@/app/features/organizations/services/organizationsService';
-import { orgDetailPlan, orgTopActions } from '@/app/lib/native';
+import { businessLoadConfig, orgDetailPlan, orgTopActions } from '@/app/lib/native';
 import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
 
 const CARD =
@@ -83,14 +83,11 @@ export default async function OrgActivityPage({
     environment === DEFAULT_API_ENVIRONMENT ? '' : environment
   );
   const backHref = `/organizations/${encodeURIComponent(id)}${environmentQuery}`;
-  const cookie = (await headers()).get('cookie') ?? '';
+  const cookie = (await headers()).get('cookie');
 
   let orgName: string | null = null;
   try {
-    const org = await getOrganization(id, {
-      headers: { cookie },
-      baseUrl: apiBaseUrl(environment),
-    });
+    const org = await getOrganization(id, businessLoadConfig(cookie, apiBaseUrl(environment)));
     orgName = org.name;
   } catch {
     /* backend not connected — activity still available from local audit log */
