@@ -39,19 +39,20 @@ function stubJest(body: string): void {
 }
 
 /** Run the wrapper against the stub directory alone. */
-function runWrapper(): { status: number | null; stderr: string } {
-  const result = spawnSync(process.execPath, [WRAPPER, '--someArg'], {
+function runWrapper(
+  options: { args: string[]; ci?: string } = { args: ['--someArg'], ci: 'true' }
+) {
+  const result = spawnSync(process.execPath, [WRAPPER, ...options.args], {
     encoding: 'utf8',
     env: {
-      // Satisfies the wrapper's own full-suite guard, which is not under test here.
-      CI: 'true',
+      CI: options.ci,
       // This repo's ProcessEnv augmentation makes NODE_ENV required, and the
       // env is replaced rather than spread, so it has to be named here.
       NODE_ENV: 'test',
       PATH: stubDir,
     },
   });
-  return { status: result.status, stderr: result.stderr ?? '' };
+  return { status: result.status, stderr: result.stderr ?? '', stdout: result.stdout ?? '' };
 }
 
 beforeEach(() => {
@@ -62,7 +63,30 @@ afterEach(() => {
   rmSync(stubDir, { force: true, recursive: true });
 });
 
-describe('run-jest.mjs exit status', () => {
+describe('test selection', () => {
+  it.each([undefined, 'false', '1', 'TRUE'])('blocks untargeted runs with CI=%s', (ci) => {
+    stubJest("process.stdout.write('started');");
+    const args = ['--watch', '--watchAll=true', 'x--testRegex', '--testPath'];
+    const { status, stderr, stdout } = runWrapper({ args, ci });
+    expect(status).toBe(1);
+    expect(stderr).toContain('Full test suite run blocked');
+    expect(stdout).toBe('');
+  });
+
+  it.each(['--testPathPatterns=users', '--testRegex=^a.*$', '--watchAll'])(
+    'forwards %s and every argument literally',
+    (target) => {
+      stubJest('process.stdout.write(JSON.stringify(process.argv.slice(2)));');
+      const args = ['--runInBand', target, '--', 'Å β', '', '$HOME', '*.tsx'];
+      const { status, stderr, stdout } = runWrapper({ args });
+      expect(status).toBe(0);
+      expect(stderr).toBe('');
+      expect(stdout).toBe(JSON.stringify(args));
+    }
+  );
+});
+
+describe('test exit status', () => {
   it('passes a successful jest run through as 0', () => {
     stubJest('process.exit(0);');
     expect(runWrapper().status).toBe(0);
