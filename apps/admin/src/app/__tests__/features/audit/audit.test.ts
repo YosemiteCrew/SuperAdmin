@@ -174,6 +174,14 @@ describe('describeAuditEvent', () => {
     const event = sample({ action: 'mystery' as AuditEvent['action'], targetLabel: 'X' });
     expect(describeAuditEvent(event)).toBe('mystery X');
   });
+
+  it('only uses a label resolver for a registered action', () => {
+    for (const action of Object.getOwnPropertyNames(Object.prototype)) {
+      const event = sample({ action: action as AuditEvent['action'], targetLabel: 'X' });
+      expect(auditTargetLabel(event)).toBe('X');
+      expect(describeAuditEvent(event)).toBe(`${action} X`);
+    }
+  });
 });
 
 describe('AUDIT_META', () => {
@@ -229,6 +237,15 @@ describe('auditTargetLabel — status enums resolved at display time', () => {
     expect(auditTargetLabel(event)).toBe('victim@x.com');
     expect(describeAuditEvent(event)).toBe('Deleted user victim@x.com');
   });
+
+  it.each(['contact.status_change', 'privacy.request_update', 'privacy.request_create'] as const)(
+    'keeps unlisted values as plain text for %s',
+    (action) => {
+      for (const targetLabel of Object.getOwnPropertyNames(Object.prototype)) {
+        expect(auditTargetLabel(sample({ action, targetLabel }))).toBe(targetLabel);
+      }
+    }
+  );
 
   it('shows an unknown status as itself rather than dropping it', () => {
     const event = sample({ action: 'contact.status_change', targetLabel: 'escalated' });

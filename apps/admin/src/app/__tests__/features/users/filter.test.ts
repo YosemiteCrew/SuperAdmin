@@ -103,6 +103,12 @@ describe('describeRecipeId', () => {
     expect(describeRecipeId('')).toBe('');
   });
 
+  it('returns the original sign-in method when its name is an inherited property', () => {
+    for (const name of Object.getOwnPropertyNames(Object.prototype)) {
+      expect(describeRecipeId(name)).toBe(name);
+    }
+  });
+
   it('has no raw identifier left in the words it produces', () => {
     for (const label of Object.values(RECIPE_ID_LABELS)) {
       expect(label).not.toMatch(/_/);

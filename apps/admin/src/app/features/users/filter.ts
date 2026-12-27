@@ -1,5 +1,6 @@
 import directory from './directory-labels.json';
 import { userFilter, userMethods } from '@/app/lib/native';
+import { displayLabel } from '@/app/lib/utils';
 
 export { isMobileAppUser } from '@/app/lib/native';
 
@@ -40,7 +41,7 @@ export const USER_TYPE_META: Readonly<
 export const RECIPE_ID_LABELS: Readonly<Record<string, string>> = directory.recipes;
 
 export function describeRecipeId(recipeId: string): string {
-  return RECIPE_ID_LABELS[recipeId] ?? recipeId;
+  return displayLabel(RECIPE_ID_LABELS, recipeId);
 }
 
 export function parseUserTypeFilter(value: string | undefined): UserTypeFilter {

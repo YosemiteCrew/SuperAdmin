@@ -105,8 +105,9 @@ const resolvers = {
   request: describeDataRequestType,
 };
 
-const TARGET_LABEL_RESOLVERS: Partial<Record<AuditAction, (raw: string) => string>> =
-  Object.fromEntries(auditResolvers().map(([action, kind]) => [action, resolvers[kind]]));
+const TARGET_LABEL_RESOLVERS = new Map(
+  auditResolvers().map(([action, kind]) => [action, resolvers[kind]] as const)
+);
 
 function present(event: AuditEvent, describe: boolean): string {
   let label: string | undefined;
@@ -131,7 +132,7 @@ function present(event: AuditEvent, describe: boolean): string {
         raw = event.targetId;
         break;
       case 'resolve':
-        target = TARGET_LABEL_RESOLVERS[event.action]?.(raw as string);
+        target = TARGET_LABEL_RESOLVERS.get(event.action)?.(raw as string);
         return target != null;
       case 'raw':
         target = raw;

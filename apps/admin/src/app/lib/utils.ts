@@ -6,3 +6,7 @@ export function formatDate(date: Date): string {
     day: 'numeric',
   });
 }
+
+export function displayLabel(labels: Readonly<Record<string, string>>, value: string): string {
+  return Object.hasOwn(labels, value) ? labels[value] : value;
+}

@@ -1,3 +1,4 @@
+import { displayLabel } from '@/app/lib/utils';
 import labels from './labels.json';
 
 /** Privileged super-admin actions worth recording in the audit trail. */
@@ -81,8 +82,7 @@ export const AUDIT_TARGET_TYPE_LABELS: Readonly<Record<AuditTargetType, string>>
  * `AuditTargetType` so the call sites cannot claim every lookup resolves.
  */
 export function describeAuditTargetType(targetType: string): string {
-  const words: Readonly<Record<string, string>> = AUDIT_TARGET_TYPE_LABELS;
-  return Object.hasOwn(words, targetType) ? words[targetType] : targetType;
+  return displayLabel(AUDIT_TARGET_TYPE_LABELS, targetType);
 }
 
 /** A single recorded action: who did what, to whom, and when. */

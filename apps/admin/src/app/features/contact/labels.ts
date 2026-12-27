@@ -1,3 +1,4 @@
+import { displayLabel } from '@/app/lib/utils';
 import labels from '../request-labels.json';
 
 import type { RequestStatus } from './store';
@@ -16,5 +17,5 @@ export const CONTACT_REQUEST_STATUS_LABELS: Readonly<Record<RequestStatus, strin
 
 /** The status in words, or the raw value if it is one this panel does not know. */
 export function describeContactRequestStatus(status: string): string {
-  return (CONTACT_REQUEST_STATUS_LABELS as Record<string, string | undefined>)[status] ?? status;
+  return displayLabel(CONTACT_REQUEST_STATUS_LABELS, status);
 }
