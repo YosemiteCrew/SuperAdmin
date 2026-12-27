@@ -1,3 +1,6 @@
+#[path = "xtask/ui.rs"]
+mod ui;
+
 use serde::Deserialize;
 use std::{env, io, process::ExitCode};
 
@@ -107,12 +110,18 @@ fn assess(receipt: &Receipt, revision: &str) -> Result<Vec<String>, &'static str
 
 fn run() -> Result<(), &'static str> {
     let mut args = env::args().skip(1);
-    let (Some(command), Some(revision), None) = (args.next(), args.next(), args.next()) else {
-        return Err("Usage: cargo xtask doctor <revision> < receipt.json");
+    let (Some(command), Some(argument), None) = (args.next(), args.next(), args.next()) else {
+        return Err(
+            "Usage: cargo xtask doctor <revision> or cargo xtask ui-report <version> with JSON on stdin",
+        );
     };
+    if command == "ui-report" {
+        return ui::verify(io::stdin().lock(), &argument);
+    }
     if command != "doctor" {
         return Err("Expected doctor");
     }
+    let revision = argument;
     let receipt: Receipt =
         serde_json::from_reader(io::stdin().lock()).map_err(|_| "Invalid receipt")?;
     let failures = assess(&receipt, &revision)?;

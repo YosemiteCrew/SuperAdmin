@@ -32,8 +32,8 @@ env:
   DATABASE_URL: postgresql://localhost:5432/placeholder
 
 jobs:
-  ci:
-    name: Lint + Type-check + Test + Build
+  application:
+    name: Check the application and data
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,49 +110,6 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
 
-      - name: Check submission and download behavior
-        if: github.event_name == 'pull_request'
-        working-directory: apps/admin
-        env:
-          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          if git diff --quiet "$BASE_COMMIT"...HEAD -- Cargo.toml Cargo.lock 'src/*.rs' tests server; then
-            exit 0
-          fi
-          cargo install cargo-mutants --locked --version 27.1.0 --debug --jobs 2
-          cargo mutants --jobs 2 --jobserver-tasks 2 --cargo-arg=--locked \
-            --file src/lib.rs --file src/csv.rs --file src/access.rs \
-            --file src/contact.rs --file src/consent.rs --file src/audit.rs \
-            --file src/organizations.rs --file src/users.rs --file src/signals.rs --file src/social.rs \
-            --file src/corroboration.rs --file src/health.rs --file src/notifications.rs \
-            --file src/account_export.rs --file src/subject.rs --file src/views.rs \
-            --file src/campaign.rs --file src/publishing.rs --file src/evaluation.rs \
-            --file src/adoption.rs --file src/clips.rs --file src/deadlines.rs \
-            --file src/inbox.rs --file src/ledger.rs --file src/reels.rs \
-            --file src/history.rs --file src/profile.rs --file src/statistics.rs --file src/directory.rs \
-            --file src/recipients.rs --file src/approvals.rs --file src/caseload.rs \
-            --file src/signout.rs --file src/orgnotes.rs --file src/invitations.rs --file src/intake.rs \
-            --file src/healthpage.rs --file src/ap.rs --file src/businesses.rs \
-            --file src/compose.rs --file src/scheduled.rs --file src/requestactions.rs --file src/settings.rs \
-            --file src/leadstatus.rs --file src/bulkusers.rs --file src/inviteactions.rs --file src/useractions.rs --file src/orgactions.rs \
-            --file src/licenseactions.rs --file src/messages.rs --file src/subjectworkflow.rs --file src/authroute.rs \
-            --file src/connections.rs --file src/adminpage.rs --file src/session.rs --file src/directorysearch.rs \
-            --file src/socialpage.rs --file src/dashboard.rs --file src/socialstore.rs --file src/privacypages.rs \
-            --file src/organizationpage.rs --file src/publicintake.rs --file src/analyticspage.rs --file src/crmpages.rs \
-            --file src/settingspage.rs --file src/orgdetail.rs --file src/userpages.rs --file src/consentpages.rs \
-            --file src/auditchain.rs --file src/invitepages.rs --file src/accountpolicy.rs --file src/shellpages.rs \
-            --file src/licenseaccess.rs --file src/mailverification.rs --file src/socialconfig.rs --file src/forbidden.rs \
-            --file src/auditdownload.rs --file src/signinview.rs --file src/contactlinks.rs --file src/requestaddress.rs \
-            --file src/consentwrite.rs --file src/systemstatus.rs --file src/documentview.rs --file src/systemsettings.rs \
-            --file src/actionguard.rs --file src/accountreport.rs --file src/auditevent.rs --file src/platformrequest.rs \
-            --file src/webhookpath.rs --file src/website.rs --file src/sessiontable.rs --file src/orgmembers.rs --file src/auditviews.rs \
-            --file src/socialcards.rs --file src/orgindicators.rs --file src/requestflag.rs
-          if ! git diff --quiet "$BASE_COMMIT"...HEAD -- server; then
-            cd server
-            cargo mutants --jobs 2 --jobserver-tasks 2 --cargo-arg=--locked --file 'src/*.rs'
-          fi
-
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs
 
@@ -228,3 +185,110 @@ jobs:
 
       - name: Assert row level security is on in the resulting database
         run: pnpm --filter @superadmin/database run assert-rls
+
+  behavior:
+    name: Check submission and download behavior (${{ matrix.part }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: ['0/4', '1/4', '2/4', '3/4', 'server']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Check submission and download behavior
+        working-directory: apps/admin
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+          PART: ${{ matrix.part }}
+          CARGO_BUILD_JOBS: 2
+        run: |
+          set -euo pipefail
+          scope=(Cargo.toml Cargo.lock 'src/*.rs' tests server)
+          if [[ "$PART" == server ]]; then
+            scope=(server)
+          fi
+          changed=0
+          git diff --quiet "$BASE_COMMIT"...HEAD -- "${scope[@]}" || changed=$?
+          case "$changed" in
+            0) printf '%s at %s — not applicable, no matching files changed\n' "$PART" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+            1) ;;
+            *) exit "$changed" ;;
+          esac
+          cargo install cargo-mutants --locked --version 27.1.0 --debug --jobs 2
+          options=(--no-shuffle --jobs 2 --jobserver-tasks 2 --cargo-arg=--locked)
+          if [[ "$PART" == server ]]; then
+            cd server
+            options+=(--file 'src/*.rs')
+          else
+            options+=(--shard "$PART" --sharding round-robin
+              --file src/lib.rs --file src/csv.rs --file src/access.rs
+              --file src/contact.rs --file src/consent.rs --file src/audit.rs
+              --file src/organizations.rs --file src/users.rs --file src/signals.rs --file src/social.rs
+              --file src/corroboration.rs --file src/health.rs --file src/notifications.rs
+              --file src/account_export.rs --file src/subject.rs --file src/views.rs
+              --file src/campaign.rs --file src/publishing.rs --file src/evaluation.rs
+              --file src/adoption.rs --file src/clips.rs --file src/deadlines.rs
+              --file src/inbox.rs --file src/ledger.rs --file src/reels.rs
+              --file src/history.rs --file src/profile.rs --file src/statistics.rs --file src/statistics/cache.rs --file src/directory.rs
+              --file src/recipients.rs --file src/approvals.rs --file src/caseload.rs
+              --file src/signout.rs --file src/orgnotes.rs --file src/invitations.rs --file src/intake.rs
+              --file src/healthpage.rs --file src/ap.rs --file src/businesses.rs
+              --file src/compose.rs --file src/scheduled.rs --file src/requestactions.rs --file src/settings.rs
+              --file src/leadstatus.rs --file src/bulkusers.rs --file src/inviteactions.rs --file src/useractions.rs --file src/orgactions.rs
+              --file src/licenseactions.rs --file src/messages.rs --file src/subjectworkflow.rs --file src/authroute.rs
+              --file src/connections.rs --file src/adminpage.rs --file src/session.rs --file src/directorysearch.rs
+              --file src/socialpage.rs --file src/dashboard.rs --file src/socialstore.rs --file src/privacypages.rs
+              --file src/organizationpage.rs --file src/publicintake.rs --file src/analyticspage.rs --file src/crmpages.rs
+              --file src/settingspage.rs --file src/orgdetail.rs --file src/userpages.rs --file src/consentpages.rs
+              --file src/auditchain.rs --file src/invitepages.rs --file src/accountpolicy.rs --file src/shellpages.rs
+              --file src/licenseaccess.rs --file src/mailverification.rs --file src/socialconfig.rs --file src/forbidden.rs
+              --file src/auditdownload.rs --file src/signinview.rs --file src/contactlinks.rs --file src/requestaddress.rs
+              --file src/consentwrite.rs --file src/systemstatus.rs --file src/documentview.rs --file src/systemsettings.rs
+              --file src/actionguard.rs --file src/accountreport.rs --file src/auditevent.rs --file src/platformrequest.rs
+              --file src/webhookpath.rs --file src/website.rs --file src/sessiontable.rs --file src/orgmembers.rs --file src/auditviews.rs
+              --file src/socialcards.rs --file src/orgindicators.rs --file src/requestflag.rs
+              --file src/audit/labels.rs --file src/audit/read.rs
+              --file src/avatars.rs --file src/query.rs)
+          fi
+          expected=$(cargo mutants "${options[@]}" --list | wc -l)
+          test "$expected" -gt 0
+          cargo mutants "${options[@]}" --output "$RUNNER_TEMP"
+          jq -ser --argjson expected "$expected" --arg part "$PART" --arg sha "$GITHUB_SHA" '
+            select(length == 1) | .[0] |
+            select(.total_mutants == $expected and
+              .missed == 0 and .timeout == 0 and
+              .caught > 0 and .unviable >= 0 and .caught + .unviable == $expected) |
+            "\($part) at \($sha) — \(.caught) caught, \(.unviable) unviable, \($expected) expected"
+          ' "$RUNNER_TEMP/mutants.out/outcomes.json" >> "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: Lint + Type-check + Test + Build
+    if: always()
+    needs: [application, behavior]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the results
+        env:
+          APPLICATION: ${{ needs.application.result }}
+          BEHAVIOR: ${{ needs.behavior.result }}
+        run: |
+          set -euo pipefail
+          test "$APPLICATION" = success
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) test "$BEHAVIOR" = success ;;
+            push) test "$BEHAVIOR" = skipped ;;
+            *) exit 1 ;;
+          esac
