@@ -138,6 +138,9 @@ describe('UsersTable', () => {
       'text-[color:var(--avatar-green-ink)]'
     );
 
+    rerender(table('\uD801.\uDC28@example.test'));
+    expect(screen.getByText('\uD801\uDC00')).toHaveAttribute('aria-hidden', 'true');
+
     rerender(table('zane@example.test'));
     expect(screen.getByText('ZA')).toHaveAttribute('aria-hidden', 'true');
 

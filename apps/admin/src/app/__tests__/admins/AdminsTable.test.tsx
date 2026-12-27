@@ -61,6 +61,9 @@ describe('AdminsTable', () => {
       'text-[color:var(--avatar-green-ink)]'
     );
 
+    rerender(table('\uD801 \uDC28', 'alpha@example.test'));
+    expect(screen.getByText('\uD801\uDC28')).toHaveAttribute('aria-hidden', 'true');
+
     rerender(table('', ''));
     expect(screen.getByText('?')).toHaveAttribute('aria-hidden', 'true');
   });
