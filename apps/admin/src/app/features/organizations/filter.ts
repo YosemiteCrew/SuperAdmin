@@ -9,8 +9,18 @@ export function parseOrgFilter(value: string | undefined): OrgFilter {
   return organizationFilter(value ?? '');
 }
 
-function directoryEntry({ name, isActive, isVerified }: SuperAdminOrganization) {
-  return { name, isActive: Boolean(isActive), isVerified: Boolean(isVerified) };
+function directoryEntry(org: SuperAdminOrganization, name = '') {
+  return { name, isActive: Boolean(org.isActive), isVerified: Boolean(org.isVerified) };
+}
+
+// The native string boundary requires Unicode scalars. Map each non-ASCII UTF-16
+// unit to one distinct private-use scalar so even half an emoji stays searchable.
+function directoryKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u0080-\uFFFF]/g, (unit) =>
+      String.fromCodePoint(0xf0000 + unit.charCodeAt(0) - 0x80)
+    );
 }
 
 /** Filters businesses by verification state and a case-insensitive name search. */
@@ -18,11 +28,11 @@ export function filterOrganizations(
   organizations: SuperAdminOrganization[],
   options: { state?: OrgFilter; search?: string }
 ): SuperAdminOrganization[] {
-  const indices = matchingOrganizations(
-    organizations.map(directoryEntry),
-    options.state ?? 'all',
-    options.search ?? ''
+  const search = directoryKey((options.search ?? '').trim());
+  const rows = organizations.map((org) =>
+    directoryEntry(org, search ? directoryKey(org.name) : '')
   );
+  const indices = matchingOrganizations(rows, options.state ?? 'all', search);
   return indices.map((index) => organizations[index]);
 }
 
@@ -30,5 +40,5 @@ export function filterOrganizations(
 export function organizationCounts(
   organizations: SuperAdminOrganization[]
 ): Record<OrgFilter, number> {
-  return countOrganizations(organizations.map(directoryEntry));
+  return countOrganizations(organizations.map((org) => directoryEntry(org)));
 }

@@ -53,6 +53,24 @@ describe('filterOrganizations', () => {
     expect(filterOrganizations(ORGS, { search: 'acme' }).map((o) => o.id)).toEqual(['p1', 's1']);
   });
 
+  it('distinguishes partial emoji searches from replacement characters', () => {
+    const smile = org({ name: 'Birch 😁' });
+    const text = org({ name: 'Birch �' });
+    const rows = [text, smile];
+    expect(filterOrganizations(rows, { search: '\ud83d' })).toEqual([smile]);
+    expect(filterOrganizations(rows, { search: '\ude01' })).toEqual([smile]);
+    expect(filterOrganizations(rows, { search: '�' })).toEqual([text]);
+  });
+
+  it('keeps names with incomplete characters searchable in the original order', () => {
+    const first = org({ name: 'PINE\ud800' });
+    const second = org({ name: 'pine\ud801' });
+    const both = [second, first];
+    expect(filterOrganizations(both, { search: 'Pine' })).toEqual(both);
+    expect(filterOrganizations(both, { search: ' pine\ud800 ' })).toEqual([first]);
+    expect(filterOrganizations(both, { search: '\ud801' })).toEqual([second]);
+  });
+
   it('combines state and search', () => {
     expect(
       filterOrganizations(ORGS, { state: 'suspended', search: 'acme' }).map((o) => o.id)
@@ -67,6 +85,16 @@ describe('filterOrganizations', () => {
 describe('organizationCounts', () => {
   it('counts each state plus a total', () => {
     expect(organizationCounts(ORGS)).toEqual({ all: 3, pending: 1, verified: 1, suspended: 1 });
+  });
+
+  it('counts by status without needing to read the name', () => {
+    const row = org({ isActive: false, isVerified: true });
+    Object.defineProperty(row, 'name', {
+      get() {
+        throw new Error('Name unavailable');
+      },
+    });
+    expect(organizationCounts([row])).toEqual({ all: 1, pending: 0, verified: 0, suspended: 1 });
   });
 
   it('returns zeroes for an empty list', () => {
