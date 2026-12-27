@@ -70,7 +70,14 @@ jobs:
       - name: Check browser, deployment and data compatibility
         run: |
           set -euo pipefail
-          for source in scripts/ci/admin_e2e_workflow.rs scripts/ci/deployed_commit_workflow.rs scripts/ci/build_order.rs scripts/ci/model_coverage.rs; do
+          sources=(
+            scripts/ci/admin_e2e_workflow.rs
+            scripts/ci/deployed_commit_workflow.rs
+            scripts/ci/build_order.rs
+            scripts/ci/model_coverage.rs
+            scripts/ci/dashboard_pages.rs
+          )
+          for source in "${sources[@]}"; do
             rustfmt --edition 2024 --check "$source"
             rustc --edition 2024 --test -D warnings "$source" -o "$RUNNER_TEMP/workflow-test"
             "$RUNNER_TEMP/workflow-test" --test-threads=1
@@ -91,6 +98,13 @@ jobs:
         env:
           CARGO_BUILD_JOBS: 2
         run: |
+          set -euo pipefail
+          test "$(id -u)" -ne 0
+          pg_bin="$(pg_config --bindir)"
+          for program in postgres initdb pg_ctl psql; do
+            "$pg_bin/$program" --version
+          done
+          openssl version
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
