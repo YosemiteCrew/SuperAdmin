@@ -368,6 +368,68 @@ describe('audit readers', () => {
     });
   });
 
+  it('keeps the counted page when its rows disappear during a concurrent export', async () => {
+    const count = Promise.withResolvers<number>();
+    countMock.mockReturnValueOnce(count.promise);
+    findManyMock.mockResolvedValueOnce([row({ id: 'download', action: 'org.verify' })]);
+
+    const pendingPage = getAuditEventPage({ action: 'user.delete' }, 99);
+    await expect(getFilteredAuditEvents({ action: 'org.verify' })).resolves.toStrictEqual([
+      event({ id: 'download', action: 'org.verify' }),
+    ]);
+    expect(countMock.mock.calls).toEqual([[{ where: { action: 'user.delete' } }]]);
+    expect(findManyMock.mock.calls).toEqual([
+      [{ where: { action: 'org.verify' }, orderBy: { seq: 'desc' } }],
+    ]);
+
+    count.resolve(26);
+    await expect(pendingPage).resolves.toStrictEqual({
+      items: [],
+      page: 2,
+      totalPages: 2,
+      total: 26,
+      hasEvents: true,
+    });
+    expect(findManyMock).toHaveBeenLastCalledWith({
+      where: { action: 'user.delete' },
+      orderBy: { seq: 'desc' },
+      skip: 25,
+      take: 25,
+    });
+    expect(databaseFindFirstMock).not.toHaveBeenCalled();
+    expect(getUserMetadataMock).not.toHaveBeenCalled();
+  });
+
+  it('marks the page unavailable and rejects the export if the history lookup fails', async () => {
+    const failure = new Error('history unavailable');
+    databaseFindFirstMock.mockRejectedValue(failure);
+    await expect(getAuditEventPage({}, 4)).resolves.toStrictEqual({
+      items: [],
+      page: 1,
+      totalPages: 1,
+      total: 0,
+      hasEvents: false,
+      unavailable: true,
+    });
+    await expect(getFilteredAuditEvents({})).rejects.toBe(failure);
+    expect(databaseFindFirstMock).toHaveBeenCalledTimes(2);
+    expect(getUserMetadataMock).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes no matching history from having no valid history', async () => {
+    const invalid = { ...event(), action: 'unknown' };
+    getUserMetadataMock
+      .mockResolvedValueOnce({ metadata: { events: [invalid, event({ action: 'org.verify' })] } })
+      .mockResolvedValueOnce({ metadata: { events: [invalid] } });
+
+    const empty = { items: [], page: 1, totalPages: 1, total: 0 };
+    await expect(getAuditEventPage({ action: 'user.delete' }, 2)).resolves.toStrictEqual({
+      ...empty,
+      hasEvents: true,
+    });
+    await expect(getAuditEventPage({}, 2)).resolves.toStrictEqual({ ...empty, hasEvents: false });
+  });
+
   it('matches punctuation literally in audit searches', async () => {
     await getAuditEventPage({ search: 'a_b%\\c' }, 1);
     const literal = { contains: 'a\\_b\\%\\\\c', mode: 'insensitive' };
