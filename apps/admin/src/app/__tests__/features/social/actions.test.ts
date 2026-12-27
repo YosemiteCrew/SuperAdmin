@@ -166,6 +166,38 @@ describe('disconnectInstagramAction', () => {
     expect(clearInstagramConnectionMock).not.toHaveBeenCalled();
   });
 
+  it('keeps the connection when the account lookup fails', async () => {
+    const failure = new Error('account unavailable');
+    readInstagramConnectionMock.mockRejectedValueOnce(failure);
+
+    await expect(disconnectInstagramAction()).rejects.toBe(failure);
+
+    expect(clearInstagramConnectionMock).not.toHaveBeenCalled();
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('waits for removal and recording before refreshing', async () => {
+    const order: string[] = [];
+    clearInstagramConnectionMock.mockImplementationOnce(async () => {
+      await Promise.resolve();
+      order.push('removed');
+      return true;
+    });
+    recordAuditEventMock.mockImplementationOnce(async () => {
+      order.push('recording');
+      await Promise.resolve();
+      order.push('recorded');
+    });
+    jest.mocked(revalidatePath).mockImplementationOnce(() => {
+      order.push('refreshed');
+    });
+
+    await disconnectInstagramAction();
+
+    expect(order).toEqual(['removed', 'recording', 'recorded', 'refreshed']);
+  });
+
   it('does not touch the TikTok connection', async () => {
     await disconnectInstagramAction();
     expect(clearConnection).not.toHaveBeenCalled();

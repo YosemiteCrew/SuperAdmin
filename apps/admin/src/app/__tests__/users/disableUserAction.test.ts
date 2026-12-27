@@ -1,8 +1,12 @@
-import { bulkUserNext } from '@/app/lib/native';
+import { bulkUserNext, planUserAction } from '@/app/lib/native';
 
 jest.mock('@/app/lib/native', () => {
   const native = jest.requireActual<typeof import('@/app/lib/native')>('@/app/lib/native');
-  return { ...native, bulkUserNext: jest.fn(native.bulkUserNext) };
+  return {
+    ...native,
+    bulkUserNext: jest.fn(native.bulkUserNext),
+    planUserAction: jest.fn(native.planUserAction),
+  };
 });
 
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }));
@@ -121,6 +125,40 @@ describe('disableUserAction', () => {
       expect.objectContaining({ action: 'user.disable', targetId: 'u-7' })
     );
     expect(revalidatePath).toHaveBeenCalledWith('/users/u-7');
+  });
+
+  it('does not revoke or refresh after a failed record', async () => {
+    const { disableUserAction } = await import('@/app/(routes)/(dashboard)/users/[id]/actions');
+    const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };
+    const failure = new Error('recording failed');
+    getUserMetadataMock.mockResolvedValueOnce({ metadata: {} });
+    recordAuditEventMock.mockRejectedValueOnce(failure);
+
+    await expect(disableUserAction(makeForm({ userId: 'u-7' }))).rejects.toBe(failure);
+
+    expect(updateUserMetadataMock).toHaveBeenCalledTimes(1);
+    expect(revokeAllSessionsForUserMock).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it('rejects repeated writes before refreshing the account', async () => {
+    const { complete } = await import('@/app/features/users/actionEffects');
+    const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };
+    jest.mocked(planUserAction).mockReturnValueOnce({
+      kind: 'complete',
+      effects: [
+        { kind: 'revokeAll' },
+        { kind: 'revokeAll' },
+        { kind: 'detail', prefix: '/users/' },
+      ],
+    });
+
+    await expect(complete('admin-1', 'u-7', { kind: 'disabled', changed: false })).rejects.toThrow(
+      'Unexpected account action order'
+    );
+
+    expect(revokeAllSessionsForUserMock).toHaveBeenCalledTimes(1);
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it('audits the durable disablement even when session revocation fails', async () => {

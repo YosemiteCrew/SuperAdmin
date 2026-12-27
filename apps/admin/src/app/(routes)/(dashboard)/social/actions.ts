@@ -35,9 +35,11 @@ async function disconnect<TConfig>(
   const refusal = socialDisconnectStart(spec.network, Boolean(config));
   if (refusal) return refusal;
 
-  const existing = await spec.read(config!);
-  const cleared = await spec.clear();
-  const plan = socialDisconnectFinish(spec.network, Boolean(cleared), userId, existing);
+  const removal = {
+    account: await spec.read(config!),
+    cleared: Boolean(await spec.clear()),
+  };
+  const plan = socialDisconnectFinish(spec.network, removal.cleared, userId, removal.account);
   if (plan.event) await recordAuditEvent(plan.event);
   revalidatePath(plan.path);
   return plan.result;

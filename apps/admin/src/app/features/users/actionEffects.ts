@@ -19,22 +19,29 @@ export async function complete(
   const plan = planUserAction(outcome);
   if (plan.kind !== 'complete') return null;
 
-  for (const effect of plan.effects) {
+  // Each write must finish before the next step can use its result.
+  const effects = plan.effects.values();
+  let effect = effects.next().value;
+  if (effect?.kind === 'enable') {
+    await UserMetadataNode.updateUserMetadata(userId(), { disabledAt: null });
+    effect = effects.next().value;
+  }
+  if (effect?.kind === 'audit') {
+    await recordAuditEvent({
+      action: effect.action,
+      actorId,
+      targetType: 'user',
+      targetId: userId(),
+    });
+    effect = effects.next().value;
+  }
+  if (effect?.kind === 'revokeAll') {
+    await SessionNode.revokeAllSessionsForUser(userId());
+    effect = effects.next().value;
+  }
+
+  while (effect) {
     switch (effect.kind) {
-      case 'enable':
-        await UserMetadataNode.updateUserMetadata(userId(), { disabledAt: null });
-        break;
-      case 'audit':
-        await recordAuditEvent({
-          action: effect.action,
-          actorId,
-          targetType: 'user',
-          targetId: userId(),
-        });
-        break;
-      case 'revokeAll':
-        await SessionNode.revokeAllSessionsForUser(userId());
-        break;
       case 'detail':
         revalidatePath(effect.prefix + userId());
         break;
@@ -43,7 +50,10 @@ export async function complete(
         break;
       case 'download':
         return JSON.stringify(data, null, effect.indent);
+      default:
+        throw new Error('Unexpected account action order');
     }
+    effect = effects.next().value;
   }
   return null;
 
