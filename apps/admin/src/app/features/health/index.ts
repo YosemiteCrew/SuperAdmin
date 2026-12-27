@@ -8,6 +8,7 @@ import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
 import {
   formatUptime as nativeFormatUptime,
   latestSubmissionQuery,
+  recipientsRequireRoles as requireRoleList,
   runtimeStats,
   serviceCheck,
   systemReport,
@@ -34,7 +35,8 @@ async function checkSupertokens() {
 async function getAdminCount() {
   try {
     const result = await UserRolesNode.getUsersThatHaveRole(DEFAULT_TENANT_ID, SUPERADMIN_ROLE);
-    return result.status === 'OK' ? { count: result.users.length } : null;
+    requireRoleList(result.status);
+    return { count: result.users.length };
   } catch {
     return null;
   }
