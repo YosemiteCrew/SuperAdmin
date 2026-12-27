@@ -9,6 +9,7 @@ import {
   apiBaseUrl,
 } from '@/app/config/apiEnvironment';
 import { requireSuperAdmin } from '@/app/config/backend';
+import { formatOrganizationDate } from '@/app/features/organizations/date';
 import {
   type OrgFilter,
   filterOrganizations,
@@ -91,16 +92,6 @@ function VerificationBadge({ org }: Readonly<{ org: SuperAdminOrganization }>) {
   );
 }
 
-function formatDate(iso: string): string {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return '—';
-  return new Date(ms).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-}
-
 /**
  * `display` sets the headline in the serif face for short, editorial empty
  * copy. Long operational notes (a backend that can't be reached) read better as
@@ -177,7 +168,7 @@ function OrganizationsTable({
                 {org.memberCount}
               </td>
               <td className="px-5 py-4 text-[color:var(--ink-muted)]">
-                {formatDate(org.createdAt)}
+                {formatOrganizationDate(org.createdAt)}
               </td>
               <td className="px-5 py-4">
                 <OrganizationRowActions

@@ -107,6 +107,14 @@ describe('OrgMembers', () => {
     expect(screen.queryByText(/count above disagrees/i)).not.toBeInTheDocument();
   });
 
+  it('shows the local calendar day the member joined', () => {
+    const since = '2024-02-29T23:30:00Z';
+    render(<OrgMembers members={[{ ...MEMBERS[0], since }]} memberCount={1} />);
+
+    const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(new Date(since));
+    expect(screen.getByText(`Member since ${day}`)).toBeInTheDocument();
+  });
+
   it('renders an unparseable join date as a dash rather than Invalid Date', () => {
     render(
       <OrgMembers

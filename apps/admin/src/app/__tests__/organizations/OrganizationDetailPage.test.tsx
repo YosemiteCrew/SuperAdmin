@@ -69,6 +69,19 @@ describe('OrganizationDetailPage members section', () => {
     getOrgNotes.mockResolvedValue([]);
   });
 
+  it('shows the update date separately when the creation date is unknown', async () => {
+    const updatedAt = '2026-07-14T00:15:00Z';
+    getOrganization.mockResolvedValueOnce({ ...ORG, createdAt: 'invalid', updatedAt });
+    listOrganizationMembers.mockResolvedValueOnce([]);
+    await renderPage();
+
+    const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(
+      new Date(updatedAt)
+    );
+    expect(screen.getByText('Created').nextElementSibling).toHaveTextContent('—');
+    expect(screen.getByText('Last updated').nextElementSibling).toHaveTextContent(day);
+  });
+
   it('lists the members alongside the count', async () => {
     listOrganizationMembers.mockResolvedValue([
       { userId: 'user-1', roleCode: 'doctor', since: '2026-07-01T09:00:00.000Z' },

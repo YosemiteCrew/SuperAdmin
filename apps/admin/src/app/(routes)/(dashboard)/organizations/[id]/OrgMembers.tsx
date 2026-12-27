@@ -1,22 +1,12 @@
 import Link from 'next/link';
 
+import { formatOrganizationDate } from '@/app/features/organizations/date';
 import type { SuperAdminOrganizationMember } from '@/app/features/organizations/types';
-import { memberJoinDate, memberUsesCode, organizationMembers } from '@/app/lib/native';
+import { memberUsesCode, organizationMembers } from '@/app/lib/native';
 
 function roleLabel(member: SuperAdminOrganizationMember) {
   const display = member.roleDisplay;
   return memberUsesCode(display === null, display === undefined) ? member.roleCode : display;
-}
-
-function formatDate(iso: string): string {
-  const ms = Date.parse(iso);
-  const date = memberJoinDate(Number.isNaN(ms));
-  if ('fallback' in date) return date.fallback;
-  return new Date(ms).toLocaleDateString(date.locale, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
 }
 
 /**
@@ -78,7 +68,7 @@ export function OrgMembers({
           <span className="text-sm text-ink-2">{roleLabel(member)}</span>
           <span className="text-xs text-ink-3">
             {view.since}
-            {formatDate(member.since)}
+            {formatOrganizationDate(member.since)}
           </span>
         </li>
       ))}

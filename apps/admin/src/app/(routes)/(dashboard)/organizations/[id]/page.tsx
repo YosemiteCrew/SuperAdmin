@@ -9,6 +9,7 @@ import {
 } from '@/app/config/apiEnvironment';
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { corroborateBusiness } from '@/app/features/organizations/corroboration';
+import { formatOrganizationDate } from '@/app/features/organizations/date';
 import { getDemoOrganization } from '@/app/features/organizations/demo';
 import { getOrganizationMetadataName } from '@/app/features/organizations/metadata';
 import { getOrgNotes } from '@/app/features/organizations/notes';
@@ -51,17 +52,6 @@ export async function generateMetadata({
   return {
     title: (await getOrganizationMetadataName(id, scalarSearchParam(env))) ?? 'Organization',
   };
-}
-
-function formatDate(iso?: string): string {
-  if (!iso) return '—';
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return '—';
-  return new Date(ms).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
 }
 
 function composeAddress(address?: OrganizationAddress): string {
@@ -257,8 +247,8 @@ export default async function OrganizationDetailPage({
         <dl className={CARD_BODY}>
           <Field label="Members" value={String(org.memberCount)} />
           <Field label="Rating" value={ratingLabel(org)} />
-          <Field label="Created" value={formatDate(org.createdAt)} />
-          <Field label="Last updated" value={formatDate(org.updatedAt)} />
+          <Field label="Created" value={formatOrganizationDate(org.createdAt)} />
+          <Field label="Last updated" value={formatOrganizationDate(org.updatedAt)} />
         </dl>
       </section>
 

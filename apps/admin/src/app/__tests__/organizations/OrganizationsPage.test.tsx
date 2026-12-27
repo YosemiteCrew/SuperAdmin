@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 const requireSuperAdminMock = jest.fn();
 jest.mock('@/app/config/backend', () => ({
@@ -46,6 +46,25 @@ beforeEach(() => {
 });
 
 describe('OrganizationsPage', () => {
+  it('shows the local creation date or a dash in the matching row', async () => {
+    const { default: Page } = await import('@/app/(routes)/(dashboard)/organizations/page');
+    const createdAt = '2026-01-01T00:15:00Z';
+    const practice = { type: 'HOSPITAL', isVerified: true, isActive: true, memberCount: 1 };
+    listOrganizationsMock.mockResolvedValueOnce([
+      { ...practice, id: 'one', name: 'Birch', createdAt },
+      { ...practice, id: 'two', name: 'Alder', createdAt: 'invalid' },
+    ]);
+    render(await Page({ searchParams: Promise.resolve({}) }));
+
+    const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(
+      new Date(createdAt)
+    );
+    const birch = within(screen.getByRole('row', { name: /Birch/ }));
+    const alder = within(screen.getByRole('row', { name: /Alder/ }));
+    expect(birch.getByRole('cell', { name: day })).toBeInTheDocument();
+    expect(alder.getByRole('cell', { name: '—' })).toBeInTheDocument();
+  });
+
   it('rejects repeated query parameters and loads the safe default view', async () => {
     const mod = await import('@/app/(routes)/(dashboard)/organizations/page');
 
