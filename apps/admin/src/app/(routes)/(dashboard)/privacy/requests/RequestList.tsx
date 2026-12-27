@@ -251,7 +251,7 @@ export function RequestList({
         prefill={prefill}
       />
 
-      <div className={`${CARD} overflow-x-auto`}>
+      <div className={`${CARD} relative overflow-x-auto`}>
         {requests.length === 0 ? (
           <p className="p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]">
             No data-subject requests logged yet.

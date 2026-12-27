@@ -63,6 +63,18 @@ describe('RequestsTable', () => {
     ]);
   });
 
+  it('keeps screen-reader status labels inside the scrolling table on narrow screens', () => {
+    render(<RequestsTable requests={[makeRequest()]} nowMs={NOW_MS} />);
+
+    const frame = screen.getByRole('table').parentElement;
+    const label = screen.getByText('Status for person@example.com');
+    expect(frame).toHaveClass('relative', 'overflow-x-auto');
+    expect(frame).toContainElement(label);
+    expect(screen.getByRole('combobox', { name: 'Status for person@example.com' })).toHaveValue(
+      'received'
+    );
+  });
+
   it('shows empty state when there are no requests', () => {
     render(<RequestsTable requests={[]} nowMs={NOW_MS} />);
     expect(screen.getByText(/No data-subject requests logged yet/)).toBeInTheDocument();
