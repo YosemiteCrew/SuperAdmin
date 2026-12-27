@@ -29,7 +29,7 @@ beforeEach(() => {
   mockCreateMany.mockResolvedValue({ count: 1 });
   mockGroupBy.mockResolvedValue([]);
   mockEventMany.mockResolvedValue([]);
-  mockSubjFind.mockResolvedValue([]);
+  mockSubjFind.mockReset().mockResolvedValue([]);
 });
 
 describe('recordConsent', () => {
@@ -228,6 +228,79 @@ describe('listConsentSubjects', () => {
     const { subjects, nextCursor } = await listConsentSubjects({});
     expect(subjects).toHaveLength(25);
     expect(nextCursor).toBe(cursorFor(subjects[24].updatedAt, 's24'));
+  });
+
+  it('returns a full final page without an extra link or a repeated read', async () => {
+    const rows = Array.from({ length: 25 }, (_, i) => subject(`s${25 - i}`));
+    mockSubjFind.mockResolvedValue(rows);
+
+    const result = await listConsentSubjects({ cursor: cursorFor(rows[0].updatedAt, 'start') });
+
+    expect(mockSubjFind).toHaveBeenCalledTimes(1);
+    expect(mockSubjFind.mock.calls[0][0].take).toBe(26);
+    expect(result.subjects.map((row) => row.id)).toEqual(rows.map((row) => row.id));
+    expect(result.nextCursor).toBeNull();
+  });
+
+  it('resolves decisions for the displayed subjects only when timestamps tie', async () => {
+    const rows = Array.from({ length: 26 }, (_, i) => subject(`s${99 - i}`));
+    mockSubjFind.mockResolvedValue(rows);
+
+    const result = await listConsentSubjects({});
+
+    expect(mockGroupBy).toHaveBeenCalledTimes(1);
+    expect(mockGroupBy.mock.calls[0][0].where.subjectId.in).toEqual(
+      rows.slice(0, 25).map((row) => row.id)
+    );
+    expect(result.nextCursor).toBe(cursorFor(rows[24].updatedAt, 's75'));
+  });
+
+  it('preserves both search conditions when restarting an empty filtered page', async () => {
+    mockSubjFind.mockResolvedValueOnce([]).mockResolvedValueOnce([subject('found')]);
+
+    const result = await listConsentSubjects({
+      search: '  résumé  ',
+      cursor: cursorFor(new Date(0), 'stale'),
+    });
+
+    expect(mockSubjFind).toHaveBeenCalledTimes(2);
+    expect(mockSubjFind.mock.calls[1][0]).toEqual({
+      where: {
+        OR: [
+          { email: { contains: 'résumé', mode: 'insensitive' } },
+          { consentId: { contains: 'résumé' } },
+        ],
+      },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: 26,
+    });
+    expect(result.subjects.map((row) => row.id)).toEqual(['found']);
+    expect(result.nextCursor).toBeNull();
+  });
+
+  it('treats unusable cursor fields as a single first-page read', async () => {
+    const invalid = [
+      'null',
+      '[]',
+      '{"id":"s1"}',
+      '{"updatedAt":1}',
+      '{"updatedAt":"0","id":"s1"}',
+      '{"updatedAt":1e400,"id":"s1"}',
+      '{"updatedAt":0,"id":2}',
+      '{"updatedAt":0,"id":""}',
+      '{"updatedAt":8640000000000001,"id":"s1"}',
+    ];
+
+    for (const json of invalid) {
+      const cursor = Buffer.from(json).toString('base64url');
+      await listConsentSubjects({ cursor });
+    }
+
+    expect(mockSubjFind).toHaveBeenCalledTimes(invalid.length);
+    for (const [query] of mockSubjFind.mock.calls) {
+      expect(query.where).toEqual({ AND: [{}, {}] });
+    }
+    expect(mockGroupBy).not.toHaveBeenCalled();
   });
 
   it('applies an email/consentId search filter', async () => {

@@ -7,6 +7,8 @@ import {
   consentEventRow,
   consentFill,
   consentWrites,
+  inboxFallback,
+  inboxTake,
   ledgerHistoryEntry,
   ledgerStates,
   ledgerSubject,
@@ -145,8 +147,6 @@ async function currentStateFor(
   return result;
 }
 
-const PAGE_SIZE = 25;
-
 interface ConsentCursor {
   updatedAt: Date;
   id: string;
@@ -205,10 +205,11 @@ export async function listConsentSubjects(params: {
         ],
       }
     : {};
+  const take = inboxTake();
   const query = {
     where: { AND: [searchFilter, cursorFilter] },
     orderBy: [{ updatedAt: 'desc' as const }, { id: 'desc' as const }],
-    take: PAGE_SIZE + 1,
+    take,
   };
 
   let rows = await prisma.consentSubject.findMany(query);
@@ -217,15 +218,15 @@ export async function listConsentSubjects(params: {
   // result set. Falling back keeps a shared/bookmarked URL from claiming the
   // ledger is empty. An invalid cursor already executes this same first-page
   // query once because parseConsentCursor deliberately ignores it.
-  if (rows.length === 0 && cursor) {
+  if (inboxFallback(rows.length, Boolean(cursor))) {
     rows = await prisma.consentSubject.findMany({
       ...query,
       where: searchFilter,
     });
   }
 
-  const hasMore = rows.length > PAGE_SIZE;
-  const page = hasMore ? rows.slice(0, PAGE_SIZE) : rows;
+  const hasMore = rows.length >= take;
+  const page = hasMore ? rows.slice(0, take - 1) : rows;
   const states = await currentStateFor(page.map((r) => r.id));
 
   return {
