@@ -215,10 +215,45 @@ impl Page {
 }
 
 #[derive(Serialize)]
+struct Section {
+    prefix: &'static str,
+    title: &'static str,
+    href: &'static str,
+    exact: bool,
+}
+
+fn sections() -> Vec<Section> {
+    let mut result = Vec::new();
+    for route in GROUPS.iter().flat_map(|group| group.routes) {
+        let section = Section {
+            prefix: route.href,
+            title: match route.href {
+                "/crm/requests" => "Contact requests",
+                _ => route.name,
+            },
+            href: route.href,
+            exact: route.href == "/dashboard",
+        };
+        result.push(section);
+        if route.href == "/crm" {
+            result.push(Section {
+                prefix: "/crm/compose",
+                title: "New campaign",
+                href: route.href,
+                exact: false,
+            });
+        }
+    }
+    result.sort_by_key(|section| std::cmp::Reverse(section.prefix.len()));
+    result
+}
+
+#[derive(Serialize)]
 struct Navigation {
     groups: &'static [Group],
     pages: Vec<Page>,
     shortcuts: Vec<Item>,
+    sections: Vec<Section>,
 }
 
 fn navigation() -> Navigation {
@@ -246,6 +281,7 @@ fn navigation() -> Navigation {
         groups: GROUPS,
         pages,
         shortcuts,
+        sections: sections(),
     }
 }
 
@@ -396,6 +432,40 @@ mod tests {
             nav.pages[2].haystack,
             "approvals  approve review queue pending people & access"
         );
+    }
+
+    #[test]
+    fn children_precede_their_parents() {
+        let nav = navigation();
+        let mut seen = HashSet::new();
+        for section in nav.sections {
+            for (slash, _) in section.prefix.match_indices('/').skip(1) {
+                assert!(!seen.contains(&section.prefix[..slash]));
+            }
+            assert!(seen.insert(section.prefix));
+        }
+        assert_eq!(seen.len(), routes().count() + 1);
+    }
+
+    #[test]
+    fn headings_and_sidebar_ownership() {
+        let nav = navigation();
+        let find = |path: &str| nav.sections.iter().find(|s| s.prefix == path).unwrap();
+        for route in routes() {
+            let section = find(route.href);
+            assert_eq!(section.href, route.href);
+            assert_eq!(section.exact, route.href == "/dashboard");
+            let expected = if route.href == "/crm/requests" {
+                "Contact requests"
+            } else {
+                route.name
+            };
+            assert_eq!(section.title, expected);
+        }
+        let compose = find("/crm/compose");
+        assert_eq!(compose.title, "New campaign");
+        assert_eq!(compose.href, "/crm");
+        assert!(!compose.exact);
     }
 
     #[test]

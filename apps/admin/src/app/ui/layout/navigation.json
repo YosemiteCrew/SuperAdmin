@@ -378,5 +378,115 @@
       "href": "/settings",
       "isQuick": true
     }
+  ],
+  "sections": [
+    {
+      "prefix": "/privacy/requests",
+      "title": "Data requests",
+      "href": "/privacy/requests",
+      "exact": false
+    },
+    {
+      "prefix": "/organizations",
+      "title": "Organizations",
+      "href": "/organizations",
+      "exact": false
+    },
+    {
+      "prefix": "/crm/requests",
+      "title": "Contact requests",
+      "href": "/crm/requests",
+      "exact": false
+    },
+    {
+      "prefix": "/crm/compose",
+      "title": "New campaign",
+      "href": "/crm",
+      "exact": false
+    },
+    {
+      "prefix": "/crm/discord",
+      "title": "Discord",
+      "href": "/crm/discord",
+      "exact": false
+    },
+    {
+      "prefix": "/dashboard",
+      "title": "Dashboard",
+      "href": "/dashboard",
+      "exact": true
+    },
+    {
+      "prefix": "/approvals",
+      "title": "Approvals",
+      "href": "/approvals",
+      "exact": false
+    },
+    {
+      "prefix": "/analytics",
+      "title": "Analytics",
+      "href": "/analytics",
+      "exact": false
+    },
+    {
+      "prefix": "/settings",
+      "title": "Settings",
+      "href": "/settings",
+      "exact": false
+    },
+    {
+      "prefix": "/invites",
+      "title": "Invites",
+      "href": "/invites",
+      "exact": false
+    },
+    {
+      "prefix": "/consent",
+      "title": "Consent",
+      "href": "/consent",
+      "exact": false
+    },
+    {
+      "prefix": "/admins",
+      "title": "Admins",
+      "href": "/admins",
+      "exact": false
+    },
+    {
+      "prefix": "/social",
+      "title": "Social",
+      "href": "/social",
+      "exact": false
+    },
+    {
+      "prefix": "/health",
+      "title": "Health",
+      "href": "/health",
+      "exact": false
+    },
+    {
+      "prefix": "/users",
+      "title": "Users",
+      "href": "/users",
+      "exact": false
+    },
+    {
+      "prefix": "/audit",
+      "title": "Audit log",
+      "href": "/audit",
+      "exact": false
+    },
+    {
+      "prefix": "/crm",
+      "title": "Campaigns",
+      "href": "/crm",
+      "exact": false
+    },
+    {
+      "prefix": "/ap",
+      "title": "Federation",
+      "href": "/ap",
+      "exact": false
+    }
   ]
 }

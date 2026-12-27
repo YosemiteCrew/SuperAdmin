@@ -74,3 +74,19 @@ export type NavRoute = RouteItem & { group: string };
 export const NAV_ROUTES: NavRoute[] = ROUTE_GROUPS.flatMap((group) =>
   group.routes.map((route) => ({ ...route, group: group.label }))
 );
+
+function matchingSection(pathname: string) {
+  return navigation.sections.find(
+    ({ prefix }) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
+export function resolveTitle(pathname: string): string {
+  return matchingSection(pathname)?.title ?? 'Overview';
+}
+
+export function activeHref(pathname: string): string | undefined {
+  const section = matchingSection(pathname);
+  if (section?.exact && pathname !== section.prefix) return undefined;
+  return section?.href;
+}
