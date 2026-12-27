@@ -119,7 +119,13 @@ async function exercise() {
   for (const [entry, requests] of JSON.parse(process.argv[3])) {
     const route = require('./.next/server/app/' + entry).routeModule;
     if (!route) throw Error('Missing page');
-    if (!entry.startsWith('api/')) continue;
+    if (!entry.startsWith('api/')) {
+      let tree = route.userland.loaderTree;
+      while (tree[1].children) tree = tree[1].children;
+      const page = await tree[2].page[0]();
+      results.push([entry, typeof page.default, page.metadata.title]);
+      continue;
+    }
     await route.ensureUserland();
     for (const [headers, body] of requests) {
       const request = new Request('https://example.test/' + entry.slice(0, -9), {
@@ -175,7 +181,9 @@ pub fn expected() -> serde_json::Value {
         [403,{"error":"Cross-origin request refused"}],
         [401,{"message":"unauthorised"}],
         [403,{"error":"Cross-origin request refused"}],
-        [401,{"message":"unauthorised"}]
+        [401,{"message":"unauthorised"}],
+        ["(routes)/(dashboard)/audit/page.js","function","Audit log"],
+        ["(routes)/(dashboard)/users/page.js","function","Users"]
     ])
 }
 
@@ -192,7 +200,7 @@ mod tests {
         let outcomes = expected();
         let responses = outcomes.as_array().unwrap();
         assert_eq!(routes.len(), 8);
-        assert_eq!(responses.len(), 13);
+        assert_eq!(responses.len(), 15);
         let mut offset = 0;
         for (index, route) in [
             "contact",
@@ -222,7 +230,7 @@ mod tests {
             );
             offset += cases[index].1.len();
         }
-        assert_eq!(offset, responses.len());
+        assert_eq!(offset, 13);
         assert_eq!(routes[6], "(routes)/(dashboard)/audit/page.js");
         assert_eq!(routes[7], "(routes)/(dashboard)/users/page.js");
     }
@@ -236,6 +244,9 @@ mod tests {
         for (index, (entry, posts)) in cases.iter().enumerate() {
             if !entry.starts_with("api/") {
                 assert!(posts.is_empty());
+                let title = if index == 6 { "Audit log" } else { "Users" };
+                assert_eq!(outcomes[offset], json!([entry, "function", title]));
+                offset += 1;
                 continue;
             }
             assert_eq!(posts.len(), if index == 0 { 3 } else { 2 });
