@@ -270,6 +270,85 @@ describe('PUT /api/directory/listing', () => {
     expect(arg.update.instanceHost).toBe('pims.example.com');
   });
 
+  it('looks up the exact cleaned address and keeps the same fields on create and update', async () => {
+    const actorUri = 'https://PIMS.example.com:8443/ap/Caf%C3%A9?x=1&x=2';
+    const fields = {
+      instanceHost: CLAIMS.instanceDomain,
+      actorUri,
+      orgName: 'North 🐾',
+      handle: '@North@PIMS.example.com',
+      listed: true,
+    };
+    listing.findUnique.mockResolvedValueOnce(null);
+    const response = await PUT(
+      request({
+        ...fields,
+        orgId: 'other',
+        actorUri: `  ${actorUri}\n`,
+        orgName: ' North \u0000🐾 ',
+        handle: ` \t${fields.handle} `,
+      })
+    );
+
+    expect(await response.text()).toBe('{"listed":true}');
+    expect(listing.findUnique).toHaveBeenCalledWith({
+      where: { actorUri },
+      select: { orgId: true },
+    });
+    expect(listing.upsert).toHaveBeenCalledWith({
+      where: { orgId: CLAIMS.orgId },
+      create: { orgId: CLAIMS.orgId, ...fields },
+      update: fields,
+    });
+  });
+
+  it('stops before writing if the owner lookup fails', async () => {
+    const failure = new Error('Listing unavailable');
+    listing.findUnique.mockRejectedValueOnce(failure);
+    await expect(PUT(request(body))).rejects.toBe(failure);
+    expect(listing.upsert).not.toHaveBeenCalled();
+    expect(listing.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps competing updates separate when the first owner lookup finishes last', async () => {
+    const first = Promise.withResolvers<null>();
+    const started = Promise.withResolvers<void>();
+    listing.findUnique
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return first.promise;
+      })
+      .mockResolvedValueOnce(null);
+    listing.upsert
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce({ code: 'P2002', meta: { target: ['actorUri'] } });
+    auth
+      .mockResolvedValueOnce({ ok: true, claims: { ...CLAIMS } } as never)
+      .mockResolvedValueOnce({ ok: true, claims: { ...CLAIMS, orgId: 'second' } } as never);
+
+    const pending = PUT(request(body));
+    try {
+      await started.promise;
+      expect(listing.upsert).not.toHaveBeenCalled();
+      const saved = await PUT(request({ ...body, orgName: 'Second' }));
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toEqual({ listed: true });
+    } finally {
+      first.resolve(null);
+    }
+    const conflict = await pending;
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toEqual({
+      error: '`actorUri` is already registered to another organisation',
+    });
+    expect(
+      listing.upsert.mock.calls.map(([plan]) => [plan.where.orgId, plan.update.orgName])
+    ).toEqual([
+      ['second', 'Second'],
+      [CLAIMS.orgId, body.orgName],
+    ]);
+  });
+
   it('rejects an actorUri hosted somewhere other than the token domain', async () => {
     const res = await PUT(request({ ...body, actorUri: 'https://attacker.example/ap/actor' }));
     expect(res.status).toBe(403);
@@ -387,6 +466,30 @@ describe('PUT /api/directory/listing', () => {
   it('unlisting is a no-op rather than an error when there is no row', async () => {
     listing.updateMany.mockResolvedValue({ count: 0 });
     expect((await PUT(request({ listed: false }))).status).toBe(200);
+  });
+
+  it('leaves other listing fields untouched and propagates an unlisting failure', async () => {
+    const failure = new Error('Could not unlist');
+    listing.updateMany.mockRejectedValueOnce(failure);
+    await expect(PUT(request({ ...body, listed: false, orgId: 'other' }))).rejects.toBe(failure);
+    expect(listing.updateMany.mock.calls).toEqual([
+      [{ where: { orgId: CLAIMS.orgId }, data: { listed: false } }],
+    ]);
+    expect(listing.findUnique).not.toHaveBeenCalled();
+    expect(listing.upsert).not.toHaveBeenCalled();
+  });
+
+  it('does not read a listing body while the service is unavailable', async () => {
+    auth.mockResolvedValueOnce({ ok: false, status: 503, error: 'Unavailable' } as never);
+    const req = request(body);
+    const read = jest.spyOn(req, 'json');
+    const response = await PUT(req);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Unavailable' });
+    expect(read).not.toHaveBeenCalled();
+    expect(listing.findUnique).not.toHaveBeenCalled();
+    expect(listing.upsert).not.toHaveBeenCalled();
+    expect(listing.updateMany).not.toHaveBeenCalled();
   });
 
   it('refuses an unauthenticated caller and writes nothing', async () => {
