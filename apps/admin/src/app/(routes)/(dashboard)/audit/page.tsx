@@ -6,7 +6,7 @@ import { requireSuperAdmin } from '@/app/config/backend';
 import { AUDIT_META, AUDIT_SEVERITY_LABELS } from '@/app/features/audit/audit';
 import { AuditIntegrityBanner } from '@/app/features/audit/AuditIntegrityBanner';
 import { AuditTable } from '@/app/features/audit/AuditTable';
-import { parseAuditActionFilter, parseAuditDate, parsePage } from '@/app/features/audit/filter';
+import { parseAuditFilters, parsePage } from '@/app/features/audit/filter';
 import { getAuditEventPage, verifyAuditChain } from '@/app/features/audit/store';
 import { auditHref as buildAuditHref } from '@/app/lib/native';
 import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
@@ -74,25 +74,24 @@ export default async function AuditLogPage({
 }: Readonly<{ searchParams: Promise<SearchParams> }>) {
   await requireSuperAdmin('page');
   const { action, q, from, to, page } = await searchParams;
-  const activeAction = parseAuditActionFilter(scalarSearchParam(action));
-  const searchTerm = (scalarSearchParam(q) ?? '').trim();
   const fromRaw = (scalarSearchParam(from) ?? '').trim();
   const toRaw = (scalarSearchParam(to) ?? '').trim();
+  const filters = parseAuditFilters({
+    action: scalarSearchParam(action),
+    search: scalarSearchParam(q),
+    from: fromRaw,
+    to: toRaw,
+  });
+  const { action: activeAction, search: searchTerm } = filters;
+  const hrefBase = { action: activeAction, search: searchTerm, from: fromRaw, to: toRaw };
 
   // verifyAuditChain reads the raw stored log (with chain fields); the public
   // reader returns projected events. Run both reads concurrently.
-  const filters = {
-    action: activeAction,
-    search: searchTerm,
-    from: parseAuditDate(fromRaw, 'start'),
-    to: parseAuditDate(toRaw, 'end'),
-  };
   const requestedPage = parsePage(scalarSearchParam(page));
   const [auditPage, integrity] = await Promise.all([
     getAuditEventPage(filters, requestedPage),
     verifyAuditChain(),
   ]);
-  const hrefBase = { action: activeAction, search: searchTerm, from: fromRaw, to: toRaw };
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -175,10 +174,7 @@ export default async function AuditLogPage({
             <span>Filter</span>
           </button>
         </form>
-        <ExportAuditButton
-          filters={{ action: activeAction, search: searchTerm, from: fromRaw, to: toRaw }}
-          disabled={auditPage.total === 0}
-        />
+        <ExportAuditButton filters={hrefBase} disabled={auditPage.total === 0} />
       </div>
 
       {/* Names the three severities in order, so the dot beside each action has

@@ -88,6 +88,35 @@ describe('AuditLogPage', () => {
     expect(screen.getByText('Every privileged action, newest first')).toBeInTheDocument();
   });
 
+  it('keeps the original date text in links when only the end date is valid', async () => {
+    render(
+      await AuditLogPage({
+        searchParams: Promise.resolve({
+          action: 'user.delete',
+          q: '  A+B & 東京  ',
+          from: '  not-a-date ',
+          to: ' 2024-02-29 ',
+          page: '2',
+        }),
+      })
+    );
+
+    expect(getAuditEventPageMock).toHaveBeenCalledWith(
+      {
+        action: 'user.delete',
+        search: 'A+B & 東京',
+        from: undefined,
+        to: Date.UTC(2024, 2, 1) - 1,
+      },
+      2
+    );
+    const next = screen.getByRole('link', { name: /Next/ });
+    expect(next).toHaveAttribute(
+      'href',
+      '/audit?action=user.delete&q=A%2BB+%26+%E6%9D%B1%E4%BA%AC&from=not-a-date&to=2024-02-29&page=3'
+    );
+  });
+
   it.each([
     [500, 54937, '51fa0ef11bf77deec1795926b592b26634d6335179d6c1a649a8842af6c7038f'],
     [5000, 548801, '08c62c5dd99cfa2a9839e896840882b5eff6c3490b1d74a660a95b52072f5685'],
