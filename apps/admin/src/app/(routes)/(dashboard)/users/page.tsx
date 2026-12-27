@@ -16,7 +16,7 @@ import {
   parseUserTypeFilter,
   recipeIdsForUserType,
 } from '@/app/features/users/filter';
-import { userDirectory, userRowDisplay } from '@/app/lib/native';
+import { accountState, userDirectory, userRowDisplay } from '@/app/lib/native';
 import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
 
 import { ExportUsersButton } from './ExportUsersButton';
@@ -113,7 +113,7 @@ export default async function UsersPage({
         if (typeof metadata.lastSignInAt === 'number') {
           lastSignInAt = metadata.lastSignInAt;
         }
-        disabled = typeof metadata.disabledAt === 'number';
+        disabled = accountState('page', { disabledAt: metadata.disabledAt }, false) === 'blocked';
       } catch {
         /* metadata read should never block list rendering */
       }

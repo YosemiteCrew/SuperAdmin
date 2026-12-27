@@ -1,4 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { accountState } from '@/app/lib/native';
+
+jest.mock('@/app/lib/native', () => {
+  const native = jest.requireActual<typeof import('@/app/lib/native')>('@/app/lib/native');
+  return { ...native, accountState: jest.fn(native.accountState) };
+});
 
 const requireSuperAdminMock = jest.fn();
 jest.mock('@/app/config/backend', () => ({
@@ -198,6 +204,44 @@ describe('UsersPage', () => {
         minute: '2-digit',
       })
     );
+  });
+
+  it('keeps status decisions separate when account details arrive out of order', async () => {
+    const first = { ...user([], 'first'), emails: ['first@example.test'] };
+    const second = { ...user([], 'second'), emails: ['second@example.test'] };
+    getUsersNewestFirstMock.mockResolvedValue({ users: [first, second] });
+    const pending = Promise.withResolvers<{ metadata: { disabledAt: string } }>();
+    getUserMetadataMock.mockReturnValueOnce(pending.promise).mockImplementationOnce(() => {
+      queueMicrotask(() => pending.resolve({ metadata: { disabledAt: '0' } }));
+      return { metadata: { disabledAt: 0, lastSignInAt: 1 } };
+    });
+
+    await renderPage();
+
+    expect(accountState).toHaveBeenCalledTimes(2);
+    expect(accountState).toHaveBeenNthCalledWith(1, 'page', { disabledAt: 0 }, false);
+    expect(accountState).toHaveBeenNthCalledWith(2, 'page', { disabledAt: '0' }, false);
+    const active = within(screen.getByRole('row', { name: /first@example.test/ }));
+    const disabled = within(screen.getByRole('row', { name: /second@example.test/ }));
+    expect(active.queryByText('Disabled')).not.toBeInTheDocument();
+    expect(disabled.getByText('Disabled')).toBeInTheDocument();
+  });
+
+  it('retains the last sign-in when reading the directory status fails', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({ users: [user([])] });
+    getUserMetadataMock.mockResolvedValue({
+      metadata: {
+        lastSignInAt: 1_725_000_000_000,
+        get disabledAt(): number {
+          throw new Error('unavailable');
+        },
+      },
+    });
+
+    await renderPage();
+
+    expect(screen.getByTitle('Last sign-in')).toBeInTheDocument();
+    expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
   });
 
   it('normalizes repeated query parameters before requesting users', async () => {

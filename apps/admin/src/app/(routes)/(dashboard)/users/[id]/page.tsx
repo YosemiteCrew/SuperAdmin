@@ -15,7 +15,7 @@ import { AuditTimeline } from '@/app/features/audit/AuditTimeline';
 import { getAuditEventsForTarget } from '@/app/features/audit/store';
 import { hasVerifiedBootstrapEmail } from '@/app/features/users/bootstrap';
 import { describeLoginMethods } from '@/app/features/users/filter';
-import { userDetailDisplay } from '@/app/lib/native';
+import { accountState, userDetailDisplay } from '@/app/lib/native';
 import { formatAccountTime } from '@/app/lib/serverTime';
 
 import { DeleteUserButton } from '../DeleteUserButton';
@@ -63,7 +63,10 @@ async function loadAccountMeta(
     const { metadata } = await UserMetadataNode.getUserMetadata(userId);
     return {
       lastSignInAt: typeof metadata.lastSignInAt === 'number' ? metadata.lastSignInAt : null,
-      disabledAt: typeof metadata.disabledAt === 'number' ? metadata.disabledAt : null,
+      disabledAt:
+        accountState('page', { disabledAt: metadata.disabledAt }, false) === 'blocked'
+          ? metadata.disabledAt
+          : null,
     };
   } catch {
     /* metadata blip shouldn't crash the user detail page */

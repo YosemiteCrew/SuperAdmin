@@ -1,4 +1,10 @@
 import { render, screen } from '@testing-library/react';
+import { accountState } from '@/app/lib/native';
+
+jest.mock('@/app/lib/native', () => {
+  const native = jest.requireActual<typeof import('@/app/lib/native')>('@/app/lib/native');
+  return { ...native, accountState: jest.fn(native.accountState) };
+});
 
 const getUserMock = jest.fn();
 jest.mock('supertokens-node', () => ({
@@ -226,6 +232,40 @@ describe('UserDetailPage', () => {
     expect(screen.getAllByText('Disabled')).toHaveLength(2);
     expect(screen.getByText(/blocked from signing in until re-enabled/)).toBeInTheDocument();
     expect(screen.queryByText('Active')).not.toBeInTheDocument();
+  });
+
+  it('keeps the detail page active for a text timestamp', async () => {
+    getUserMetadataMock.mockResolvedValue({ metadata: { disabledAt: '0', lastSignInAt: 1 } });
+
+    await renderPage();
+
+    expect(accountState).toHaveBeenCalledTimes(1);
+    expect(accountState).toHaveBeenCalledWith('page', { disabledAt: '0' }, false);
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
+  });
+
+  it('discards incomplete detail metadata if the timestamp becomes unavailable', async () => {
+    const read = jest
+      .fn()
+      .mockReturnValueOnce(0)
+      .mockImplementationOnce(() => {
+        throw new Error('unavailable');
+      });
+    getUserMetadataMock.mockResolvedValue({
+      metadata: {
+        lastSignInAt: 1_725_000_000_000,
+        get disabledAt() {
+          return read();
+        },
+      },
+    });
+
+    await renderPage();
+
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.getByText(/No sign-in recorded/)).toBeInTheDocument();
+    expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
   });
 
   it('keeps the fallback avatar when the email has no local part', async () => {
