@@ -9,6 +9,7 @@ import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 import UserRolesNode from 'supertokens-node/recipe/userroles';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
+import { emailInitials } from '@/app/lib/emailInitials';
 import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
 import { AuditTimeline } from '@/app/features/audit/AuditTimeline';
 import { getAuditEventsForTarget } from '@/app/features/audit/store';
@@ -48,13 +49,6 @@ function formatDateTime(ms: number): string {
     hour: 'numeric',
     minute: '2-digit',
   });
-}
-
-function initialsFor(email: string): string {
-  const [local] = email.split('@', 1);
-  const parts = local.split(/[._-]+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return local.slice(0, 2).toUpperCase() || '—';
 }
 
 async function loadSessions(userId: string): Promise<SessionInformation[]> {
@@ -252,7 +246,7 @@ export default async function UserDetailPage({
             aria-hidden="true"
             className="flex h-[46px] w-[46px] flex-none items-center justify-center rounded-full bg-[var(--avatar-violet-bg)] text-[15px] font-bold text-[color:var(--avatar-violet-ink)]"
           >
-            {initialsFor(primaryEmail)}
+            {emailInitials(primaryEmail)}
           </span>
           <div className="flex min-w-0 flex-col gap-[2px]">
             <div className="flex items-baseline gap-3">

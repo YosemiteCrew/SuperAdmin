@@ -4,11 +4,11 @@ import { notFound } from 'next/navigation';
 import { IoArrowBack, IoArrowForward, IoLockClosedOutline } from 'react-icons/io5';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
+import { emailInitials } from '@/app/lib/emailInitials';
 import { getSubjectDetail, type CategoryState } from '@/app/features/consent/store';
 import {
   consentDecision,
   consentEventSuffix,
-  consentInitials,
   consentLayout,
   consentNoEvents,
 } from '@/app/lib/native';
@@ -56,18 +56,6 @@ function formatDate(ms: number): string {
   });
 }
 
-function initialsFor(email: string | null): string {
-  if (!email) return '—';
-  const local = email.split('@')[0] ?? '';
-  const offsets = consentInitials(local.replace(/[^._-]/g, 'x'));
-  return (
-    offsets
-      .map((index) => local[index])
-      .join('')
-      .toUpperCase() || '—'
-  );
-}
-
 function StateBadge({ state }: Readonly<{ state: CategoryState }>) {
   return <span className={`${BADGE} ${STATE_STYLE[state]}`}>{layout.states[state]}</span>;
 }
@@ -93,7 +81,7 @@ function SubjectHeader({
           aria-hidden
           className="flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full bg-[var(--avatar-violet-bg)] text-[14px] font-bold text-[color:var(--avatar-violet-ink)]"
         >
-          {initialsFor(email)}
+          {emailInitials(email)}
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <h1 className="font-[family-name:var(--font-serif-display)] text-[27px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]">
