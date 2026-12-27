@@ -139,6 +139,30 @@ describe('acceptInviteAction', () => {
     expect(redirectMock).toHaveBeenCalledWith('/dashboard');
   });
 
+  it('starts the status recheck before granting access when two claims settle together', async () => {
+    mockGetInvite
+      .mockResolvedValueOnce(invite())
+      .mockResolvedValueOnce(invite())
+      .mockResolvedValueOnce(invite({ usedAt: NOW, usedBy: 'u-9' }));
+    mockMarkUsed.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    const results = await Promise.all([
+      acceptInviteAction(formData({ token: 'tok-1' })),
+      acceptInviteAction(formData({ token: 'tok-1' })),
+    ]);
+
+    expect(results).toContainEqual({ error: 'This invite has already been used.' });
+    expect(mockMarkUsed).toHaveBeenCalledTimes(2);
+    expect(mockGetInvite).toHaveBeenCalledTimes(3);
+    expect(mockGetInvite.mock.invocationCallOrder[2]).toBeLessThan(
+      mockAddRole.mock.invocationCallOrder[0]
+    );
+    expect(mockAddRole).toHaveBeenCalledTimes(1);
+    expect(mockRelease).not.toHaveBeenCalled();
+    expect(mockRecordAudit).toHaveBeenCalledTimes(1);
+    expect(redirectMock).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the invitee email address out of the audit record', async () => {
     await acceptInviteAction(formData({ token: 'tok-1' }));
 

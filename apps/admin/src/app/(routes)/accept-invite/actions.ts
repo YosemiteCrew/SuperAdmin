@@ -27,6 +27,16 @@ export interface AcceptInviteResult {
   error?: string;
 }
 
+async function claimForAccount(
+  token: string,
+  usedBy: string,
+  usedByEmail: string
+): Promise<AcceptInviteResult | null> {
+  if (await markInviteUsed({ token, usedBy, usedByEmail })) return null;
+  const latest = await getInviteByToken(token);
+  return inviteStatusError(latest ? inviteStatus(latest) : null, true);
+}
+
 export async function acceptInviteAction(formData: FormData): Promise<AcceptInviteResult> {
   ensureSuperTokensInit();
   const input = inviteInput(
@@ -62,15 +72,8 @@ export async function acceptInviteAction(formData: FormData): Promise<AcceptInvi
     return access;
   }
 
-  const claimed = await markInviteUsed({
-    token,
-    usedBy: userId,
-    usedByEmail: recipient.usedByEmail,
-  });
-  if (!claimed) {
-    const latest = await getInviteByToken(token);
-    return inviteStatusError(latest ? inviteStatus(latest) : null, true);
-  }
+  const failureToClaim = await claimForAccount(token, userId, recipient.usedByEmail);
+  if (failureToClaim) return failureToClaim;
 
   const grant = await UserRolesNode.addRoleToUser(DEFAULT_TENANT_ID, userId, SUPERADMIN_ROLE);
   const failure = inviteGrantError(grant.status);
