@@ -3,7 +3,7 @@ import 'server-only';
 import supertokens from 'supertokens-node';
 
 import { ensureSuperTokensInit } from '@/app/config/backend';
-import { statisticsExpired, statisticsSignup } from '@/app/lib/native';
+import { createStatisticsCache, statisticsSignup } from '@/app/lib/native';
 
 export interface CloudUsersStats {
   totalUsers: number;
@@ -21,7 +21,7 @@ async function loadStats(): Promise<CloudUsersStats> {
   return statisticsSignup(totalUsers, latest, (timestamp) => new Date(timestamp).toISOString());
 }
 
-let cache: { stats: CloudUsersStats; fetchedAt: number } | null = null;
+const cache = createStatisticsCache();
 
 /**
  * Keep public pageviews from opening a fresh core connection while retaining a
@@ -31,13 +31,14 @@ export async function getCachedStats(
   now: number,
   fetcher: () => Promise<CloudUsersStats> = loadStats
 ): Promise<CloudUsersStats> {
-  if (!cache || statisticsExpired(now - cache.fetchedAt)) {
-    cache = { stats: await fetcher(), fetchedAt: now };
-  }
-  return cache.stats;
+  const entry = cache.get(now);
+  if (entry) return entry.stats;
+  const stats = await fetcher();
+  cache.put(now, { stats });
+  return stats;
 }
 
 /** Test-only: drop the cached value so the next call re-fetches. */
 export function __resetCacheForTest(): void {
-  cache = null;
+  cache.clear();
 }

@@ -872,6 +872,11 @@ interface NativeApi {
     panel: boolean
   ): ProfileRejection | { action: 'update'; body: { status: 'OK' } };
   profileNames(firstName: unknown, lastName: unknown): [string, string] | null;
+  createStatisticsCache(): {
+    get(now: number): { stats: CloudUsersStats } | null;
+    put(fetchedAt: number, entry: { stats: CloudUsersStats }): void;
+    clear(): void;
+  };
   statisticsExpired(ageMs: number): boolean;
   statisticsSignup(
     total: number,
@@ -1906,6 +1911,7 @@ export const {
   profileInput,
   profileSession,
   profileNames,
+  createStatisticsCache,
   statisticsExpired,
   statisticsSignup,
   statisticsSuccess,
