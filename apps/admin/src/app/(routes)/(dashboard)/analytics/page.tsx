@@ -31,19 +31,11 @@ const CARD_CLASS =
 const PANEL_LABEL_CLASS =
   'text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]';
 
-/**
- * `method` comes from a SuperTokens `recipeId`, which this panel does not
- * enumerate — a new or renamed recipe reaches the lookup below with no entry
- * here. Keying this map by `string` claims every lookup resolves, which
- * makes the `?? IoKeyOutline` fallback at the call site read as dead code
- * while it is the only thing standing between an unknown recipe and
- * rendering `undefined` as a component.
- */
-const METHOD_ICONS: Record<string, IconType | undefined> = {
-  emailpassword: IoMailOutline,
-  thirdparty: IoLogoGoogle,
-  passwordless: IoPhonePortraitOutline,
-};
+const METHOD_ICONS = new Map<string, IconType>([
+  ['emailpassword', IoMailOutline],
+  ['thirdparty', IoLogoGoogle],
+  ['passwordless', IoPhonePortraitOutline],
+]);
 
 /**
  * `sub` carries the ratio behind a rate (e.g. "12 of 30 email accounts"), added
@@ -164,7 +156,7 @@ export default async function AnalyticsPage() {
                 <table className="min-w-[360px] border-collapse text-[13.5px]">
                   <tbody>
                     {methodRows.map(({ method, count, share }) => {
-                      const Icon = METHOD_ICONS[method] ?? IoKeyOutline;
+                      const Icon = METHOD_ICONS.get(method) ?? IoKeyOutline;
                       return (
                         <tr
                           key={method}
