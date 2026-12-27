@@ -199,6 +199,27 @@ describe('UserDetailPage', () => {
     expect(screen.queryByTestId('delete-user')).not.toBeInTheDocument();
   });
 
+  it('shows a disabled account consistently in the heading and status section', async () => {
+    getUserMock.mockResolvedValue(makeUser({ emails: ['ana.smith@example.test'] }));
+    getUserMetadataMock.mockResolvedValue({ metadata: { disabledAt: 0 } });
+
+    await renderPage();
+
+    expect(screen.getByText('AS')).toBeInTheDocument();
+    expect(screen.getAllByText('Disabled')).toHaveLength(2);
+    expect(screen.getByText(/blocked from signing in until re-enabled/)).toBeInTheDocument();
+    expect(screen.queryByText('Active')).not.toBeInTheDocument();
+  });
+
+  it('keeps the fallback avatar when the email has no local part', async () => {
+    getUserMock.mockResolvedValue(makeUser({ emails: ['@example.test'] }));
+
+    await renderPage();
+
+    expect(screen.getByRole('heading', { name: '@example.test' })).toBeInTheDocument();
+    expect(screen.getByText('—', { selector: 'span[aria-hidden]' })).toBeInTheDocument();
+  });
+
   it('still renders when every data loader fails (catch paths)', async () => {
     getAllSessionHandlesMock.mockRejectedValue(new Error('x'));
     getUserMetadataMock.mockRejectedValue(new Error('x'));

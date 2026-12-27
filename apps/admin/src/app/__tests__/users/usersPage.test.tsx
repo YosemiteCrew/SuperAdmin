@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 
 const requireSuperAdminMock = jest.fn();
 jest.mock('@/app/config/backend', () => ({
@@ -12,9 +12,10 @@ jest.mock('supertokens-node', () => ({
   default: { getUsersNewestFirst: (...a: unknown[]) => getUsersNewestFirstMock(...a) },
 }));
 
+const getUserMetadataMock = jest.fn();
 jest.mock('supertokens-node/recipe/usermetadata', () => ({
   __esModule: true,
-  default: { getUserMetadata: jest.fn(async () => ({ metadata: {} })) },
+  default: { getUserMetadata: (id: string) => getUserMetadataMock(id) },
 }));
 
 jest.mock('@/app/features/users/bootstrap', () => ({
@@ -60,6 +61,7 @@ function user(recipeIds: string[], id = 'u-1') {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  getUserMetadataMock.mockResolvedValue({ metadata: {} });
   requireSuperAdminMock.mockResolvedValue({ userId: 'admin-1' });
 });
 
@@ -131,6 +133,71 @@ describe('UsersPage', () => {
     view.rerender(await page({ cursor: 'next-page' }));
 
     expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the account type while clearing a search or moving between pages', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({ users: [], nextPaginationToken: 'next+page' });
+    const search = 'alex+one@example.test';
+
+    await renderPage({ search: `  ${search}  `, type: 'mobile', cursor: 'current' });
+
+    expect(getUsersNewestFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        includeRecipeIds: ['passwordless', 'thirdparty'],
+        query: { email: search },
+        paginationToken: 'current',
+      })
+    );
+    expect(screen.getByDisplayValue('mobile')).toHaveAttribute('name', 'type');
+    expect(screen.getByRole('searchbox')).toHaveValue(search);
+    expect(screen.getByText(`No mobile app users matched “${search}”.`)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Clear' })).toHaveAttribute(
+      'href',
+      '/users?type=mobile'
+    );
+    const query = '/users?search=alex%2Bone%40example.test';
+    expect(screen.getByRole('link', { name: '← First page' })).toHaveAttribute(
+      'href',
+      `${query}&type=mobile`
+    );
+    expect(screen.getByRole('link', { name: 'Next →' })).toHaveAttribute(
+      'href',
+      `${query}&cursor=next%2Bpage&type=mobile`
+    );
+    expect(screen.getByRole('link', { name: 'Business users' })).toHaveAttribute(
+      'href',
+      `${query}&type=business`
+    );
+  });
+
+  it('keeps a failed metadata lookup separate from a disabled account with a sign-in', async () => {
+    const id = '123456789012345';
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [{ ...user([], id), emails: [], tenantIds: [] }, user(['passwordless'], 'second')],
+    });
+    const lastSignInAt = 1_725_000_000_000;
+    getUserMetadataMock.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({
+      metadata: { lastSignInAt, disabledAt: 0 },
+    });
+
+    await renderPage();
+
+    const first = within(screen.getByRole('row', { name: /12345678901234…/ }));
+    expect(first.getByRole('link', { name: '—' })).toHaveAttribute('href', `/users/${id}`);
+    expect(first.getByText('public')).toBeInTheDocument();
+    expect(first.getByText(/^Joined /)).toBeInTheDocument();
+    expect(first.queryByText('Disabled')).not.toBeInTheDocument();
+    const second = within(screen.getByRole('row', { name: /user@example.com/ }));
+    expect(second.getByText('Disabled')).toBeInTheDocument();
+    expect(second.getByTitle('Last sign-in')).toHaveTextContent(
+      new Date(lastSignInAt).toLocaleString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    );
   });
 
   it('normalizes repeated query parameters before requesting users', async () => {

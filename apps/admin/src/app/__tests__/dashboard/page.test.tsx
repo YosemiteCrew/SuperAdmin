@@ -65,6 +65,18 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Review queue →')).toBeInTheDocument();
   });
 
+  it('keeps a signup without an email reachable when the timestamp is zero', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [{ id: 'early', emails: [], loginMethods: [], tenantIds: [], timeJoined: 0 }],
+    });
+
+    const mod = await import('@/app/(routes)/(dashboard)/dashboard/page');
+    render(await mod.default());
+
+    expect(screen.getByRole('link', { name: '—' })).toHaveAttribute('href', '/users/early');
+    expect(screen.getAllByText('—')).toHaveLength(2);
+  });
+
   it('keeps the first occurrence of each sign-in method in recent signups', async () => {
     getUsersNewestFirstMock.mockResolvedValue({
       users: [
