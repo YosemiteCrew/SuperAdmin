@@ -87,3 +87,9 @@ jobs:
           node-version: '22'
       - name: Run the script tests
         run: node --test scripts/ci/branch-drift.test.mjs
+      - name: Check branch comparisons on pull requests
+        run: |
+          set -euo pipefail
+          rustfmt --edition 2024 --check scripts/ci/branch_drift_workflow.rs
+          rustc --edition 2024 --test -D warnings scripts/ci/branch_drift_workflow.rs -o "$RUNNER_TEMP/branch-drift-workflow"
+          "$RUNNER_TEMP/branch-drift-workflow" --test-threads=2
