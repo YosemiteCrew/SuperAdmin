@@ -1,16 +1,36 @@
+pub const USERS_HEADER: &str = "Email,Login methods,Tenants,Joined,User ID";
+pub const AUDIT_HEADER: &str = "Timestamp,Action,Actor,Target type,Target,Target ID";
+
 pub fn push_field(out: &mut String, value: &str) {
-    let quote = value.contains([',', '"', '\n']);
-    if quote {
-        out.push('"');
+    append(out, value.chars());
+}
+
+pub fn append<T>(out: &mut impl Extend<T>, value: impl Clone + Iterator<Item = T>)
+where
+    T: From<u8> + Copy + Eq,
+{
+    let quote = T::from(b'"');
+    let quoted = value
+        .clone()
+        .any(|c| c == quote || c == T::from(b',') || c == T::from(b'\n'));
+    if quoted {
+        out.extend([quote]);
     }
-    if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
-        out.push('\'');
+    if let Some(first) = value.clone().next()
+        && b"=+-@\t\r".iter().any(|&c| first == T::from(c))
+    {
+        out.extend([T::from(b'\'')]);
     }
-    if quote {
-        out.push_str(&value.replace('"', "\"\""));
-        out.push('"');
+    if quoted {
+        for c in value {
+            out.extend([c]);
+            if c == quote {
+                out.extend([c]);
+            }
+        }
+        out.extend([quote]);
     } else {
-        out.push_str(value);
+        out.extend(value);
     }
 }
 
@@ -31,15 +51,9 @@ pub fn encode(
 }
 
 pub fn users<'a>(rows: impl IntoIterator<Item = [&'a str; 5]>) -> String {
-    encode(
-        "Email,Login methods,Tenants,Joined,User ID".to_owned(),
-        rows,
-    )
+    encode(USERS_HEADER.to_owned(), rows)
 }
 
 pub fn audit<'a>(rows: impl IntoIterator<Item = [&'a str; 6]>) -> String {
-    encode(
-        "Timestamp,Action,Actor,Target type,Target,Target ID".to_owned(),
-        rows,
-    )
+    encode(AUDIT_HEADER.to_owned(), rows)
 }

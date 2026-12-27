@@ -87,3 +87,16 @@ fn audit_rows_keep_six_columns() {
         )
     );
 }
+
+#[test]
+fn rows_keep_split_character_units_and_protect_leading_triggers() {
+    let source = [0x40_u16, 0xd800, 0x22, 0x2c, 0xdfff];
+    let mut output = vec![0x0a];
+    superadmin::csv::append(&mut output, source.iter().copied());
+    assert_eq!(
+        output,
+        [
+            0x0a, 0x22, 0x27, 0x40, 0xd800, 0x22, 0x22, 0x2c, 0xdfff, 0x22
+        ]
+    );
+}

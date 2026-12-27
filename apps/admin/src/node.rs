@@ -26,6 +26,7 @@ mod consentwrite;
 mod contactlinks;
 mod corroboration;
 mod crmpages;
+mod csv;
 mod dashboard;
 mod deadlines;
 mod directory;
@@ -88,36 +89,10 @@ mod userpages;
 mod views;
 mod webhookpath;
 mod website;
-use crate::{audit, consent, contact, csv, organizations, signals, users};
+use crate::{audit, consent, contact, organizations, signals, users};
 use neon::prelude::*;
 use neon::types::extract::Json;
 use serde_json::{Value as Data, json};
-
-#[neon::export]
-fn escape_csv_field(value: String) -> String {
-    let mut output = String::new();
-    csv::push_field(&mut output, &value);
-    output
-}
-
-#[neon::export]
-fn rows_to_csv(headers: Json<Vec<String>>, rows: Json<Vec<Vec<String>>>) -> String {
-    csv::encode(headers.0.join(","), rows.0)
-}
-
-fn fields<const N: usize>(rows: &[[String; N]]) -> impl Iterator<Item = [&str; N]> {
-    rows.iter().map(|row| row.each_ref().map(String::as_str))
-}
-
-#[neon::export]
-fn users_csv(rows: Json<Vec<[String; 5]>>) -> String {
-    csv::users(fields(&rows.0))
-}
-
-#[neon::export]
-fn audit_csv(rows: Json<Vec<[String; 6]>>) -> String {
-    csv::audit(fields(&rows.0))
-}
 
 fn string(cx: &mut FunctionContext, value: Handle<JsValue>) -> Option<String> {
     value.downcast::<JsString, _>(cx).ok().map(|s| s.value(cx))

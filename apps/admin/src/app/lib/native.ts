@@ -1694,7 +1694,10 @@ interface NativeApi {
     end: number;
   };
   escapeCsvField(value: string): string;
-  rowsToCsv(headers: readonly string[], rows: string[][]): string;
+  rowsToCsv(
+    headers: readonly string[],
+    rows: ReadonlyArray<ReadonlyArray<string | number>>
+  ): string;
   userExportPage(completed: number, hasCursor: boolean): { tenantId: string; limit: number } | null;
   userExportRow(
     user: {

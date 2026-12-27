@@ -16,6 +16,16 @@ function event(over: Partial<AuditEvent> = {}): AuditEvent {
 }
 
 describe('eventsToCsv', () => {
+  it('preserves partial Unicode characters around quotes in an audit label', () => {
+    const csv = eventsToCsv([
+      event({ targetLabel: '+\ud800,"x"\n\udfff', targetId: 'item-\udc00' }),
+    ]);
+    expect(csv).toBe(
+      'Timestamp,Action,Actor,Target type,Target,Target ID\n' +
+        '2026-01-02T03:04:05.000Z,Deleted user,admin@x.com,user,"\'+\ud800,""x""\n\udfff",item-\udc00'
+    );
+  });
+
   it('emits a header row even with no events', () => {
     const csv = eventsToCsv([]);
     expect(csv).toBe('Timestamp,Action,Actor,Target type,Target,Target ID');
