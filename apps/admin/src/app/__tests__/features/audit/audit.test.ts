@@ -303,3 +303,25 @@ describe('auditTargetLabel — the request type as a target label', () => {
     }
   });
 });
+
+it('rejects an unrecognized severity before presenting activity', () => {
+  const catalog = jest.requireActual<typeof import('@/app/features/audit/labels.json')>(
+    '@/app/features/audit/labels.json'
+  );
+  jest.isolateModules(() => {
+    jest.doMock('@/app/features/audit/labels.json', () => ({
+      ...catalog,
+      actions: {
+        ...catalog.actions,
+        'user.disable': { ...catalog.actions['user.disable'], severity: 'unknown' },
+      },
+    }));
+    try {
+      expect(() => jest.requireActual('@/app/features/audit/audit')).toThrow(
+        'Unknown audit severity'
+      );
+    } finally {
+      jest.dontMock('@/app/features/audit/labels.json');
+    }
+  });
+});

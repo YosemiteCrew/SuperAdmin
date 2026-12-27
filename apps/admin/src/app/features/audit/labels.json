@@ -1,0 +1,149 @@
+{
+  "severities": {
+    "info": "Info",
+    "warning": "Warning",
+    "danger": "High risk"
+  },
+  "actions": {
+    "user.delete": {
+      "label": "Deleted user",
+      "severity": "danger"
+    },
+    "user.disable": {
+      "label": "Disabled account",
+      "severity": "warning"
+    },
+    "user.enable": {
+      "label": "Re-enabled account",
+      "severity": "info"
+    },
+    "user.email_verify": {
+      "label": "Marked email verified for",
+      "severity": "info"
+    },
+    "user.email_unverify": {
+      "label": "Marked email unverified for",
+      "severity": "warning"
+    },
+    "user.email_change": {
+      "label": "Changed own email to",
+      "severity": "warning"
+    },
+    "user.mfa_reset": {
+      "label": "Reset two-factor for",
+      "severity": "warning"
+    },
+    "user.session_revoke": {
+      "label": "Revoked a session for",
+      "severity": "info"
+    },
+    "user.session_revoke_all": {
+      "label": "Revoked all sessions for",
+      "severity": "warning"
+    },
+    "role.grant": {
+      "label": "Granted super-admin to",
+      "severity": "warning"
+    },
+    "role.revoke": {
+      "label": "Revoked super-admin from",
+      "severity": "warning"
+    },
+    "org.verify": {
+      "label": "Verified business",
+      "severity": "info"
+    },
+    "org.suspend": {
+      "label": "Suspended business",
+      "severity": "warning"
+    },
+    "org.reactivate": {
+      "label": "Reactivated business",
+      "severity": "info"
+    },
+    "user.data_export": {
+      "label": "Exported account data for",
+      "severity": "warning"
+    },
+    "user.approve": {
+      "label": "Approved account",
+      "severity": "info"
+    },
+    "user.reject": {
+      "label": "Rejected account",
+      "severity": "warning"
+    },
+    "crm.contact_sync": {
+      "label": "Synced contacts to",
+      "severity": "info"
+    },
+    "ap_token.issue": {
+      "label": "Issued AP license token for",
+      "severity": "info"
+    },
+    "ap_token.revoke": {
+      "label": "Revoked AP license token for",
+      "severity": "warning"
+    },
+    "contact.status_change": {
+      "label": "Changed contact request status to",
+      "severity": "info"
+    },
+    "privacy.request_create": {
+      "label": "Logged a data-subject request for",
+      "severity": "info"
+    },
+    "privacy.request_update": {
+      "label": "Updated a data-subject request to",
+      "severity": "info"
+    },
+    "privacy.subject_export": {
+      "label": "Exported the panel record for a data-subject request",
+      "severity": "warning"
+    },
+    "privacy.subject_erase_authorize": {
+      "label": "Authorized erasure for a data-subject request",
+      "severity": "danger"
+    },
+    "privacy.subject_erase": {
+      "label": "Erased the panel record for a data-subject request",
+      "severity": "danger"
+    },
+    "invite.create": {
+      "label": "Created invite for",
+      "severity": "info"
+    },
+    "invite.use": {
+      "label": "Accepted super-admin invite",
+      "severity": "warning"
+    },
+    "invite.revoke": {
+      "label": "Revoked invite for",
+      "severity": "info"
+    },
+    "org.flag_on": {
+      "label": "Enabled feature flag on",
+      "severity": "info"
+    },
+    "org.flag_off": {
+      "label": "Disabled feature flag on",
+      "severity": "info"
+    },
+    "org.note_add": {
+      "label": "Added internal note to",
+      "severity": "info"
+    },
+    "social.connect": {
+      "label": "Connected social account",
+      "severity": "warning"
+    },
+    "social.disconnect": {
+      "label": "Disconnected social account",
+      "severity": "warning"
+    },
+    "social.post": {
+      "label": "Published a post to",
+      "severity": "warning"
+    }
+  }
+}
