@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
-import { getInvites } from '@/app/features/invites/store';
+import { getInvites, INVITE_TTL_MS } from '@/app/features/invites/store';
 import { inviteStatus, type InviteRecord, type InviteStatus } from '@/app/features/invites/types';
-import { invitePresentation } from '@/app/lib/native';
+import { invitationHasRows, invitationQuery, invitePresentation } from '@/app/lib/native';
 
 import { revokeInviteAction } from './actions';
 import { InviteForm } from './InviteForm';
@@ -26,6 +26,9 @@ const STATUS_STYLE: Record<InviteStatus, string> = {
   revoked:
     'border border-[var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]',
 };
+
+const lifetimeHours = INVITE_TTL_MS / 3_600_000;
+const inviteLimit = invitationQuery(false).take;
 
 const TH =
   'px-5 py-3 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]';
@@ -103,7 +106,7 @@ export default async function InvitesPage() {
         </p>
       </header>
 
-      <InviteForm />
+      <InviteForm lifetimeHours={lifetimeHours} />
 
       <section className="overflow-hidden rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]">
         <div className="border-b border-[var(--hairline)] bg-[var(--screen-2)] px-[18px] py-[10px]">
@@ -111,11 +114,7 @@ export default async function InvitesPage() {
             All invites
           </h2>
         </div>
-        {invites.length === 0 ? (
-          <p className="p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]">
-            No invites yet.
-          </p>
-        ) : (
+        {invitationHasRows(invites.length) ? (
           <div className="overflow-x-auto">
             <table className="min-w-[760px] table-fixed border-collapse">
               <colgroup>
@@ -141,10 +140,13 @@ export default async function InvitesPage() {
               </tbody>
             </table>
           </div>
+        ) : (
+          <p className="p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]">
+            No invites yet.
+          </p>
         )}
         <p className={CARD_FOOT}>
-          The 50 most-recent invites are kept. Every generate, accept, and revoke lands in the audit
-          log.
+          {`The ${inviteLimit} most-recent invites are kept. Every generate, accept, and revoke lands in the audit log.`}
         </p>
       </section>
     </div>
