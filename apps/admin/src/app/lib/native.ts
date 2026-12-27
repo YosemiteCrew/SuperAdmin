@@ -271,6 +271,8 @@ type ActionStage = 'session' | 'present' | 'panel' | 'mfa' | 'role' | 'enabled';
 
 export type WebhookSegment = 'decimal' | 'word' | 'empty' | 'other';
 
+type ProfileRejection = { action: 'reject'; status: number; body: { error: string } };
+
 interface NativeApi {
   analyticsQuery(): { tenantId: 'public'; limit: number };
   analyticsActivity(
@@ -863,6 +865,12 @@ interface NativeApi {
   reelsUrlFields(url: string, caption: string, share: string): Record<string, string>;
   historyFromRow(row: object): StoredAuditEvent;
   historyToPublicEvent(event: StoredAuditEvent): AuditEvent;
+  profileInput(parsed: boolean, hasNames: boolean): ProfileRejection | { action: 'session' };
+  profileSession(
+    failed: boolean,
+    present: boolean,
+    panel: boolean
+  ): ProfileRejection | { action: 'update'; body: { status: 'OK' } };
   profileNames(firstName: unknown, lastName: unknown): [string, string] | null;
   statisticsExpired(ageMs: number): boolean;
   statisticsSignup(
@@ -1892,6 +1900,8 @@ export const {
   reelsUrlFields,
   historyFromRow,
   historyToPublicEvent,
+  profileInput,
+  profileSession,
   profileNames,
   statisticsExpired,
   statisticsSignup,

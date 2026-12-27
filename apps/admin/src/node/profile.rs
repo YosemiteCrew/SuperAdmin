@@ -1,5 +1,6 @@
 use crate::profile;
 use neon::prelude::*;
+use neon::types::extract::Json;
 
 fn units(cx: &mut FunctionContext, index: usize) -> Option<Vec<u16>> {
     let value = cx.argument_opt(index)?.downcast::<JsString, _>(cx).ok()?;
@@ -31,4 +32,14 @@ fn profile_names<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     array
         .get::<JsFunction, _, _>(cx, "of")?
         .call(cx, array, [first.upcast(), last.upcast()])
+}
+
+#[neon::export]
+fn profile_input(parsed: bool, has_names: bool) -> Json<profile::Decision> {
+    Json(profile::input(parsed, has_names))
+}
+
+#[neon::export]
+fn profile_session(failed: bool, present: bool, panel: bool) -> Json<profile::Decision> {
+    Json(profile::session(failed, present, panel))
 }

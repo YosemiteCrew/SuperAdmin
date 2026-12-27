@@ -22,3 +22,46 @@ pub fn names<'a>(
     let last = name(last.unwrap_or_default());
     (!first.is_empty()).then_some((first, last))
 }
+
+#[derive(serde::Serialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum Decision {
+    Reject { status: u16, body: Failure },
+    Session,
+    Update { body: Success },
+}
+
+#[derive(serde::Serialize)]
+pub struct Failure {
+    error: &'static str,
+}
+
+#[derive(serde::Serialize)]
+pub struct Success {
+    status: &'static str,
+}
+
+fn reject(status: u16, error: &'static str) -> Decision {
+    Decision::Reject {
+        status,
+        body: Failure { error },
+    }
+}
+
+pub fn input(parsed: bool, has_names: bool) -> Decision {
+    match (parsed, has_names) {
+        (false, _) => reject(400, "Invalid JSON body"),
+        (true, false) => reject(400, "firstName is required"),
+        (true, true) => Decision::Session,
+    }
+}
+
+pub fn session(failed: bool, present: bool, panel: bool) -> Decision {
+    match (failed, present, panel) {
+        (true, _, _) => reject(500, "Session error"),
+        (false, true, true) => Decision::Update {
+            body: Success { status: "OK" },
+        },
+        _ => reject(401, "Unauthorized"),
+    }
+}

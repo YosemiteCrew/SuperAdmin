@@ -1,4 +1,5 @@
-use superadmin::profile::names;
+use serde_json::{json, to_value};
+use superadmin::profile::{input, names, session};
 
 fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
@@ -58,4 +59,48 @@ fn lone_surrogates_survive_at_both_ends() {
     let (a, b) = names(Some(&[32, 0xd800, 32]), Some(&[0xdc00, 0x20, 0xdfff])).unwrap();
     assert_eq!(a, [0xd800]);
     assert_eq!(b, [0xdc00, 0x20, 0xdfff]);
+}
+
+#[test]
+fn input_requires_json_then_names() {
+    for has_names in [false, true] {
+        assert_eq!(
+            to_value(input(false, has_names)).unwrap(),
+            json!({"action":"reject","status":400,"body":{"error":"Invalid JSON body"}})
+        );
+    }
+    assert_eq!(
+        to_value(input(true, false)).unwrap(),
+        json!({"action":"reject","status":400,"body":{"error":"firstName is required"}})
+    );
+    assert_eq!(
+        to_value(input(true, true)).unwrap(),
+        json!({"action":"session"})
+    );
+}
+
+#[test]
+fn session_error_precedes_authorization() {
+    for present in [false, true] {
+        for panel in [false, true] {
+            assert_eq!(
+                to_value(session(true, present, panel)).unwrap(),
+                json!({"action":"reject","status":500,"body":{"error":"Session error"}})
+            );
+        }
+    }
+}
+
+#[test]
+fn only_panel_sessions_can_update() {
+    for (present, panel) in [(false, false), (false, true), (true, false)] {
+        assert_eq!(
+            to_value(session(false, present, panel)).unwrap(),
+            json!({"action":"reject","status":401,"body":{"error":"Unauthorized"}})
+        );
+    }
+    assert_eq!(
+        to_value(session(false, true, true)).unwrap(),
+        json!({"action":"update","body":{"status":"OK"}})
+    );
 }
