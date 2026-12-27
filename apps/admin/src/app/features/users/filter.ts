@@ -38,7 +38,9 @@ export const USER_TYPE_META: Readonly<
  * still render. `describeRecipeId` falls back to the raw id for exactly that
  * case - an unknown method is worth showing badly rather than not at all.
  */
-export const RECIPE_ID_LABELS: Readonly<Record<string, string>> = directory.recipes;
+export const RECIPE_ID_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+  directory.recipes.map(({ id, label }) => [id, label])
+);
 
 export function describeRecipeId(recipeId: string): string {
   return displayLabel(RECIPE_ID_LABELS, recipeId);

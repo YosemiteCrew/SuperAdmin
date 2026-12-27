@@ -1,5 +1,6 @@
 import { auditViewEmpty, auditViewRow } from '@/app/lib/native';
 import { AUDIT_META, AUDIT_SEVERITY_LABELS, describeAuditEvent, type AuditSeverity } from './audit';
+import { formatTimestamp, renderEmpty, SEVERITY_BADGE } from './display';
 import type { AuditEvent } from './types';
 
 // The dot is decoration. Severity is carried by the screen-reader word below
@@ -10,33 +11,15 @@ const SEVERITY_DOT: Record<AuditSeverity, string> = {
   danger: 'bg-[var(--danger)]',
 };
 
-/** See AuditTable: only the two severities worth noticing carry a visible word. */
-const SEVERITY_BADGE: Partial<Record<AuditSeverity, string>> = {
-  warning: 'border-[color:var(--warn-border)] bg-[var(--warn-bg)] text-[color:var(--warn-text)]',
-  danger:
-    'border-[color:var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]',
-};
-
-function formatTimestamp(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
 export function AuditTimeline({
   events,
   emptyMessage,
   showTarget = false,
 }: Readonly<{ events: AuditEvent[]; emptyMessage?: string; showTarget?: boolean }>) {
   const size = events.length;
-  const empty = auditViewEmpty(true, typeof size === 'number' ? size : NaN);
+  const empty = auditViewEmpty(true, typeof size === 'number' ? size : Number.NaN);
   if (empty !== undefined) {
-    const message = emptyMessage === undefined ? empty : emptyMessage;
-    return <div className="p-5 text-[13.5px] text-[color:var(--ink-faint)]">{message}</div>;
+    return renderEmpty('p-5 text-[13.5px] text-[color:var(--ink-faint)]', empty, emptyMessage);
   }
 
   return (

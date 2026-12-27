@@ -16,6 +16,21 @@ struct Route {
     keywords: &'static str,
 }
 
+const fn link(
+    name: &'static str,
+    href: &'static str,
+    icon: &'static str,
+    keywords: &'static str,
+) -> Route {
+    Route {
+        name,
+        href,
+        icon,
+        description: None,
+        keywords,
+    }
+}
+
 const GROUPS: &[Group] = &[
     Group {
         label: "Overview",
@@ -37,13 +52,12 @@ const GROUPS: &[Group] = &[
                 description: Some("Browse all users, search by email, paginate"),
                 keywords: "people accounts members search list",
             },
-            Route {
-                name: "Approvals",
-                href: "/approvals",
-                icon: "IoCheckmarkCircleOutline",
-                description: None,
-                keywords: "approve review queue pending",
-            },
+            link(
+                "Approvals",
+                "/approvals",
+                "IoCheckmarkCircleOutline",
+                "approve review queue pending",
+            ),
             Route {
                 name: "Organizations",
                 href: "/organizations",
@@ -51,72 +65,64 @@ const GROUPS: &[Group] = &[
                 description: Some("Manage tenants and organizations"),
                 keywords: "orgs tenants companies workspaces clinics",
             },
-            Route {
-                name: "Invites",
-                href: "/invites",
-                icon: "IoPersonAddOutline",
-                description: None,
-                keywords: "invitations invite onboarding",
-            },
-            Route {
-                name: "Admins",
-                href: "/admins",
-                icon: "IoShieldCheckmarkOutline",
-                description: None,
-                keywords: "administrators staff roles permissions",
-            },
+            link(
+                "Invites",
+                "/invites",
+                "IoPersonAddOutline",
+                "invitations invite onboarding",
+            ),
+            link(
+                "Admins",
+                "/admins",
+                "IoShieldCheckmarkOutline",
+                "administrators staff roles permissions",
+            ),
         ],
     },
     Group {
         label: "CRM",
         routes: &[
-            Route {
-                name: "Campaigns",
-                href: "/crm",
-                icon: "IoMegaphoneOutline",
-                description: None,
-                keywords: "marketing outreach newsletter",
-            },
-            Route {
-                name: "Requests",
-                href: "/crm/requests",
-                icon: "IoChatboxEllipsesOutline",
-                description: None,
-                keywords: "contact enquiries messages leads",
-            },
-            Route {
-                name: "Discord",
-                href: "/crm/discord",
-                icon: "IoLogoDiscord",
-                description: None,
-                keywords: "community chat server",
-            },
-            Route {
-                name: "Social",
-                href: "/social",
-                icon: "IoShareSocialOutline",
-                description: None,
-                keywords: "posts publishing instagram reels",
-            },
+            link(
+                "Campaigns",
+                "/crm",
+                "IoMegaphoneOutline",
+                "marketing outreach newsletter",
+            ),
+            link(
+                "Requests",
+                "/crm/requests",
+                "IoChatboxEllipsesOutline",
+                "contact enquiries messages leads",
+            ),
+            link(
+                "Discord",
+                "/crm/discord",
+                "IoLogoDiscord",
+                "community chat server",
+            ),
+            link(
+                "Social",
+                "/social",
+                "IoShareSocialOutline",
+                "posts publishing instagram reels",
+            ),
         ],
     },
     Group {
         label: "Privacy",
         routes: &[
-            Route {
-                name: "Consent",
-                href: "/consent",
-                icon: "IoFingerPrintOutline",
-                description: None,
-                keywords: "gdpr permissions opt-in subjects",
-            },
-            Route {
-                name: "Data requests",
-                href: "/privacy/requests",
-                icon: "IoFileTrayFullOutline",
-                description: None,
-                keywords: "gdpr dsar subject access erasure",
-            },
+            link(
+                "Consent",
+                "/consent",
+                "IoFingerPrintOutline",
+                "gdpr permissions opt-in subjects",
+            ),
+            link(
+                "Data requests",
+                "/privacy/requests",
+                "IoFileTrayFullOutline",
+                "gdpr dsar subject access erasure",
+            ),
         ],
     },
     Group {
@@ -129,31 +135,28 @@ const GROUPS: &[Group] = &[
                 description: Some("Reports, metrics and trends"),
                 keywords: "metrics reports insights dashboards trends",
             },
-            Route {
-                name: "Audit log",
-                href: "/audit",
-                icon: "IoTimeOutline",
-                description: None,
-                keywords: "events history trail activity",
-            },
-            Route {
-                name: "Health",
-                href: "/health",
-                icon: "IoPulseOutline",
-                description: None,
-                keywords: "status uptime checks diagnostics",
-            },
+            link(
+                "Audit log",
+                "/audit",
+                "IoTimeOutline",
+                "events history trail activity",
+            ),
+            link(
+                "Health",
+                "/health",
+                "IoPulseOutline",
+                "status uptime checks diagnostics",
+            ),
         ],
     },
     Group {
         label: "Platform",
-        routes: &[Route {
-            name: "Federation",
-            href: "/ap",
-            icon: "IoPlanetOutline",
-            description: None,
-            keywords: "activitypub fediverse actors",
-        }],
+        routes: &[link(
+            "Federation",
+            "/ap",
+            "IoPlanetOutline",
+            "activitypub fediverse actors",
+        )],
     },
     Group {
         label: "Account",

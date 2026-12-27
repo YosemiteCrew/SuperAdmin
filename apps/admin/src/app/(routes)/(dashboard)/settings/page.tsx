@@ -213,8 +213,8 @@ export default async function SettingsPage() {
                   </dt>
                   <dd className={ROW_SUB}>
                     {adminCount}{' '}
-                    {settingsAdminLabel(typeof adminCount === 'number' ? adminCount : NaN)} the
-                    superadmin role.
+                    {settingsAdminLabel(typeof adminCount === 'number' ? adminCount : Number.NaN)}{' '}
+                    the superadmin role.
                   </dd>
                 </div>
                 <Link href="/users" className={`yc-auth-link-brand ${LINK_ACTION}`}>

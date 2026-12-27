@@ -6,11 +6,8 @@ fn property<'a>(
     value: Handle<'a, JsValue>,
     key: &str,
 ) -> JsResult<'a, JsValue> {
-    if let Ok(object) = value.downcast::<JsObject, _>(cx) {
-        return object.get_value(cx, key);
-    }
-    if let Ok(function) = value.downcast::<JsFunction, _>(cx) {
-        return function.get_value(cx, key);
+    if value.is_a::<JsObject, _>(cx) || value.is_a::<JsFunction, _>(cx) {
+        return super::property(cx, value, key);
     }
     if value.is_a::<JsNull, _>(cx) || value.is_a::<JsUndefined, _>(cx) {
         return cx.throw_type_error("Missing directory field");

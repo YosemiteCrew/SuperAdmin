@@ -1,6 +1,7 @@
 import { auditViewEmpty, auditViewRow } from '@/app/lib/native';
 import { AUDIT_META, AUDIT_SEVERITY_LABELS, auditTargetLabel, type AuditSeverity } from './audit';
 import { describeAuditTargetType } from './types';
+import { formatTimestamp, renderEmpty, SEVERITY_BADGE } from './display';
 import type { AuditEvent } from './types';
 
 const SEVERITY_DOT: Record<AuditSeverity, string> = {
@@ -15,37 +16,20 @@ const SEVERITY_DOT: Record<AuditSeverity, string> = {
  * `info` deliberately has no badge: a word on every row is a word on no row,
  * and the dot plus the screen-reader text already carry it.
  */
-const SEVERITY_BADGE: Partial<Record<AuditSeverity, string>> = {
-  warning: 'border-[color:var(--warn-border)] bg-[var(--warn-bg)] text-[color:var(--warn-text)]',
-  danger:
-    'border-[color:var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]',
-};
-
 const BADGE_SHELL =
   'inline-flex flex-none items-center rounded-full border px-[9px] py-[2.5px] text-[10px] font-bold uppercase tracking-[0.06em]';
-
-function formatTimestamp(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
 
 export function AuditTable({
   events,
   emptyMessage,
 }: Readonly<{ events: AuditEvent[]; emptyMessage?: string }>) {
   const size = events.length;
-  const empty = auditViewEmpty(false, typeof size === 'number' ? size : NaN);
+  const empty = auditViewEmpty(false, typeof size === 'number' ? size : Number.NaN);
   if (empty !== undefined) {
-    const message = emptyMessage === undefined ? empty : emptyMessage;
-    return (
-      <div className="rounded-[18px] border border-dashed border-[color:var(--divider)] bg-[var(--screen)] p-10 text-center text-[13px] text-[color:var(--ink-muted)]">
-        {message}
-      </div>
+    return renderEmpty(
+      'rounded-[18px] border border-dashed border-[color:var(--divider)] bg-[var(--screen)] p-10 text-center text-[13px] text-[color:var(--ink-muted)]',
+      empty,
+      emptyMessage
     );
   }
 

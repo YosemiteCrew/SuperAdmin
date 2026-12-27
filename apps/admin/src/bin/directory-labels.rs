@@ -11,9 +11,15 @@ struct Filter {
 }
 
 #[derive(Serialize)]
+struct SignInMethod {
+    id: &'static str,
+    label: &'static str,
+}
+
+#[derive(Serialize)]
 struct Directory {
     filters: Ordered<Filter>,
-    recipes: Ordered<&'static str>,
+    recipes: &'static [SignInMethod],
 }
 
 const DIRECTORY: Directory = Directory {
@@ -43,11 +49,20 @@ const DIRECTORY: Directory = Directory {
             },
         ),
     ]),
-    recipes: Ordered(&[
-        ("emailpassword", "Email and password"),
-        ("thirdparty", "Social sign-in"),
-        ("passwordless", "One-time code"),
-    ]),
+    recipes: &[
+        SignInMethod {
+            id: "emailpassword",
+            label: "Email and password",
+        },
+        SignInMethod {
+            id: "thirdparty",
+            label: "Social sign-in",
+        },
+        SignInMethod {
+            id: "passwordless",
+            label: "One-time code",
+        },
+    ],
 };
 
 fn main() -> std::io::Result<()> {
@@ -105,14 +120,13 @@ mod tests {
             .collect::<BTreeSet<_>>();
         let keys = DIRECTORY
             .recipes
-            .0
             .iter()
-            .map(|(key, _)| *key)
+            .map(|method| method.id)
             .collect::<Vec<_>>();
         assert_eq!(keys.iter().copied().collect::<BTreeSet<_>>(), live);
         assert_eq!(keys, ["emailpassword", "thirdparty", "passwordless"]);
-        for &(key, label) in DIRECTORY.recipes.0 {
-            assert!(!label.trim().is_empty(), "{key}");
+        for method in DIRECTORY.recipes {
+            assert!(!method.label.trim().is_empty(), "{}", method.id);
         }
     }
 }

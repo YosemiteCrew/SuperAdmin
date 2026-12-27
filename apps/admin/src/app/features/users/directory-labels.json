@@ -16,9 +16,18 @@
       "noun": "business users"
     }
   },
-  "recipes": {
-    "emailpassword": "Email and password",
-    "thirdparty": "Social sign-in",
-    "passwordless": "One-time code"
-  }
+  "recipes": [
+    {
+      "id": "emailpassword",
+      "label": "Email and password"
+    },
+    {
+      "id": "thirdparty",
+      "label": "Social sign-in"
+    },
+    {
+      "id": "passwordless",
+      "label": "One-time code"
+    }
+  ]
 }

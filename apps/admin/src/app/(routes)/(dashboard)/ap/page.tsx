@@ -62,7 +62,7 @@ export default async function APFederationPage() {
   // boilerplate - it is the only thing standing between this query and the
   // defect it was written for.
   const tokens: LicenseTokenRow[] = await prisma.aPLicenseToken.findMany(apListing());
-  const counts = apCounts(tokens, () => new Date().getTime());
+  const counts = apCounts(tokens, Date.now);
 
   return (
     <div className="flex flex-col gap-[22px]">

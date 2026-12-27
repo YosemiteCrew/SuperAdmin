@@ -19,7 +19,7 @@ function directoryKey(text: string): string {
   return text
     .toLowerCase()
     .replace(/[\u0080-\uFFFF]/g, (unit) =>
-      String.fromCodePoint(0xf0000 + unit.charCodeAt(0) - 0x80)
+      String.fromCodePoint(0xf0000 + unit.codePointAt(0)! - 0x80)
     );
 }
 

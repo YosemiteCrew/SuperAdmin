@@ -82,6 +82,28 @@ describe('AP Federation page license-token query', () => {
     expect(screen.getByTestId('instances-table')).toBeInTheDocument();
   });
 
+  it('compares each unrevoked license with its own observation time', async () => {
+    const expiry = ROW.expiresAt.getTime();
+    findManyMock.mockResolvedValueOnce([
+      { ...ROW, revokedAt: ROW.issuedAt },
+      { ...ROW, id: 'before' },
+      { ...ROW, id: 'at-expiry' },
+    ]);
+    const clock = jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(expiry)
+      .mockReturnValueOnce(expiry - 1);
+    try {
+      const page = await APFederationPage();
+      expect(clock).toHaveBeenCalledTimes(2);
+      render(page);
+      expect(screen.getByText('Active')).toHaveTextContent('Active1');
+      expect(screen.getByText('Revoked')).toHaveTextContent('Revoked1');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('passes a select rather than relying on the default column set', async () => {
     render(await APFederationPage());
 
