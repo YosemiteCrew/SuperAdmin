@@ -185,3 +185,13 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: /collapse sidebar/i })).toBeInTheDocument();
   });
 });
+
+it.each(['UnknownIcon', 'constructor'])('rejects an unregistered sidebar icon %s', (icon) => {
+  jest.isolateModules(() => {
+    const groups = jest.requireActual<typeof import('@/app/ui/layout/navigation.json')>(
+      '@/app/ui/layout/navigation.json'
+    );
+    groups[0].routes[0].icon = icon;
+    expect(() => jest.requireActual('@/app/ui/layout/nav')).toThrow('Unknown navigation icon');
+  });
+});
