@@ -4,8 +4,9 @@ import { notFound } from 'next/navigation';
 import { IoArrowBack, IoArrowForward, IoLockClosedOutline } from 'react-icons/io5';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
+import { StateBadge } from '@/app/features/consent/StateBadge';
 import { emailInitials } from '@/app/lib/emailInitials';
-import { getSubjectDetail, type CategoryState } from '@/app/features/consent/store';
+import { getSubjectDetail } from '@/app/features/consent/store';
 import {
   consentDecision,
   consentEventSuffix,
@@ -25,24 +26,10 @@ const BACK_LINK =
 const TH =
   'px-[18px] py-3 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]';
 const TD = 'px-[18px] py-3 text-[13.5px] text-[color:var(--ink-muted)]';
-const BADGE =
-  'inline-flex rounded-full border px-[10px] py-[3px] text-[10px] font-bold uppercase tracking-[0.08em]';
 const FOOTER_NOTE =
   'border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]';
 
 const layout = consentLayout();
-
-/**
- * Warm-bone tokens per consent state, mirroring VERIFICATION_META: granted reads
- * as success, withdrawn as danger, unset as a neutral inset pill. All resolve
- * through theme-aware CSS variables, so the badges follow light and dark.
- */
-const STATE_STYLE: Record<CategoryState, string> = {
-  granted:
-    'border-[var(--avatar-green-ink)]/30 bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)]',
-  withdrawn: 'border-[var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]',
-  unset: 'border-[var(--hairline)] bg-[var(--inset)] text-[color:var(--ink-faint)]',
-};
 
 function formatDate(ms: number): string {
   return new Date(ms).toLocaleString('en-US', {
@@ -54,10 +41,6 @@ function formatDate(ms: number): string {
     second: '2-digit',
     timeZone: 'UTC',
   });
-}
-
-function StateBadge({ state }: Readonly<{ state: CategoryState }>) {
-  return <span className={`${BADGE} ${STATE_STYLE[state]}`}>{layout.states[state]}</span>;
 }
 
 function InfoRow({ label, value }: Readonly<{ label: string; value: string }>) {
@@ -150,7 +133,7 @@ export default async function ConsentDetailPage({
                   <span className="text-[13.5px] font-semibold text-[color:var(--ink)]">
                     {layout.labels[c]}
                   </span>
-                  <StateBadge state={subject.state[c]} />
+                  <StateBadge labels={layout.states} state={subject.state[c]} />
                 </div>
               ))}
             </div>
@@ -213,7 +196,10 @@ export default async function ConsentDetailPage({
                         {displayLabel(layout.labels, e.category)}
                       </td>
                       <td className="px-[18px] py-3">
-                        <StateBadge state={consentDecision(Boolean(e.granted))} />
+                        <StateBadge
+                          labels={layout.states}
+                          state={consentDecision(Boolean(e.granted))}
+                        />
                       </td>
                       <td className={`${TD} capitalize`}>{e.source}</td>
                       <td className="px-[18px] py-3 text-[13.5px] text-[color:var(--ink-faint)]">
