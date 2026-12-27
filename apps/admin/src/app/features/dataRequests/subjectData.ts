@@ -107,7 +107,7 @@ export interface SubjectDataExport {
  * case-insensitive comparison would read the same rows via a sequential scan.
  */
 export function normalizeSubjectEmail(email: string): string {
-  return subjectEmailInput(email).trim().toLowerCase();
+  return subjectEmailInput(email, TypeError).trim().toLowerCase();
 }
 
 export async function collectSubjectData(rawEmail: string): Promise<SubjectDataExport> {

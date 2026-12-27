@@ -53,7 +53,7 @@ fn audit_where<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
     }
     if !filter.bounds.is_empty() {
         let at = cx.empty_object();
-        let date = cx.global::<JsFunction>("Date")?;
+        let date = cx.argument::<JsFunction>(1)?;
         for (name, time) in filter.bounds {
             let ms = cx.number(time);
             let value = date.construct(cx, [ms.upcast()])?;

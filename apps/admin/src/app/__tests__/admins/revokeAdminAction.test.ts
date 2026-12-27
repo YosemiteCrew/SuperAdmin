@@ -2,6 +2,9 @@ jest.mock('next/cache', () => ({
   revalidatePath: jest.fn(),
 }));
 
+jest.mock('supertokens-node/recipe/session', () => ({}));
+jest.mock('supertokens-node/recipe/usermetadata', () => ({}));
+
 const removeUserRoleMock = jest.fn();
 const getUsersThatHaveRoleMock = jest.fn();
 jest.mock('supertokens-node/recipe/userroles', () => ({

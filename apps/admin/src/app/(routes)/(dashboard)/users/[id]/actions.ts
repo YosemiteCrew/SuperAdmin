@@ -36,8 +36,7 @@ export async function enableUserAction(formData: FormData) {
   });
 }
 
-async function changeEmail(formData: FormData, verified: boolean) {
-  const { userId: actorId } = await requireSuperAdmin();
+async function changeEmail(actorId: string, formData: FormData, verified: boolean) {
   const userId = formData.get('userId');
   if (!acceptsUserTarget(verified ? 'verify' : 'unverify', userId, actorId)) return;
 
@@ -46,11 +45,13 @@ async function changeEmail(formData: FormData, verified: boolean) {
 }
 
 export async function verifyEmailAction(formData: FormData) {
-  await changeEmail(formData, true);
+  const { userId: actorId } = await requireSuperAdmin();
+  await changeEmail(actorId, formData, true);
 }
 
 export async function unverifyEmailAction(formData: FormData) {
-  await changeEmail(formData, false);
+  const { userId: actorId } = await requireSuperAdmin();
+  await changeEmail(actorId, formData, false);
 }
 
 export async function revokeSessionAction(formData: FormData) {

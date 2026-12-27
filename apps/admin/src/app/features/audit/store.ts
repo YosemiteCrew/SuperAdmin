@@ -236,7 +236,7 @@ export async function getAuditEventPage(
   requestedPage: number
 ): Promise<AuditPage> {
   try {
-    const where = auditWhere(options);
+    const where = auditWhere(options, Date);
     const total = await prisma.auditEvent.count({ where });
     if (total === 0) {
       const hasDatabaseEvents = Boolean(
@@ -267,7 +267,7 @@ export async function getAuditEventPage(
 
 /** Reads every event matching the supplied filters for a complete CSV export. */
 export async function getFilteredAuditEvents(options: AuditFilterOptions): Promise<AuditEvent[]> {
-  const where = auditWhere(options);
+  const where = auditWhere(options, Date);
   const rows = await prisma.auditEvent.findMany({ where, orderBy: { seq: 'desc' } });
   if (rows.length > 0) return rows.map((row) => toPublicEvent(fromRow(row)));
   if (await prisma.auditEvent.findFirst({ select: { id: true } })) return [];

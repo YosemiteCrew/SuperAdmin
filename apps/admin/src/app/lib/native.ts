@@ -661,7 +661,7 @@ interface NativeApi {
   subjectExportEvent(actor: string, request: SubjectRow): SubjectEvent;
   subjectErasureEvent(actor: string, request: SubjectRow): SubjectEvent;
   subjectDownload(json: string, auditRecorded: boolean): { json: string; auditRecorded: boolean };
-  subjectEmailInput(value: unknown): string;
+  subjectEmailInput(value: unknown, error: TypeErrorConstructor): string;
   subjectExportQueries(
     email: string,
     erased: boolean
@@ -1477,8 +1477,8 @@ interface NativeApi {
     company: unknown,
     phone: unknown
   ): boolean;
-  intakePrepare(input: ContactSubmission, sourced: boolean): object;
-  intakeStart(context: object, db: object): IntakeWork;
+  intakePrepare(input: ContactSubmission, sourced: boolean, clock: DateConstructor): object;
+  intakeStart(context: object, db: object, clock: DateConstructor): IntakeWork;
   intakeNext(
     context: object,
     db: object,
@@ -1668,7 +1668,7 @@ interface NativeApi {
   businessWait(created: number, now: number): string;
   filterAuditEvents(events: AuditEvent[], options: AuditFilterOptions): AuditEvent[];
   auditSearch(value: string): string;
-  auditWhere(options: AuditFilterOptions): AuditWhere;
+  auditWhere(options: AuditFilterOptions, date: DateConstructor): AuditWhere;
   auditDayBound(ms: number, end: boolean): number | undefined;
   auditRequestedPage(value: number): number;
   auditHref(query: {
@@ -1691,13 +1691,16 @@ interface NativeApi {
   escapeCsvField(value: string): string;
   rowsToCsv(headers: readonly string[], rows: string[][]): string;
   userExportPage(completed: number, hasCursor: boolean): { tenantId: string; limit: number } | null;
-  userExportRow(user: {
-    id: string;
-    emails: readonly string[];
-    loginMethods: readonly { recipeId: string }[];
-    tenantIds: readonly string[];
-    timeJoined: number;
-  }): UserCsvRow;
+  userExportRow(
+    user: {
+      id: string;
+      emails: readonly string[];
+      loginMethods: readonly { recipeId: string }[];
+      tenantIds: readonly string[];
+      timeJoined: number;
+    },
+    date: DateConstructor
+  ): UserCsvRow;
   usersCsv(rows: [string, string, string, string, string][]): string;
   auditChainStatus(read: (check: AuditChainCheck, index: number) => boolean): {
     length: number;

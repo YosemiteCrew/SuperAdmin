@@ -33,11 +33,8 @@ fn nullable<'a>(cx: &mut FunctionContext<'a>, input: Row<'a>, key: &str) -> JsRe
     })
 }
 
-fn now<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
-    Ok(cx
-        .global::<JsFunction>("Date")?
-        .construct(cx, [] as [Value; 0])?
-        .upcast())
+fn now<'a>(cx: &mut FunctionContext<'a>, date: Handle<'a, JsFunction>) -> JsResult<'a, JsValue> {
+    Ok(date.construct(cx, [] as [Value; 0])?.upcast())
 }
 
 #[neon::export]
@@ -71,6 +68,7 @@ fn stringify<'a>(cx: &mut FunctionContext<'a>, value: Value<'a>) -> JsResult<'a,
 fn intake_prepare<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
     let input = cx.argument::<JsObject>(0)?;
     let sourced = cx.argument::<JsBoolean>(1)?;
+    let clock = cx.argument::<JsFunction>(2)?;
     let email = input.get_value(cx, "email")?;
     let mut fields = [
         input.get_value(cx, "name")?,
@@ -92,7 +90,7 @@ fn intake_prepare<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
         }
     }
     if sourced.value(cx) && absent(cx, date) {
-        date = now(cx)?;
+        date = now(cx, clock)?;
     }
     let mut fills = [false; 3];
     for (flag, value) in fills.iter_mut().zip(fields) {
@@ -185,6 +183,7 @@ fn work<'a>(
 fn intake_start<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
     let ctx = cx.argument::<JsObject>(0)?;
     let db = cx.argument::<JsObject>(1)?;
+    let clock = cx.argument::<JsFunction>(2)?;
     let input = ctx.get::<JsObject, _, _>(cx, "input")?;
     let sourced = ctx.get::<JsBoolean, _, _>(cx, "sourced")?.value(cx);
     let email = ctx.get_value(cx, "email")?;
@@ -201,7 +200,7 @@ fn intake_start<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
             (
                 "consentAt",
                 if opted_in(cx, input)? {
-                    now(cx)?
+                    now(cx, clock)?
                 } else {
                     cx.null().upcast()
                 },
@@ -223,7 +222,7 @@ fn intake_start<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
         let mut update = Vec::new();
         if opted_in(cx, input)? {
             update.push(("newsletterConsent", cx.boolean(true).upcast()));
-            update.push(("consentAt", now(cx)?));
+            update.push(("consentAt", now(cx, clock)?));
             update.push(("consentSource", source(cx, input)?));
         }
         if !sourced {

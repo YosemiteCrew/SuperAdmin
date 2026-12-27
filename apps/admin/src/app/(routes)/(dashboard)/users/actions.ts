@@ -56,7 +56,7 @@ export async function exportUsersAction(): Promise<string> {
       ...page,
       paginationToken: cursor,
     });
-    for (const user of users) rows.push(userExportRow(user));
+    for (const user of users) rows.push(userExportRow(user, Date));
     cursor = nextPaginationToken;
     pages += 1;
     page = userExportPage(pages, Boolean(cursor));

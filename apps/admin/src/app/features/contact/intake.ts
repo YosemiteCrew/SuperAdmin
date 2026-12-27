@@ -87,18 +87,18 @@ async function drain(
 ): Promise<void> {
   const next = (work: ReturnType<typeof intakeStart>, result: unknown) =>
     intakeNext(context, db, work, result, ContactIntakeConflictError);
-  let work = completed ? next(completed, undefined) : intakeStart(context, db);
+  let work = completed ? next(completed, undefined) : intakeStart(context, db, Date);
   while (work) {
     work = next(work, await work.pending);
   }
 }
 
 async function persist(input: ContactSubmission, sourced: boolean): Promise<void> {
-  const context = intakePrepare(input, sourced);
+  const context = intakePrepare(input, sourced, Date);
   if (sourced) {
     await prisma.$transaction((tx) => drain(context, tx));
   } else {
-    const upsert = intakeStart(context, prisma);
+    const upsert = intakeStart(context, prisma, Date);
     await upsert.pending;
     await drain(context, prisma, upsert);
   }

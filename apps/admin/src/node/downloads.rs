@@ -60,9 +60,7 @@ fn user_export_row<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
         tenants = cx.string(users::EXPORT_TENANT);
     }
     let timestamp = user.get_value(cx, "timeJoined")?;
-    let date = cx
-        .global::<JsFunction>("Date")?
-        .construct(cx, [timestamp])?;
+    let date = cx.argument::<JsFunction>(1)?.construct(cx, [timestamp])?;
     let joined = super::iso(cx, date.upcast())?;
     let id = user.get_value(cx, "id")?;
     super::export_row(

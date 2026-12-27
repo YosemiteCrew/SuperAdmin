@@ -27,7 +27,12 @@ fn subject_email_input<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsStrin
     let value = cx.argument::<JsValue>(0)?;
     match value.downcast::<JsString, _>(cx) {
         Ok(key) => Ok(key),
-        Err(_) => cx.throw_type_error("Subject email must be a string."),
+        Err(_) => {
+            let error = cx.argument::<JsFunction>(1)?;
+            let message = cx.string("Subject email must be a string.");
+            let invalid = error.construct(cx, [message.upcast()])?;
+            cx.throw(invalid)
+        }
     }
 }
 

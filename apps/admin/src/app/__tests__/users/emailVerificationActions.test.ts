@@ -87,7 +87,11 @@ describe('verifyEmailAction', () => {
   it('does nothing when the caller is not a super admin', async () => {
     requireSuperAdminMock.mockRejectedValueOnce(new Error('NEXT_REDIRECT'));
     const { verifyEmailAction } = await import('@/app/(routes)/(dashboard)/users/[id]/actions');
-    await expect(verifyEmailAction(makeForm({ userId: 'u-1' }))).rejects.toThrow('NEXT_REDIRECT');
+    const form = makeForm({ userId: 'u-1' });
+    const read = jest.spyOn(form, 'get');
+    await expect(verifyEmailAction(form)).rejects.toThrow('NEXT_REDIRECT');
+    expect(requireSuperAdminMock).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
     expect(setEmailVerifiedMock).not.toHaveBeenCalled();
   });
 });
@@ -97,7 +101,11 @@ describe('unverifyEmailAction', () => {
     requireSuperAdminMock.mockRejectedValueOnce(new Error('NEXT_REDIRECT'));
     const { unverifyEmailAction } = await import('@/app/(routes)/(dashboard)/users/[id]/actions');
 
-    await expect(unverifyEmailAction(makeForm({ userId: 'u-2' }))).rejects.toThrow('NEXT_REDIRECT');
+    const form = makeForm({ userId: 'u-2' });
+    const read = jest.spyOn(form, 'get');
+    await expect(unverifyEmailAction(form)).rejects.toThrow('NEXT_REDIRECT');
+    expect(requireSuperAdminMock).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
 
     expect(setEmailVerifiedMock).not.toHaveBeenCalled();
     expect(recordAuditEventMock).not.toHaveBeenCalled();
