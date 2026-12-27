@@ -145,5 +145,15 @@
       "label": "Published a post to",
       "severity": "warning"
     }
+  },
+  "targets": {
+    "user": "User",
+    "organization": "Business",
+    "invite": "Invite",
+    "system": "System",
+    "ap_token": "AP token",
+    "contact_request": "Contact request",
+    "data_request": "Data request",
+    "social_account": "Social account"
   }
 }

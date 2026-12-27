@@ -117,19 +117,17 @@ describe('AuditTable identifiers', () => {
   // `String`, and `fromRow` casts it unchecked - so a kind this build has no word
   // for is reachable from the database. Indexing the label map alone rendered
   // nothing at all for such a row, which on the audit register is a silent drop.
-  it('shows an unknown target kind as its raw value rather than nothing', () => {
-    render(
-      <AuditTable
-        events={[
-          event({
-            targetType: 'billing_account' as AuditEvent['targetType'],
-            targetLabel: 'acct-9',
-          }),
-        ]}
-      />
-    );
-    expect(screen.getByText('billing_account')).toBeInTheDocument();
-  });
+  it.each(['billing_account', ...Object.getOwnPropertyNames(Object.prototype)])(
+    'shows the unknown target kind %s as its raw value',
+    (targetType) => {
+      const row = event({
+        targetType: targetType as AuditEvent['targetType'],
+        targetLabel: 'acct-9',
+      });
+      render(<AuditTable events={[row]} />);
+      expect(screen.getByText(targetType)).toBeInTheDocument();
+    }
+  );
 
   it('puts a recorded status enum into words in the Target column', () => {
     render(

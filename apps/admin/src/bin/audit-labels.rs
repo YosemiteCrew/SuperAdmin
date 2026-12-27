@@ -1,5 +1,7 @@
 use serde::{Serialize, Serializer, ser::SerializeMap};
-use std::io::{self, Write};
+use std::io;
+
+mod labels;
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -106,25 +108,38 @@ struct Words {
     danger: &'static str,
 }
 
+const TARGETS: &[(&str, &str)] = &[
+    ("user", "User"),
+    ("organization", "Business"),
+    ("invite", "Invite"),
+    ("system", "System"),
+    ("ap_token", "AP token"),
+    ("contact_request", "Contact request"),
+    ("data_request", "Data request"),
+    ("social_account", "Social account"),
+];
+
 #[derive(Serialize)]
 struct Labels {
     severities: Words,
     actions: Actions,
+    targets: labels::Ordered<&'static str>,
 }
 
-fn generate() -> serde_json::Result<String> {
-    serde_json::to_string_pretty(&Labels {
+fn vocabulary() -> Labels {
+    Labels {
         severities: Words {
             info: "Info",
             warning: "Warning",
             danger: "High risk",
         },
         actions: Actions,
-    })
+        targets: labels::Ordered(TARGETS),
+    }
 }
 
 fn main() -> io::Result<()> {
-    writeln!(io::stdout().lock(), "{}", generate()?)
+    labels::emit(&vocabulary())
 }
 
 #[cfg(test)]
@@ -150,7 +165,7 @@ mod tests {
 
     #[test]
     fn all_severities_have_distinct_words() {
-        let data: serde_json::Value = serde_json::from_str(&generate().unwrap()).unwrap();
+        let data: serde_json::Value = serde_json::to_value(vocabulary()).unwrap();
         let words = &data["severities"];
         assert_eq!(
             words,
@@ -167,9 +182,45 @@ mod tests {
     }
 
     #[test]
+    fn target_words_follow_the_validation_tuple() {
+        let types = include_str!("../app/features/audit/types.ts");
+        let (_, tuple) = types
+            .split_once("export const AUDIT_TARGET_TYPES = [")
+            .unwrap();
+        let (tuple, _) = tuple.split_once("] as const").unwrap();
+        let expected: Vec<_> = tuple
+            .trim()
+            .trim_end_matches(',')
+            .split(',')
+            .map(|key| key.trim().trim_matches('\''))
+            .collect();
+        let keys: Vec<_> = TARGETS.iter().map(|entry| entry.0).collect();
+        assert_eq!(keys.iter().collect::<HashSet<_>>().len(), keys.len());
+        assert_eq!(keys, expected);
+        let words = serde_json::to_value(vocabulary()).unwrap();
+        let actual: Vec<_> = keys
+            .iter()
+            .map(|&key| words["targets"][key].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            actual,
+            [
+                "User",
+                "Business",
+                "Invite",
+                "System",
+                "AP token",
+                "Contact request",
+                "Data request",
+                "Social account"
+            ]
+        );
+    }
+
+    #[test]
     fn checked_in_labels_match_in_order() {
         assert_eq!(
-            format!("{}\n", generate().unwrap()),
+            labels::projection(&vocabulary()).unwrap(),
             include_str!("../app/features/audit/labels.json")
         );
     }
