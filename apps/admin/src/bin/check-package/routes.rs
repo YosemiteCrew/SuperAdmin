@@ -20,6 +20,37 @@ struct Trace {
     files: Vec<String>,
 }
 
+// The production bundler can trace generated display data outside the server directory.
+const PROJECTIONS: &[(&str, &[u8])] = &[
+    (
+        "features/audit/labels.json",
+        include_bytes!("../../app/features/audit/labels.json"),
+    ),
+    (
+        "features/organizations/visuals.json",
+        include_bytes!("../../app/features/organizations/visuals.json"),
+    ),
+    (
+        "features/request-labels.json",
+        include_bytes!("../../app/features/request-labels.json"),
+    ),
+    (
+        "features/users/directory-labels.json",
+        include_bytes!("../../app/features/users/directory-labels.json"),
+    ),
+    (
+        "ui/layout/navigation.json",
+        include_bytes!("../../app/ui/layout/navigation.json"),
+    ),
+];
+
+fn projection(file: &Path) -> Option<&'static [u8]> {
+    let relative = file.strip_prefix("apps/admin/src/app").ok()?;
+    PROJECTIONS
+        .iter()
+        .find_map(|(name, bytes)| (relative == Path::new(name)).then_some(*bytes))
+}
+
 fn relative_file(workspace: &Path, file: &Path) -> io::Result<PathBuf> {
     let source = fs::canonicalize(file)?;
     let relative = source
@@ -38,6 +69,7 @@ fn relative_file(workspace: &Path, file: &Path) -> io::Result<PathBuf> {
         || relative.starts_with("node_modules")
         || relative.starts_with("apps/admin/node_modules")
         || relative.starts_with("apps/admin/.next/server")
+        || projection(relative).is_some()
     {
         return Ok(relative.to_path_buf());
     }
@@ -76,7 +108,17 @@ pub fn stage(app: &Path, destination: &Path) -> io::Result<PathBuf> {
     for file in files {
         let output = destination.join(&file);
         fs::create_dir_all(output.parent().unwrap())?;
-        fs::copy(workspace.join(file), output)?;
+        let source = workspace.join(&file);
+        if let Some(expected) = projection(&file) {
+            if fs::read(source)? != expected {
+                return Err(io::Error::other(
+                    "Generated display data changed after build",
+                ));
+            }
+            fs::write(output, expected)?;
+        } else {
+            fs::copy(source, output)?;
+        }
     }
     Ok(package)
 }
@@ -359,7 +401,35 @@ mod tests {
                 route
             );
         }
-        for file in ["../../../../outside", "../unrelated", "server/.env.sample"] {
+        let data = app.join("src/app");
+        let labels = "features/audit/labels.json";
+        fs::create_dir_all(data.join("features/audit"))?;
+        fs::write(
+            data.join(labels),
+            include_bytes!("../../app/features/audit/labels.json"),
+        )?;
+        fs::write(data.join("features/audit/private.json"), "{}")?;
+        fs::write(
+            &trace,
+            serde_json::json!({"files":[addon, format!("../src/app/{labels}")]}).to_string(),
+        )?;
+        let staged = stage(&app, &output)?;
+        assert_eq!(
+            fs::read(staged.join("src/app").join(labels))?,
+            include_bytes!("../../app/features/audit/labels.json")
+        );
+        assert!(!staged.join("src/app/features/audit/private.json").exists());
+        fs::write(data.join(labels), "{}")?;
+        assert_eq!(
+            stage(&app, &output).unwrap_err().to_string(),
+            "Generated display data changed after build"
+        );
+        for file in [
+            "../../../../outside",
+            "../unrelated",
+            "server/.env.sample",
+            "../src/app/features/audit/private.json",
+        ] {
             fs::write(next.join(file), "excluded")?;
             fs::write(
                 &trace,
