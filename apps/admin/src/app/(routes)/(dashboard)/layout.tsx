@@ -10,6 +10,9 @@ import { Sidebar } from '@/app/ui/layout/Sidebar';
 import { CommandPalette } from '@/app/ui/overlays/CommandPalette';
 import styles from '@/app/ui/layout/shell.module.css';
 
+const sidebar = <Sidebar />;
+const commandPalette = <CommandPalette />;
+
 type SessionResult = {
   email: string;
   firstName: string | null;
@@ -48,7 +51,6 @@ export default async function DashboardLayout({
   const { email, firstName, lastName } = await requireSession();
 
   const shellRoot = styles.shellRoot;
-  const sidebar = <Sidebar />;
   const shellMain = styles.shellMain;
   const header = <Header email={email} firstName={firstName} lastName={lastName} />;
   const classes = { shellRoot, shellMain, shellContent: styles.shellContent };
@@ -62,7 +64,7 @@ export default async function DashboardLayout({
       case 'Children':
         return nodes.push(children) - 1;
       case 'CommandPalette':
-        return nodes.push(<CommandPalette />) - 1;
+        return nodes.push(commandPalette) - 1;
       case 'main': {
         const [, { id, className, tabIndex }, child] = args;
         const props = { id, className: classes[className], tabIndex };

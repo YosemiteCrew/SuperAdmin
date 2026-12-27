@@ -1,5 +1,14 @@
 import 'server-only';
 
+import {
+  accountNotification,
+  bulkNotification,
+  campaignNotification,
+  invalidMessageTarget,
+  messageDelivery,
+  messageFailure,
+} from '@/app/lib/native';
+
 import { getDiscordConfig } from './store';
 import { isDiscordWebhookUrl } from './webhookUrl';
 
@@ -12,7 +21,6 @@ interface DiscordEmbed {
 }
 
 async function postWebhook(webhookUrl: string, payload: unknown): Promise<void> {
-  const { invalidMessageTarget, messageFailure } = await import('@/app/lib/native');
   if (!isDiscordWebhookUrl(webhookUrl)) {
     throw new Error(invalidMessageTarget());
   }
@@ -28,23 +36,22 @@ async function postWebhook(webhookUrl: string, payload: unknown): Promise<void> 
   }
 }
 
-export async function sendDiscordMessage(message: string): Promise<void> {
+async function sendConfigured(payload: unknown): Promise<void> {
   const config = await getDiscordConfig();
-  const { messageDelivery } = await import('@/app/lib/native');
   messageDelivery(Boolean(config.webhookUrl), false, false);
-  await postWebhook(config.webhookUrl, { content: message });
+  await postWebhook(config.webhookUrl, payload);
 }
 
-export async function sendDiscordEmbed(embed: DiscordEmbed): Promise<void> {
-  const config = await getDiscordConfig();
-  const { messageDelivery } = await import('@/app/lib/native');
-  messageDelivery(Boolean(config.webhookUrl), false, false);
-  await postWebhook(config.webhookUrl, { embeds: [embed] });
+export function sendDiscordMessage(message: string): Promise<void> {
+  return sendConfigured({ content: message });
+}
+
+export function sendDiscordEmbed(embed: DiscordEmbed): Promise<void> {
+  return sendConfigured({ embeds: [embed] });
 }
 
 async function notificationConfig() {
   const config = await getDiscordConfig();
-  const { messageDelivery } = await import('@/app/lib/native');
   const configured = Boolean(config.webhookUrl);
   const enabled = configured && Boolean(config.notifyOnEvents);
   return messageDelivery(configured, true, enabled) ? config : null;
@@ -58,7 +65,6 @@ export async function notifyAccountDecision(params: {
   const config = await notificationConfig();
   if (!config) return;
 
-  const { accountNotification } = await import('@/app/lib/native');
   await postWebhook(
     config.webhookUrl,
     accountNotification(
@@ -78,7 +84,6 @@ export async function notifyBulkDecision(params: {
   const config = await notificationConfig();
   if (!config) return;
 
-  const { bulkNotification } = await import('@/app/lib/native');
   await postWebhook(
     config.webhookUrl,
     bulkNotification(
@@ -98,7 +103,6 @@ export async function notifyCampaignSent(params: {
   const config = await notificationConfig();
   if (!config) return;
 
-  const { campaignNotification } = await import('@/app/lib/native');
   await postWebhook(
     config.webhookUrl,
     campaignNotification(

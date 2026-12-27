@@ -194,6 +194,18 @@ describe('enableUserAction', () => {
     expect(updateUserMetadataMock).not.toHaveBeenCalled();
   });
 
+  it('stops before recording or refreshing when the update fails', async () => {
+    const { enableUserAction } = await import('@/app/(routes)/(dashboard)/users/[id]/actions');
+    const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };
+    const failure = new Error('update unavailable');
+    updateUserMetadataMock.mockRejectedValueOnce(failure);
+
+    await expect(enableUserAction(makeForm({ userId: 'u-9' }))).rejects.toBe(failure);
+
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
   it('clears the disabled flag, audits, and revalidates', async () => {
     const { enableUserAction } = await import('@/app/(routes)/(dashboard)/users/[id]/actions');
     const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };

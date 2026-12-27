@@ -67,6 +67,17 @@ describe('disconnectTikTokAction', () => {
     expect(revalidatePath).toHaveBeenCalledWith('/social');
   });
 
+  it('leaves the connection intact if the account lookup fails', async () => {
+    const failure = new Error('lookup unavailable');
+    readConnectionMock.mockRejectedValueOnce(failure);
+
+    await expect(disconnectTikTokAction()).rejects.toBe(failure);
+
+    expect(clearConnectionMock).not.toHaveBeenCalled();
+    expect(recordAuditEventMock).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
   it('still audits when unreadable stored material was cleared', async () => {
     readConnectionMock.mockResolvedValue(null);
     await disconnectTikTokAction();
