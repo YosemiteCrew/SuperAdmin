@@ -71,6 +71,23 @@ case "$action" in
 esac
 "#,
     );
+    tool(
+        &bin,
+        "next",
+        r#"
+[ "$*" = "build --webpack" ]
+[ -s native/index.node ]
+/bin/mkdir -p .next/server
+/bin/cp native/index.node .next/server/superadmin.node
+case "$FAULT" in
+  build) exit 6 ;;
+  swapped) printf 'other package' > .next/server/superadmin.node ;;
+  staged) printf 'late writer' > native/index.node ;;
+  changed) printf 'changed' > "target/packaged/libsuperadmin$SUFFIX" ;;
+esac
+"#,
+    );
+    tool(&bin, "date", r#"[ "$1" = -u ]; echo 2026-07-01T10:00:00Z"#);
     tool(&bin, "git", "exit 1");
     tool(
         &bin,
@@ -99,9 +116,17 @@ echo sample > "$7"
 case "$3" in
   *.node)
     case "$FAULT" in
-      digest) printf 'changed' >> "$3" ;;
+      digest) echo '0000000000000000000000000000000000000000000000000000000000000000'; exit 0 ;;
       malformed) echo invalid; exit 0 ;;
-      cdx|spdx) echo '{}' > "$SBOM_REPO_ROOT/security/sbom/superadmin.$FAULT.json" ;;
+      cdx|spdx|replace)
+        dir="$SBOM_REPO_ROOT/security/sbom"
+        if /usr/bin/grep -q 'superadmin.node' "$dir/superadmin.spdx.json"; then
+          case "$FAULT" in
+            replace) printf 'new build' > "$SBOM_REPO_ROOT/apps/admin/.next/server/superadmin.node" ;;
+            *) echo '{}' > "$dir/superadmin.$FAULT.json" ;;
+          esac
+        fi
+        ;;
     esac
     /bin/cp "$3" "$SBOM_REPO_ROOT/superadmin.node"
     ;;
@@ -156,6 +181,42 @@ printf '%s' "$CATALOG" > "$SBOM_REPO_ROOT/security/sbom/superadmin.cdx.json"
             "CATALOG",
             r#"{"metadata":{"component":{"bom-ref":"app"}},"components":[{"name":"example"}]}"#,
         );
+    let mut build = Command::new(env!("CARGO_BIN_EXE_sbom"));
+    build
+        .envs(
+            command
+                .get_envs()
+                .filter_map(|(k, v)| v.map(|value| (k, value))),
+        )
+        .env_remove("SBOM_SCRIPT")
+        .arg("--build-admin");
+    let mismatch = "release artifact does not match Cargo runtime graph";
+    for (fault, diagnostic) in [
+        ("depth", "invalid Cargo dependency tree"),
+        ("missing", mismatch),
+        ("feature", mismatch),
+        ("stale", mismatch),
+        ("build", "admin build failed"),
+        ("swapped", "native artifact digest mismatch"),
+        ("staged", "native artifact digest mismatch"),
+        ("changed", "release library changed during packaging"),
+    ] {
+        let run = build.env("FAULT", fault).output().unwrap();
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert_eq!(run.status.code(), Some(1), "{fault}: {stderr}");
+        assert!(stderr.contains(diagnostic), "{fault}: {stderr}");
+        assert!(
+            !root
+                .join("apps/admin/.next/server/superadmin.native.spdx.json")
+                .exists()
+        );
+    }
+    let stage = build.env("FAULT", "").output().unwrap();
+    assert!(
+        stage.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stage.stderr)
+    );
     let run = command.output().unwrap();
     assert!(
         run.status.success(),
@@ -168,12 +229,72 @@ printf '%s' "$CATALOG" > "$SBOM_REPO_ROOT/security/sbom/superadmin.cdx.json"
     assert!(root.join(".security-tools/bin/syft").is_file());
     assert!(!root.join("tmp").exists());
     check_release(&root);
-    let mismatch = "release artifact does not match Cargo runtime graph";
+    let admin = root.join("apps/admin");
+    let mut verify = Command::new(env!("CARGO_BIN_EXE_sbom"));
+    verify
+        .envs(
+            command
+                .get_envs()
+                .filter_map(|(k, v)| v.map(|value| (k, value))),
+        )
+        .env_remove("SBOM_SCRIPT")
+        .arg("--verify-package");
+    assert!(verify.output().unwrap().status.success());
+    for (report, rows, links) in [
+        ("cdx", "components", "dependencies"),
+        ("spdx", "packages", "relationships"),
+    ] {
+        let path = admin.join(format!(".next/server/superadmin.native.{report}.json"));
+        let original = fs::read(&path).unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        let addon = data[rows]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|row| row["name"] == "superadmin.node")
+            .unwrap();
+        for field in if report == "cdx" {
+            ["hashes", "properties", "version"]
+        } else {
+            ["checksums", "sourceInfo", "packageFileName"]
+        } {
+            let mut bad = data.clone();
+            bad[rows][addon][field] = serde_json::Value::Null;
+            fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
+            assert_eq!(
+                verify.output().unwrap().status.code(),
+                Some(1),
+                "{report}: {field}"
+            );
+        }
+        let mut missing_link = data;
+        missing_link[links].as_array_mut().unwrap().clear();
+        fs::write(&path, serde_json::to_vec(&missing_link).unwrap()).unwrap();
+        assert_eq!(
+            command.output().unwrap().status.code(),
+            Some(1),
+            "{report}: {links}"
+        );
+        fs::write(&path, original).unwrap();
+    }
+    for relative in ["native/index.node", ".next/server/superadmin.node"] {
+        let file = admin.join(relative);
+        let bytes = fs::read(&file).unwrap();
+        fs::write(&file, b"different release").unwrap();
+        let run = command.output().unwrap();
+        assert_eq!(run.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&run.stderr).contains("native artifact digest mismatch"));
+        fs::write(&file, bytes).unwrap();
+    }
+    let replaced = command.env("FAULT", "replace").output().unwrap();
+    assert_eq!(replaced.status.code(), Some(1), "late addon replacement");
+    assert!(String::from_utf8_lossy(&replaced.stderr).contains("native artifact digest mismatch"));
+    assert!(!String::from_utf8_lossy(&replaced.stdout).contains("SBOMs written"));
+    let addon = admin.join(".next/server/superadmin.node");
+    assert_eq!(fs::read(&addon).unwrap(), b"new build");
+    fs::copy(admin.join("native/index.node"), &addon).unwrap();
+    assert!(command.env("FAULT", "").output().unwrap().status.success());
     for (fault, diagnostic) in [
-        ("depth", "invalid Cargo dependency tree"),
-        ("missing", mismatch),
-        ("feature", mismatch),
-        ("stale", mismatch),
         ("digest", "native artifact digest mismatch"),
         ("malformed", "invalid SHA-256"),
         ("cdx", "missing application reference"),
@@ -186,11 +307,36 @@ printf '%s' "$CATALOG" > "$SBOM_REPO_ROOT/security/sbom/superadmin.cdx.json"
         assert!(!String::from_utf8_lossy(&run.stdout).contains("SBOMs written"));
     }
     command.env("FAULT", "");
+    let production = root.join("production");
+    fs::create_dir_all(production.join("node_modules")).unwrap();
+    fs::write(
+        production.join("node_modules/.modules.yaml"),
+        "  devDependencies: false\n",
+    )
+    .unwrap();
+    fs::write(root.join("pnpm-lock.yaml"), "locked").unwrap();
+    fs::write(production.join("pnpm-lock.yaml"), "different").unwrap();
+    command.env("SBOM_PRODUCTION_ROOT", &production);
+    let incompatible = command.output().unwrap();
+    assert_eq!(incompatible.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&incompatible.stderr).contains("production lockfile differs"));
+    fs::write(production.join("pnpm-lock.yaml"), "locked").unwrap();
+    assert!(command.output().unwrap().status.success());
+    command.env_remove("SBOM_PRODUCTION_ROOT");
     for invalid in ["{", r#"{"components":[{}]}"#] {
         let run = command.env("CATALOG", invalid).output().unwrap();
         assert_eq!(run.status.code(), Some(1));
         assert!(run.stdout.is_empty());
     }
+    let reports = admin.join(".next/server");
+    let cdx = reports.join("superadmin.native.cdx.json");
+    let spdx = reports.join("superadmin.native.spdx.json");
+    fs::remove_file(&spdx).unwrap();
+    fs::hard_link(&cdx, &spdx).unwrap();
+    let overwritten = build.output().unwrap();
+    assert_eq!(overwritten.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&overwritten.stderr).contains("missing application reference"));
+    assert!(!String::from_utf8_lossy(&overwritten.stdout).contains("Packaged "));
     fs::remove_dir_all(&root).unwrap();
 }
 

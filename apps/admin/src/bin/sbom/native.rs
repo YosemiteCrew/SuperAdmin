@@ -9,6 +9,15 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const ADDON: &str = ".next/server/superadmin.node";
+const STAGED: &str = "native/index.node";
+const REPORTS: [(Format, &str); 2] = [
+    (Cyclone, ".next/server/superadmin.native.cdx.json"),
+    (Spdx, ".next/server/superadmin.native.spdx.json"),
+];
+
+fn library(dir: &Path) -> PathBuf {
+    dir.join(format!("libsuperadmin{}", env::consts::DLL_SUFFIX))
+}
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct Package {
@@ -71,6 +80,10 @@ fn output(cmd: &mut Command) -> Result<String> {
 }
 
 fn digest(path: &Path) -> Result<String> {
+    let file = fs::symlink_metadata(path)?;
+    if !file.is_file() || file.len() == 0 {
+        return Err("expected a nonempty native artifact".into());
+    }
     let hash = match Command::new("sha256sum").arg(path).output() {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             output(Command::new("shasum").args(["-a", "256"]).arg(path))?
@@ -105,25 +118,20 @@ struct Inventory {
     hash: String,
 }
 
-fn build(admin: &Path, dir: &Path) -> Result<Inventory> {
+fn cargo(admin: &Path, target: &str, action: &str) -> Command {
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(admin)
+        .args([action, "--locked", "--features", "node", "--target", target]);
+    cmd
+}
+
+fn resolve(admin: &Path) -> Result<Inventory> {
     let target = output(Command::new("rustc").current_dir(admin).arg("-vV"))?
         .lines()
         .find_map(|s| s.strip_prefix("host: "))
         .ok_or("missing Rust host")?
         .to_owned();
-    let cargo = |action: &str| {
-        let mut cmd = Command::new("cargo");
-        cmd.current_dir(admin).args([
-            action,
-            "--locked",
-            "--features",
-            "node",
-            "--target",
-            &target,
-        ]);
-        cmd
-    };
-    let (root, graph) = graph(&output(cargo("tree").args([
+    let (root, graph) = graph(&output(cargo(admin, &target, "tree").args([
         "--edges",
         "normal,no-proc-macro",
         "--prefix",
@@ -134,8 +142,49 @@ fn build(admin: &Path, dir: &Path) -> Result<Inventory> {
         "--color",
         "never",
     ]))?)?;
+    Ok(Inventory {
+        root,
+        graph,
+        target,
+        hash: String::new(),
+    })
+}
+
+impl Inventory {
+    fn check_reports(&self, admin: &Path) -> Result<()> {
+        for (format, path) in REPORTS {
+            let doc: Value = serde_json::from_slice(&fs::read(admin.join(path))?)?;
+            format.verify(&doc, self)?;
+        }
+        Ok(())
+    }
+
+    fn check(&self, admin: &Path) -> Result<()> {
+        for file in [admin.join(STAGED), admin.join(ADDON)] {
+            if digest(&file)? != self.hash {
+                return Err("native artifact digest mismatch".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn build_admin(admin: &Path) -> Result<()> {
+    let admin = admin.canonicalize()?;
+    let mut inv = resolve(&admin)?;
+    let target = &inv.target;
+    let root = &inv.root;
+    let output_dir = admin.join("target/packaged");
+    fs::create_dir_all(&output_dir)?;
+    let scratch = output_dir.join(format!(
+        "build-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    ));
+    fs::create_dir(&scratch)?;
+    let dir = Build(scratch);
     let messages = output(
-        cargo("build")
+        cargo(&admin, target, "build")
             .args([
                 "--release",
                 "--lib",
@@ -144,10 +193,10 @@ fn build(admin: &Path, dir: &Path) -> Result<Inventory> {
                 "--message-format=json-render-diagnostics",
                 "--target-dir",
             ])
-            .arg(dir),
+            .arg(&dir.0),
     )?;
-    let release = dir.join(&target).join("release");
-    let library = release.join(format!("libsuperadmin{}", env::consts::DLL_SUFFIX));
+    let release = dir.0.join(target).join("release");
+    let compiled = library(&release);
     let mut built = BTreeSet::new();
     let mut found = false;
     for line in messages.lines() {
@@ -158,7 +207,7 @@ fn build(admin: &Path, dir: &Path) -> Result<Inventory> {
         let files = msg["filenames"]
             .as_array()
             .ok_or("missing artifact paths")?;
-        if files.contains(&json!(library))
+        if files.contains(&json!(compiled))
             && msg["target"]["name"] == root.name
             && msg["package_id"].as_str().is_some_and(|s| {
                 s.ends_with(&format!("#{}@{}", root.name, root.version))
@@ -188,24 +237,45 @@ fn build(admin: &Path, dir: &Path) -> Result<Inventory> {
             built.insert(id.to_owned());
         }
     }
-    let resolved = graph
+    let resolved = inv
+        .graph
         .keys()
-        .filter(|p| *p != &root)
+        .filter(|p| *p != root)
         .map(|p| format!("{}@{}", p.name, p.version))
         .collect();
-    if !found || built != resolved || fs::metadata(&library)?.len() == 0 {
+    if !found || built != resolved {
         return Err("release artifact does not match Cargo runtime graph".into());
     }
-    let hash = digest(&library)?;
-    let packaged = dir.join(ADDON);
-    fs::create_dir_all(packaged.parent().unwrap())?;
-    fs::copy(library, packaged)?;
-    Ok(Inventory {
-        root,
-        graph,
-        target,
-        hash,
-    })
+    let retained = library(&output_dir);
+    inv.hash = digest(&compiled)?;
+    fs::rename(compiled, &retained)?;
+    let staged = admin.join(STAGED);
+    fs::create_dir_all(admin.join("native"))?;
+    let candidate = dir.0.join("index.node");
+    fs::copy(&retained, &candidate)?;
+    fs::rename(candidate, staged)?;
+    drop(dir);
+    if !Command::new("next")
+        .current_dir(&admin)
+        .args(["build", "--webpack"])
+        .status()?
+        .success()
+    {
+        return Err("admin build failed".into());
+    }
+    inv.check(&admin)?;
+    if digest(&retained)? != inv.hash {
+        return Err("release library changed during packaging".into());
+    }
+    let created = output(Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]))?;
+    for (format, path) in REPORTS {
+        let mut doc = format.native_report(&inv, created.trim());
+        format.merge(&mut doc, &inv)?;
+        fs::write(admin.join(path), serde_json::to_vec(&doc)?)?;
+    }
+    inv.check_reports(&admin)?;
+    println!("Packaged {} {} SHA-256 {}", ADDON, inv.target, inv.hash);
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -225,6 +295,25 @@ fn array<'a>(doc: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value>> {
 }
 
 impl Format {
+    fn native_report(self, inv: &Inventory, created: &str) -> Value {
+        match self {
+            Cyclone => json!({
+                "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
+                "metadata": {"timestamp":created, "component":{"type":"application",
+                    "bom-ref":"admin","name":"superadmin","version":inv.root.version}}
+            }),
+            Spdx => json!({
+                "spdxVersion":"SPDX-2.3", "SPDXID":"SPDXRef-DOCUMENT", "dataLicense":"CC0-1.0",
+                "name":"superadmin-native", "documentDescribes":["SPDXRef-admin"],
+                "documentNamespace":format!("urn:superadmin:native:{}:{}",inv.hash,created),
+                "creationInfo":{"created":created,"creators":["Tool: superadmin"]},
+                "packages":[{"SPDXID":"SPDXRef-admin","name":"superadmin","versionInfo":inv.root.version,
+                    "downloadLocation":"NOASSERTION","filesAnalyzed":false,
+                    "licenseConcluded":"NOASSERTION","licenseDeclared":"NOASSERTION","copyrightText":"NOASSERTION"}]
+            }),
+        }
+    }
+
     fn application(self, doc: &Value) -> Result<String> {
         let id = match self {
             Cyclone => doc.pointer("/metadata/component/bom-ref"),
@@ -421,24 +510,27 @@ impl Format {
     }
 }
 
+fn packaged(admin: &Path) -> Result<Inventory> {
+    let mut inv = resolve(admin)?;
+    inv.hash = digest(&library(&admin.join("target/packaged")))?;
+    inv.check(admin)?;
+    inv.check_reports(admin)?;
+    Ok(inv)
+}
+
+pub(super) fn verify_package(admin: &Path) -> Result<()> {
+    packaged(admin).map(|_| ())
+}
+
 pub(super) fn include(admin: &Path, cdx: &Path, spdx: &Path) -> Result<()> {
-    let path = env::temp_dir().canonicalize()?.join(format!(
-        "sbom-{}-{}",
-        std::process::id(),
-        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
-    ));
-    fs::create_dir(&path)?;
-    let dir = Build(path);
-    let inv = build(admin, &dir.0)?;
+    let inv = packaged(admin)?;
     let reports = [(Cyclone, cdx), (Spdx, spdx)];
     for (format, path) in reports {
         let mut doc = serde_json::from_slice(&fs::read(path)?)?;
         format.merge(&mut doc, &inv)?;
         fs::write(path, serde_json::to_vec(&doc)?)?;
     }
-    if digest(&dir.0.join(ADDON))? != inv.hash {
-        return Err("native artifact digest mismatch".into());
-    }
+    inv.check(admin)?;
     for (format, path) in reports {
         format.verify(&serde_json::from_slice(&fs::read(path)?)?, &inv)?;
     }

@@ -96,6 +96,7 @@ applications:
               done
               echo "OK: required runtime vars present"
             - (cd ../.. && pnpm run build --filter admin)
+            - cargo run --locked --bin sbom -- --verify-package
             - cargo run --locked --bin check-package -- "$(command -v node)" --routes
             # Start the built app and require /api/health to report the database
             # as up before the build is accepted. It runs a read-only query and

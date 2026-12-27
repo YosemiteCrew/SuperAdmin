@@ -23,6 +23,7 @@
         ".vercel/**",
         "dist/**",
         "native/index.node",
+        "target/packaged/**",
         ".next/**",
         "!.next/cache/**",
         "storybook-static/**"

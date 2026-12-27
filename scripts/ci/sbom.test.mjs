@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,7 +17,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 
 const SCRIPT = path.join(import.meta.dirname, 'sbom.sh');
@@ -141,11 +142,61 @@ test('a node_modules with devDependencies is refused before anything is cataloge
   assert.equal(existsSync(path.join(root, '.security-tools', 'syft-args')), false);
 });
 
+let releaseRoot;
+after(() => {
+  if (releaseRoot) rmSync(releaseRoot, { recursive: true, force: true });
+});
+
+function stageRelease(root) {
+  if (!releaseRoot) {
+    releaseRoot = fakeRoot();
+    const tools = path.join(releaseRoot, '.security-tools/bin');
+    writeFileSync(
+      path.join(tools, 'next'),
+      '#!/bin/sh\nset -eu\n[ "$*" = "build --webpack" ]\nmkdir -p .next/server\ncp native/index.node .next/server/superadmin.node\n',
+      { mode: 0o755 }
+    );
+    const result = spawnSync('cargo', ['run', '--locked', '--bin', 'sbom', '--', '--build-admin'], {
+      cwd: path.resolve(import.meta.dirname, '../../apps/admin'),
+      env: { ...process.env, SBOM_REPO_ROOT: releaseRoot, PATH: `${tools}:${process.env.PATH}` },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  for (const dir of ['target/packaged', 'native', '.next/server']) {
+    cpSync(path.join(releaseRoot, 'apps/admin', dir), path.join(root, 'apps/admin', dir), {
+      recursive: true,
+    });
+  }
+}
+
 function checkRelease(root, cdx, spdx) {
   const built = readFileSync(path.join(root, 'compiled'));
   const addon = path.join(root, 'superadmin.node');
   assert.deepEqual(readFileSync(addon), built);
+  assert.deepEqual(readFileSync(path.join(root, 'apps/admin/native/index.node')), built);
+  assert.deepEqual(readFileSync(path.join(root, 'apps/admin/.next/server/superadmin.node')), built);
   const digest = createHash('sha256').update(built).digest('hex');
+  const native = (format) =>
+    JSON.parse(
+      readFileSync(
+        path.join(root, 'apps/admin/.next/server/superadmin.native.' + format + '.json'),
+        'utf8'
+      )
+    );
+  const cyclone = native('cdx');
+  const software = native('spdx');
+  assert.equal(cyclone.bomFormat, 'CycloneDX');
+  assert.equal(software.spdxVersion, 'SPDX-2.3');
+  const library = (component) => component.name === 'superadmin.node';
+  assert.equal(cyclone.components.find(library).hashes[0].content, digest);
+  assert.equal(software.packages.find(library).checksums[0].checksumValue, digest);
+  for (const [parts, combined] of [
+    [cyclone.components, cdx.components],
+    [software.packages.slice(1), spdx.packages],
+  ]) {
+    assert.deepEqual(combined.slice(-parts.length), parts);
+  }
   assert.equal(typeof createRequire(import.meta.url)(addon).publicHealth, 'function');
 
   const target = spawnSync('rustc', ['-vV'], {
@@ -213,6 +264,7 @@ function checkRelease(root, cdx, spdx) {
 test('a production install writes both formats for the deployed commit', (t) => {
   const root = fakeRoot();
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  stageRelease(root);
   const bin = path.join(root, '.security-tools', 'bin');
   writeFileSync(
     path.join(bin, 'sha256sum'),
@@ -257,6 +309,7 @@ exec shasum -a 256 "$@"
 test('a scoped runtime dependency encoded as group and name still counts', (t) => {
   const root = fakeRoot();
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  stageRelease(root);
   const FAKE_CDX = JSON.stringify({
     metadata: { component: { 'bom-ref': 'app' } },
     components: [
@@ -301,6 +354,7 @@ test('an SBOM with no components fails and lists every runtime dependency', (t) 
 test('syft at the pinned version is used as is, with no download', (t) => {
   const root = fakeRoot();
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  stageRelease(root);
   const { status, output } = run(root);
   assert.equal(status, 0, output);
   assert.doesNotMatch(output, /installing syft|curl was called/);

@@ -132,11 +132,19 @@ fn verify_installer_before_use() {
 fn release_package_before_startup() {
     let release = lines(RELEASE);
     let build = position(&release, BUILD);
+    let reports = position(
+        &release,
+        "- cargo run --locked --bin sbom -- --verify-package",
+    );
     let gate = position(&release, &format!("- {PACKAGE}"));
     let start = unique(&release, "server startup", |line| {
         line.starts_with(r#"node "$NEXT_BIN" start "#)
     });
-    assert!(build < gate, "check release package after build");
+    assert!(build < reports, "verify dependency reports after build");
+    assert!(
+        reports < gate,
+        "verify dependency reports before checking routes"
+    );
     assert!(gate < start, "check release package before startup");
 }
 
@@ -165,8 +173,8 @@ fn ci_package_after_build() {
         [
             "        working-directory: apps/admin",
             "        run: |",
-            "          sha256sum target/release/libsuperadmin.so native/index.node .next/server/superadmin.node",
-            "          cmp target/release/libsuperadmin.so native/index.node",
+            "          sha256sum target/packaged/libsuperadmin.so native/index.node .next/server/superadmin.node",
+            "          cmp target/packaged/libsuperadmin.so native/index.node",
             "          cmp native/index.node .next/server/superadmin.node",
             &format!("          {PACKAGE}"),
         ],

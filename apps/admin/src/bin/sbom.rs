@@ -302,11 +302,6 @@ fn prefixed(prefix: &str, path: &Path) -> OsString {
 }
 
 fn generate() -> Outcome<()> {
-    if env::args_os().nth(1).is_some() {
-        let script = env::var_os("SBOM_SCRIPT").unwrap_or_else(|| "scripts/ci/sbom.sh".into());
-        eprintln!("usage: {} (no arguments)", script.to_string_lossy());
-        return Err(2);
-    }
     let root = env::var_os("SBOM_REPO_ROOT")
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
@@ -317,8 +312,31 @@ fn generate() -> Outcome<()> {
                 .unwrap()
                 .to_owned()
         });
+    if env::var_os("SBOM_SCRIPT").is_none() {
+        let admin = root.join("apps/admin");
+        if env::args_os().skip(1).eq(["--build-admin"]) {
+            return native::build_admin(&admin).map_err(fail);
+        }
+        if env::args_os().skip(1).eq(["--verify-package"]) {
+            return native::verify_package(&admin).map_err(fail);
+        }
+    }
+    if env::args_os().nth(1).is_some() {
+        let script = env::var_os("SBOM_SCRIPT").unwrap_or_else(|| "scripts/ci/sbom.sh".into());
+        eprintln!("usage: {} (no arguments)", script.to_string_lossy());
+        return Err(2);
+    }
     let version = source_version(&root);
-    let modules = root.join("node_modules/.modules.yaml");
+    let production = env::var_os("SBOM_PRODUCTION_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.clone());
+    if production != root
+        && fs::read(production.join("pnpm-lock.yaml")).map_err(fail)?
+            != fs::read(root.join("pnpm-lock.yaml")).map_err(fail)?
+    {
+        return Err(fail("production lockfile differs from the release"));
+    }
+    let modules = production.join("node_modules/.modules.yaml");
     if !modules.is_file() {
         eprintln!(
             "node_modules missing - run pnpm install --frozen-lockfile --prod --ignore-scripts first"
@@ -347,7 +365,7 @@ fn generate() -> Outcome<()> {
     run(tools
         .command("syft")
         .arg("scan")
-        .arg(prefixed("dir:", &root))
+        .arg(prefixed("dir:", &production))
         .args([
             "--override-default-catalogers",
             "javascript-package-cataloger",

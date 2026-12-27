@@ -6,7 +6,7 @@
     "predev": "node ./scripts/clean-dev-cache.mjs",
     "dev": "pnpm run native && next dev --turbopack",
     "dev:clean": "rm -rf .next .turbo && pnpm run native && next dev --turbopack",
-    "build": "pnpm run native --release && next build --webpack",
+    "build": "cargo run --locked --bin sbom -- --build-admin",
     "start": "next start",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "type-check": "tsc --noEmit",

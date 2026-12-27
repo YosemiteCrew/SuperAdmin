@@ -74,6 +74,7 @@ jobs:
             scripts/ci/admin_e2e_workflow.rs
             scripts/ci/deployed_commit_workflow.rs
             scripts/ci/build_order.rs
+            scripts/ci/package_sequence.rs
             scripts/ci/model_coverage.rs
             scripts/ci/dashboard_pages.rs
           )
@@ -167,8 +168,8 @@ jobs:
       - name: Check packaged submissions and downloads
         working-directory: apps/admin
         run: |
-          sha256sum target/release/libsuperadmin.so native/index.node .next/server/superadmin.node
-          cmp target/release/libsuperadmin.so native/index.node
+          sha256sum target/packaged/libsuperadmin.so native/index.node .next/server/superadmin.node
+          cmp target/packaged/libsuperadmin.so native/index.node
           cmp native/index.node .next/server/superadmin.node
           cargo run --locked --bin check-package -- "$(command -v node)" --routes
 
