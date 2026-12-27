@@ -67,6 +67,13 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
 
+      - name: Check browser test outcomes
+        run: |
+          set -euo pipefail
+          rustfmt --edition 2024 --check scripts/ci/admin_e2e_workflow.rs
+          rustc --edition 2024 --test -D warnings scripts/ci/admin_e2e_workflow.rs -o "$RUNNER_TEMP/admin-e2e-workflow"
+          "$RUNNER_TEMP/admin-e2e-workflow" --test-threads=1
+
       - name: Check shared data types
         working-directory: apps/admin
         env:
