@@ -8,13 +8,12 @@ import { AuditTimeline } from '@/app/features/audit/AuditTimeline';
 import { getRecentAuditEvents } from '@/app/features/audit/store';
 import { approvalQueue } from '@/app/features/organizations/approvals';
 import { loadOrganizations } from '@/app/features/organizations/load';
-import { describeRecipeId } from '@/app/features/users/filter';
+import { describeLoginMethods } from '@/app/features/users/filter';
 import {
   dashboardApprovals,
   dashboardFetch,
   dashboardInitials,
   dashboardLatest,
-  dashboardMethods,
   dashboardRelative,
   dashboardSampleHint,
   dashboardSignups,
@@ -151,10 +150,7 @@ export default async function DashboardPage() {
                 <tbody>
                   {recent.map((user) => {
                     const primaryEmail = user.emails[0] ?? plan.missingEmail;
-                    const ids = user.loginMethods.map((method) => method.recipeId);
-                    const methods = dashboardMethods(ids)
-                      .map((index) => describeRecipeId(ids[index]))
-                      .join(', ');
+                    const methods = describeLoginMethods(user.loginMethods).join(', ');
                     const tone = AVATAR_TONES[dashboardTone(user.id)];
                     return (
                       <tr

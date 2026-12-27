@@ -65,6 +65,26 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Review queue →')).toBeInTheDocument();
   });
 
+  it('keeps the first occurrence of each sign-in method in recent signups', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [
+        {
+          id: 'u-1',
+          emails: ['user@example.com'],
+          loginMethods: ['thirdparty', 'webauthn', 'thirdparty'].map((recipeId) => ({ recipeId })),
+          tenantIds: ['public'],
+          timeJoined: 1_700_000_000_000,
+        },
+      ],
+      nextPaginationToken: undefined,
+    });
+
+    const mod = await import('@/app/(routes)/(dashboard)/dashboard/page');
+    render(await mod.default());
+
+    expect(screen.getByText('Social sign-in, webauthn')).toBeInTheDocument();
+  });
+
   it('names sign-in methods in words and prints an old signup date once per place', async () => {
     const timeJoined = 1_700_000_000_000;
     getUsersNewestFirstMock.mockResolvedValue({

@@ -13,7 +13,7 @@ import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
 import { AuditTimeline } from '@/app/features/audit/AuditTimeline';
 import { getAuditEventsForTarget } from '@/app/features/audit/store';
 import { hasVerifiedBootstrapEmail } from '@/app/features/users/bootstrap';
-import { describeRecipeId } from '@/app/features/users/filter';
+import { describeLoginMethods } from '@/app/features/users/filter';
 import { userDetailDisplay } from '@/app/lib/native';
 
 import { DeleteUserButton } from '../DeleteUserButton';
@@ -216,9 +216,7 @@ export default async function UserDetailPage({
   const { lastSignInAt, disabledAt } = accountMeta;
 
   const primaryEmail = user.emails[0] ?? '—';
-  const methods = Array.from(new Set(user.loginMethods.map((m) => m.recipeId))).map(
-    describeRecipeId
-  );
+  const methods = describeLoginMethods(user.loginMethods);
   const verifiedDeviceCount = totpDevices.filter((device) => device.verified).length;
   const isBootstrapAdmin = hasVerifiedBootstrapEmail(user);
   const isSelf = callerId === user.id;

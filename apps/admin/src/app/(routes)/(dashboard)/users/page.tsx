@@ -11,7 +11,7 @@ import {
   USER_TYPE_FILTERS,
   USER_TYPE_META,
   type UserTypeFilter,
-  describeRecipeId,
+  describeLoginMethods,
   parseUserTypeFilter,
   recipeIdsForUserType,
 } from '@/app/features/users/filter';
@@ -128,9 +128,7 @@ export default async function UsersPage({
       }
       const id = user.id;
       const extraEmailCount = Math.max(user.emails.length - 1, 0);
-      const methods = Array.from(new Set(user.loginMethods.map((m) => m.recipeId)))
-        .map(describeRecipeId)
-        .join(', ');
+      const methods = describeLoginMethods(user.loginMethods).join(', ');
       const tenants = user.tenantIds.join(', ') || DEFAULT_TENANT;
       const displayId = user.id;
       const { truncateAt, joined, title } = userRowDisplay(displayId.length, Boolean(lastSignInAt));

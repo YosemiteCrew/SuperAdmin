@@ -287,6 +287,17 @@ describe('UserDetailPage login methods', () => {
     expect(screen.queryByText(/emailpassword/)).not.toBeInTheDocument();
   });
 
+  it('shows each method once in first-seen order on the account', async () => {
+    const ids = ['constructor', 'thirdparty', 'emailpassword', 'thirdparty', 'constructor'];
+    getUserMock.mockResolvedValue(
+      makeUser({ loginMethods: ids.map((recipeId) => ({ recipeId })) })
+    );
+
+    await renderPage();
+
+    expect(screen.getByText('constructor, Social sign-in, Email and password')).toBeInTheDocument();
+  });
+
   it('shows a recipe it does not know as its raw id', async () => {
     getUserMock.mockResolvedValue(makeUser({ loginMethods: [{ recipeId: 'webauthn' }] }));
 

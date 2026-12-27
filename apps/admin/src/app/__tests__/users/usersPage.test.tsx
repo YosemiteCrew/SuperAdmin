@@ -82,6 +82,17 @@ describe('UsersPage', () => {
     expect(screen.queryByText(/emailpassword/)).not.toBeInTheDocument();
   });
 
+  it('groups by the original method before displaying matching labels', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [user(['passwordless', 'thirdparty', 'passwordless', 'Social sign-in'])],
+      nextPaginationToken: undefined,
+    });
+
+    await renderPage();
+
+    expect(screen.getByText('One-time code, Social sign-in, Social sign-in')).toBeInTheDocument();
+  });
+
   it('labels the join time as such when no sign-in has been recorded', async () => {
     getUsersNewestFirstMock.mockResolvedValue({
       users: [user(['emailpassword'])],

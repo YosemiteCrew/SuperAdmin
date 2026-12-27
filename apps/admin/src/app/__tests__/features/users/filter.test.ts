@@ -3,11 +3,29 @@ import {
   RECIPE_ID_LABELS,
   USER_TYPE_FILTERS,
   USER_TYPE_META,
+  describeLoginMethods,
   describeRecipeId,
   isMobileAppUser,
   parseUserTypeFilter,
   recipeIdsForUserType,
 } from '@/app/features/users/filter';
+
+describe('describeLoginMethods', () => {
+  it('distinguishes accounts without methods from an empty method name', () => {
+    expect(describeLoginMethods([])).toEqual([]);
+    expect(describeLoginMethods([{ recipeId: '' }])).toEqual(['']);
+  });
+
+  it('keeps distinct unknown identifiers even when their text looks identical', () => {
+    const ids = ['\ud800', '\ud801', '\ud800', 'é', 'e\u0301'];
+    expect(describeLoginMethods(ids.map((recipeId) => ({ recipeId })))).toEqual([
+      '\ud800',
+      '\ud801',
+      'é',
+      'e\u0301',
+    ]);
+  });
+});
 
 describe('parseUserTypeFilter', () => {
   it.each(USER_TYPE_FILTERS)('accepts the known filter %s', (filter) => {

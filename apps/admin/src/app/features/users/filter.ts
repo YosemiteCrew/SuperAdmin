@@ -1,5 +1,5 @@
 import directory from './directory-labels.json';
-import { userFilter, userMethods } from '@/app/lib/native';
+import { dashboardMethods, userFilter, userMethods } from '@/app/lib/native';
 import { displayLabel } from '@/app/lib/utils';
 
 export { isMobileAppUser } from '@/app/lib/native';
@@ -42,6 +42,11 @@ export const RECIPE_ID_LABELS: Readonly<Record<string, string>> = directory.reci
 
 export function describeRecipeId(recipeId: string): string {
   return displayLabel(RECIPE_ID_LABELS, recipeId);
+}
+
+export function describeLoginMethods(methods: readonly { recipeId: string }[]): string[] {
+  const ids = methods.map((method) => method.recipeId);
+  return dashboardMethods(ids).map((index) => describeRecipeId(ids[index]));
 }
 
 export function parseUserTypeFilter(value: string | undefined): UserTypeFilter {
