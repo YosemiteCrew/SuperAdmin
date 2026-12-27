@@ -8,6 +8,7 @@ import {
   consentFill,
   consentLayout,
   consentWrites,
+  inboxCursor,
   inboxFallback,
   inboxTake,
   ledgerHistoryEntry,
@@ -167,15 +168,15 @@ function parseConsentCursor(value: string | undefined): ConsentCursor | undefine
       !('updatedAt' in parsed) ||
       !('id' in parsed) ||
       typeof parsed.updatedAt !== 'number' ||
-      !Number.isFinite(parsed.updatedAt) ||
-      typeof parsed.id !== 'string' ||
-      parsed.id.length === 0
+      !Number.isFinite(parsed.updatedAt)
     ) {
       return undefined;
     }
 
+    const id = inboxCursor(parsed.id);
+    if (id === undefined) return undefined;
     const updatedAt = new Date(parsed.updatedAt);
-    return Number.isNaN(updatedAt.getTime()) ? undefined : { updatedAt, id: parsed.id };
+    return Number.isNaN(updatedAt.getTime()) ? undefined : { updatedAt, id };
   } catch {
     return undefined;
   }

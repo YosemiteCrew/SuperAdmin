@@ -1,4 +1,8 @@
 jest.mock('server-only', () => ({}));
+jest.mock('@/app/lib/native', () => {
+  const native = jest.requireActual<typeof import('@/app/lib/native')>('@/app/lib/native');
+  return { ...native, inboxCursor: jest.fn(native.inboxCursor) };
+});
 jest.mock('@superadmin/database', () => ({
   prisma: {
     consentSubject: {
@@ -20,7 +24,7 @@ import {
   isConsentCategory,
   isConsentSource,
 } from '@/app/features/consent/types';
-import { consentLayout } from '@/app/lib/native';
+import { consentLayout, inboxCursor } from '@/app/lib/native';
 
 const mockUpsert = prisma.consentSubject.upsert as jest.Mock;
 const mockSubjUpdateMany = prisma.consentSubject.updateMany as jest.Mock;
@@ -369,6 +373,40 @@ describe('listConsentSubjects', () => {
     await listConsentSubjects({ search: 'clinic' });
     const where = mockSubjFind.mock.calls[0][0].where;
     expect(where.AND[0].OR).toBeDefined();
+  });
+
+  it('keeps the search and reads only the first page when the cursor ID is rejected', async () => {
+    jest.mocked(inboxCursor).mockReturnValueOnce(undefined);
+    await listConsentSubjects({ search: ' clinic ', cursor: cursorFor(new Date(0), 'old') });
+
+    expect(mockSubjFind).toHaveBeenCalledTimes(1);
+    expect(mockSubjFind.mock.calls[0][0].where).toEqual({
+      AND: [
+        {
+          OR: [
+            { email: { contains: 'clinic', mode: 'insensitive' } },
+            { consentId: { contains: 'clinic' } },
+          ],
+        },
+        {},
+      ],
+    });
+  });
+
+  it.each([
+    [-8640000000000000, '  '],
+    [8640000000000000, 'e\u0301'],
+    [0, '\uD800'],
+    [-1, '\uDC00'],
+  ] as const)('keeps the exact tie breaker at %i milliseconds', async (time, id) => {
+    const updatedAt = new Date(time);
+    mockSubjFind.mockResolvedValueOnce([subject('previous')]);
+
+    await listConsentSubjects({ cursor: cursorFor(updatedAt, id) });
+
+    expect(mockSubjFind.mock.calls[0][0].where.AND[1]).toEqual({
+      OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: id } }],
+    });
   });
 
   it('pages from encoded sort values without a row cursor or skip', async () => {
