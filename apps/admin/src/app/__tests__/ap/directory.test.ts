@@ -68,6 +68,8 @@ const allow = () => auth.mockResolvedValue({ ok: true, claims: { ...CLAIMS } } a
 
 beforeEach(() => {
   jest.clearAllMocks();
+  licenses.findMany.mockReset();
+  listing.findMany.mockReset();
   __resetForTest();
   allow();
   licenses.findMany.mockResolvedValue([{ orgId: 'org_test' }]);
@@ -114,6 +116,93 @@ describe('GET /api/directory', () => {
     expect(listing.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { listed: true, orgId: { in: ['org_valid'] } } })
     );
+  });
+
+  it('uses the exact observation time and selects only the ordered display fields', async () => {
+    const now = new Date('2026-03-29T01:00:00.001Z');
+    const ids = ['one', '二/+?&', 'third'];
+    licenses.findMany.mockResolvedValueOnce(ids.map((orgId) => ({ orgId })));
+    listing.findMany.mockResolvedValueOnce([]);
+    jest.useFakeTimers({ now });
+    try {
+      await GET(request());
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(licenses.findMany).toHaveBeenCalledWith({
+      where: { revokedAt: null, expiresAt: { gt: now } },
+      select: { orgId: true },
+      distinct: ['orgId'],
+    });
+    expect(listing.findMany).toHaveBeenCalledWith({
+      where: { listed: true, orgId: { in: ids } },
+      select: { actorUri: true, orgName: true, instanceHost: true, handle: true },
+      orderBy: { orgName: 'asc' },
+    });
+  });
+
+  it('keeps an empty eligible set as an explicit listing filter', async () => {
+    licenses.findMany.mockResolvedValueOnce([]);
+    listing.findMany.mockResolvedValueOnce([]);
+    const response = await GET(request());
+    expect(listing.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { listed: true, orgId: { in: [] } } })
+    );
+    expect(await response.text()).toBe('{"clinics":[]}');
+  });
+
+  it('keeps the original order of clinics with matching names and the private response lifetime', async () => {
+    licenses.findMany.mockResolvedValueOnce([{ orgId: 'z' }, { orgId: 'a' }]);
+    const rows = ['z', 'a'].map((name) => ({
+      actorUri: 'https://' + name + '.example.test/ap',
+      orgName: 'Café "North" 🐾',
+      instanceHost: name + '.example.test',
+      handle: '@clinic@' + name + '.example.test',
+    }));
+    listing.findMany.mockResolvedValueOnce(rows);
+    const response = await GET(request());
+    expect(await response.text()).toBe(JSON.stringify({ clinics: rows }));
+    expect(response.headers.get('Cache-Control')).toBe('private, max-age=60');
+  });
+
+  it('keeps overlapping reads independent when the first list arrives last', async () => {
+    const first = Promise.withResolvers<{ orgId: string }[]>();
+    const started = Promise.withResolvers<void>();
+    licenses.findMany
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return first.promise;
+      })
+      .mockResolvedValueOnce([{ orgId: 'second' }]);
+    listing.findMany.mockResolvedValue([]);
+    const pending = GET(request());
+    try {
+      await started.promise;
+      expect(listing.findMany).not.toHaveBeenCalled();
+      await GET(request());
+    } finally {
+      first.resolve([{ orgId: 'first' }]);
+      await pending;
+    }
+    expect(listing.findMany.mock.calls.map(([query]) => query.where.orgId.in)).toEqual([
+      ['second'],
+      ['first'],
+    ]);
+  });
+
+  it('propagates unavailable license data before reading listings', async () => {
+    const failure = new Error('Eligibility read unavailable');
+    licenses.findMany.mockRejectedValueOnce(failure);
+    await expect(GET(request())).rejects.toBe(failure);
+    expect(listing.findMany).not.toHaveBeenCalled();
+  });
+
+  it('does not present a failed listing read as an empty directory', async () => {
+    const failure = new Error('Listings unavailable');
+    listing.findMany.mockRejectedValueOnce(failure);
+    await expect(GET(request())).rejects.toBe(failure);
+    expect(licenses.findMany).toHaveBeenCalledTimes(1);
+    expect(listing.findMany).toHaveBeenCalledTimes(1);
   });
 
   it('returns an empty list rather than erroring when nobody is listed', async () => {
