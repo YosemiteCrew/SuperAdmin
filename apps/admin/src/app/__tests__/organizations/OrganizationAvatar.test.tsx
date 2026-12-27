@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import { IoBusinessOutline, IoCutOutline, IoHomeOutline, IoMedkitOutline } from 'react-icons/io5';
 
 import { OrganizationAvatar } from '@/app/(routes)/(dashboard)/organizations/OrganizationAvatar';
 import { organizationVisual } from '@/app/(routes)/(dashboard)/organizations/organizationVisual';
@@ -7,6 +8,42 @@ import type { BusinessType } from '@/app/features/organizations/types';
 const TYPES: BusinessType[] = ['HOSPITAL', 'GROOMER', 'BOARDER', 'BREEDER'];
 
 describe('organizationVisual', () => {
+  it('resolves each business icon once and reuses the neutral chip for new types', () => {
+    const expected = {
+      HOSPITAL: IoMedkitOutline,
+      GROOMER: IoCutOutline,
+      BOARDER: IoHomeOutline,
+      BREEDER: IoBusinessOutline,
+    };
+    for (const type of TYPES) {
+      const chip = organizationVisual(type);
+      expect(chip.Icon).toBe(expected[type]);
+      expect(organizationVisual(type)).toBe(chip);
+    }
+    const fallback = organizationVisual('OTHER' as BusinessType);
+    expect(fallback.Icon).toBe(IoBusinessOutline);
+    expect(organizationVisual('UNKNOWN' as BusinessType)).toBe(fallback);
+  });
+
+  it('rejects an unrecognized icon before rendering a directory', () => {
+    const catalog = jest.requireActual<typeof import('@/app/features/organizations/visuals.json')>(
+      '@/app/features/organizations/visuals.json'
+    );
+    jest.isolateModules(() => {
+      jest.doMock('@/app/features/organizations/visuals.json', () => ({
+        ...catalog,
+        fallback: { ...catalog.fallback, icon: 'Missing' },
+      }));
+      try {
+        expect(() =>
+          jest.requireActual('@/app/(routes)/(dashboard)/organizations/organizationVisual')
+        ).toThrow('Unknown organization icon: Missing');
+      } finally {
+        jest.dontMock('@/app/features/organizations/visuals.json');
+      }
+    });
+  });
+
   it.each(TYPES)('returns theme-token colours for %s', (type) => {
     const visual = organizationVisual(type);
     expect(visual.background).toContain('var(--');
