@@ -1,7 +1,7 @@
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    env, fmt, fs,
+    env, fs,
     hash::{BuildHasher, RandomState},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -21,7 +21,9 @@ enum Json {
 }
 
 mod members {
-    use super::*;
+    use super::Json;
+    use serde::{Deserializer, Serializer, de};
+    use std::fmt;
 
     pub fn serialize<S: Serializer>(pairs: &[(String, Json)], s: S) -> Result<S::Ok, S::Error> {
         s.collect_map(pairs.iter().map(|(k, v)| (k, v)))
@@ -183,7 +185,7 @@ fn copy_workspace(root: &Path, target: &Path) -> io::Result<()> {
     }
     for dir in ["apps", "packages"] {
         let mut entries = fs::read_dir(root.join(dir))?.collect::<io::Result<Vec<_>>>()?;
-        entries.sort_by_key(|entry| entry.file_name());
+        entries.sort_by_key(fs::DirEntry::file_name);
         for entry in entries {
             if entry.file_type()?.is_dir() {
                 let dest = target.join(dir).join(entry.file_name());
