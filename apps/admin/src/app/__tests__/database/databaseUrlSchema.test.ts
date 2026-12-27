@@ -1,6 +1,11 @@
 /**
  * @jest-environment node
  */
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
 import {
   ENV_FILES,
   REQUIRED_SCHEMA,
@@ -106,5 +111,93 @@ describe('resolveDatabaseUrl', () => {
     expect(ENV_FILES.every((file: string) => file.startsWith('/'))).toBe(true);
     expect(ENV_FILES[0].endsWith('/packages/database/.env')).toBe(true);
     expect(ENV_FILES[1].endsWith('/packages/database/prisma/.env')).toBe(true);
+  });
+});
+
+const packageDir = dirname(ENV_FILES[0]);
+const guard = join(packageDir, 'scripts', 'assert-schema.js');
+const right = url('?schema=superadmin');
+const wrong = url('?schema=public');
+const unreadable = Symbol('directory');
+
+function runGuard(rootFile?: string, schemaFile?: string | typeof unreadable, inherited?: string) {
+  const root = mkdtempSync(join(tmpdir(), 'schema-guard-'));
+  try {
+    const script = join(root, 'scripts', 'assert-schema.js');
+    const nested = join(root, 'prisma', '.env');
+    mkdirSync(dirname(script));
+    mkdirSync(dirname(nested));
+    copyFileSync(guard, script);
+    if (rootFile !== undefined) writeFileSync(join(root, '.env'), rootFile);
+    if (schemaFile === unreadable) mkdirSync(nested);
+    else if (schemaFile !== undefined) writeFileSync(nested, schemaFile);
+
+    const result = spawnSync(process.execPath, [script], {
+      cwd: dirname(script),
+      encoding: 'utf8',
+      env: {
+        NODE_ENV: 'test',
+        NODE_PATH: join(packageDir, 'node_modules'),
+        DOTENV_CONFIG_QUIET: 'true',
+        ...(inherited === undefined ? {} : { DATABASE_URL: inherited }),
+      },
+    });
+    if (result.error) throw result.error;
+    expect(result.signal).toBeNull();
+    expect(result.stdout).toBe('');
+    expect(result.stderr).not.toContain(root);
+    expect(result.stderr).not.toContain(HOST);
+    return { status: result.status, error: result.stderr.trim() };
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+}
+
+describe('migration schema check', () => {
+  const accepted = { status: 0, error: '' };
+  const rejected = { status: 1, error: expect.stringContaining('schema=public') };
+
+  it('uses the package file before the one beside the schema from a different cwd', () => {
+    expect(runGuard(`DATABASE_URL=${wrong}`, `DATABASE_URL=${right}`)).toEqual(rejected);
+  });
+
+  it('reads the file beside the schema even when the package file is missing', () => {
+    expect(runGuard(undefined, `export DATABASE_URL = "${wrong}" # comment`)).toEqual(rejected);
+  });
+
+  it('keeps the inherited value ahead of both files, including an explicit empty value', () => {
+    const local = `DATABASE_URL=${wrong}`;
+    expect(runGuard(local, local, right)).toEqual(accepted);
+    expect(runGuard(local, local, '')).toEqual(accepted);
+    expect(runGuard(undefined, undefined, wrong)).toEqual(rejected);
+  });
+
+  it('checks both files even when the inherited value selects the correct schema', () => {
+    expect(runGuard(undefined, unreadable, right)).toEqual({
+      status: 1,
+      error:
+        'Could not read the .env files to check DATABASE_URL (EISDIR).\n' +
+        'Refusing to migrate rather than assume the value is correct.',
+    });
+  });
+
+  it('uses the final assignment in one file and ignores assignment text inside quotes', () => {
+    expect(runGuard(`DATABASE_URL=${right}\r\nDATABASE_URL='${wrong}'`)).toEqual(rejected);
+    expect(runGuard(`OTHER="first\nDATABASE_URL=${right}\nlast"`, `DATABASE_URL=${wrong}`)).toEqual(
+      rejected
+    );
+  });
+
+  it('honors the first decoded schema key and ignores fragments', () => {
+    expect(runGuard(undefined, undefined, url('?%73chema=public&schema=superadmin'))).toEqual(
+      rejected
+    );
+    expect(runGuard(undefined, undefined, url('?schema=%73uperadmin&schema=public'))).toEqual(
+      accepted
+    );
+    expect(runGuard(undefined, undefined, url('#?schema=superadmin'))).toEqual({
+      status: 1,
+      error: expect.stringContaining('no schema parameter'),
+    });
   });
 });
