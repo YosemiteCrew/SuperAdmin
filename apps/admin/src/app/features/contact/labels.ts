@@ -1,3 +1,5 @@
+import labels from '../request-labels.json';
+
 import type { RequestStatus } from './store';
 
 /**
@@ -9,10 +11,7 @@ import type { RequestStatus } from './store';
  * Prisma client into a bundle that must not have it.
  */
 export const CONTACT_REQUEST_STATUS_LABELS: Readonly<Record<RequestStatus, string>> = {
-  new: 'New',
-  in_progress: 'In progress',
-  closed: 'Closed',
-  spam: 'Spam',
+  ...labels.contactStatuses,
 };
 
 /** The status in words, or the raw value if it is one this panel does not know. */

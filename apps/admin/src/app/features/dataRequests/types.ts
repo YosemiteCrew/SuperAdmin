@@ -1,12 +1,11 @@
+import labels from '../request-labels.json';
+
 export const REQUEST_TYPES = ['access', 'erasure', 'rectification', 'objection'] as const;
 export type RequestType = (typeof REQUEST_TYPES)[number];
 
 /** Display names for the four request types, shared by every surface that shows one. */
 export const REQUEST_TYPE_LABELS: Record<RequestType, string> = {
-  access: 'Access',
-  erasure: 'Erasure',
-  rectification: 'Rectification',
-  objection: 'Objection',
+  ...labels.requestTypes,
 };
 
 export const REQUEST_STATUSES = ['received', 'in_progress', 'fulfilled', 'rejected'] as const;
@@ -21,10 +20,7 @@ export type DataRequestStatus = (typeof REQUEST_STATUSES)[number];
 export const DATA_REQUEST_TYPE_LABELS: Readonly<Record<RequestType, string>> = REQUEST_TYPE_LABELS;
 
 export const DATA_REQUEST_STATUS_LABELS: Readonly<Record<DataRequestStatus, string>> = {
-  received: 'Received',
-  in_progress: 'In progress',
-  fulfilled: 'Fulfilled',
-  rejected: 'Rejected',
+  ...labels.dataStatuses,
 };
 
 /** The status in words, or the raw value if it is one this panel does not know. */

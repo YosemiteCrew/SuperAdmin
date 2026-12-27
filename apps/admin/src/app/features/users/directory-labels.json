@@ -1,0 +1,24 @@
+{
+  "filters": {
+    "all": {
+      "label": "All",
+      "hint": "Every account in the directory",
+      "noun": "users"
+    },
+    "mobile": {
+      "label": "Mobile app users",
+      "hint": "Signs in with a one-time code or a social provider",
+      "noun": "mobile app users"
+    },
+    "business": {
+      "label": "Business users",
+      "hint": "Signs in with email and password",
+      "noun": "business users"
+    }
+  },
+  "recipes": {
+    "emailpassword": "Email and password",
+    "thirdparty": "Social sign-in",
+    "passwordless": "One-time code"
+  }
+}

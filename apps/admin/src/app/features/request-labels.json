@@ -1,0 +1,20 @@
+{
+  "requestTypes": {
+    "access": "Access",
+    "erasure": "Erasure",
+    "rectification": "Rectification",
+    "objection": "Objection"
+  },
+  "dataStatuses": {
+    "received": "Received",
+    "in_progress": "In progress",
+    "fulfilled": "Fulfilled",
+    "rejected": "Rejected"
+  },
+  "contactStatuses": {
+    "new": "New",
+    "in_progress": "In progress",
+    "closed": "Closed",
+    "spam": "Spam"
+  }
+}
