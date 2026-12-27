@@ -40,8 +40,11 @@ fn campaign_draft<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
         ("body", body, draft.body),
         ("preview", body, preview),
     ] {
-        let start = cx.number(range.start as f64);
-        let end = cx.number(range.end as f64);
+        let (Ok(start), Ok(end)) = (u32::try_from(range.start), u32::try_from(range.end)) else {
+            return cx.throw_range_error("Invalid campaign text range");
+        };
+        let start = cx.number(start);
+        let end = cx.number(end);
         let text = slice.call(cx, value, [start.upcast(), end.upcast()])?;
         result.set(cx, key, text)?;
     }

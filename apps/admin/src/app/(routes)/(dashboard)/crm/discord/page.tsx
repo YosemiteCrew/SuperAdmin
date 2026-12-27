@@ -1,8 +1,7 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { createElement } from 'react';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
+import { campaignView } from '@/app/features/crm/campaignView';
 import { getDiscordConfig } from '@/app/features/crm/discord/store';
 import { discordScreen } from '@/app/lib/native';
 
@@ -16,16 +15,5 @@ export default async function DiscordPage() {
 
   const config = await getDiscordConfig();
 
-  const nodes: React.ReactElement[] = [];
-  const root = discordScreen((...args) => {
-    if (args[0] === 'DiscordSettings') return nodes.push(<DiscordSettings config={config} />) - 1;
-    if (args[0] === 'Link') {
-      const { href, className, children } = args[1];
-      return nodes.push(createElement(Link, { href, className }, children)) - 1;
-    }
-    const [tag, { className, children }, ...ids] = args;
-    const content = children === undefined ? ids.map((i) => nodes[i]) : [children];
-    return nodes.push(createElement(tag, { className }, ...content)) - 1;
-  });
-  return nodes[root];
+  return campaignView(discordScreen, () => <DiscordSettings config={config} />);
 }

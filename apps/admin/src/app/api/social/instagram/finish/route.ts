@@ -2,10 +2,9 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
 import { instagramFailure, instagramOutcomeResponse } from '@/app/features/social/apiResult';
-import { getInstagramConfig, missingInstagramEnv } from '@/app/features/social/config';
-import { isSameOrigin, withSuperAdmin } from '@/app/features/social/guard';
 import { finishReel } from '@/app/features/social/instagramPublisher';
-import { manualFinish, manualOrigin, manualStart } from '@/app/lib/native';
+import { withReelRequest } from '@/app/features/social/reelRequest';
+import { manualFinish } from '@/app/lib/native';
 
 /**
  * Publishes a container whose transcoding outran the POST that created it.
@@ -17,23 +16,7 @@ import { manualFinish, manualOrigin, manualStart } from '@/app/lib/native';
  * checked for the same reason.
  */
 export function POST(request: NextRequest): Promise<Response> {
-  const refused = manualOrigin(isSameOrigin(request));
-  if (refused) {
-    return Promise.resolve(NextResponse.json(refused.body, { status: refused.status }));
-  }
-
-  return withSuperAdmin(request, async (actor) => {
-    let config: ReturnType<typeof getInstagramConfig>;
-    const denied = manualStart(
-      'instagram',
-      () => {
-        config = getInstagramConfig();
-        return Boolean(config);
-      },
-      missingInstagramEnv
-    );
-    if (denied) return NextResponse.json(denied.body, { status: denied.status });
-
+  return withReelRequest(request, async (actor, config) => {
     let containerId: string | undefined;
     try {
       const body: unknown = await request.json();
@@ -47,7 +30,7 @@ export function POST(request: NextRequest): Promise<Response> {
 
     try {
       return instagramOutcomeResponse(
-        await finishReel(config!, { actorId: actor.userId }, containerId!)
+        await finishReel(config, { actorId: actor.userId }, containerId!)
       );
     } catch (error) {
       return instagramFailure(error);
