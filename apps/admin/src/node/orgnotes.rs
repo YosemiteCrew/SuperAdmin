@@ -1,30 +1,12 @@
-use crate::orgnotes::{self, Kind, Query, Window};
+use super::query::build;
+use crate::orgnotes::{self, Kind, Window};
 use neon::prelude::*;
-use neon::types::extract::{Json, TryIntoJs};
 
 type Item<'a> = Handle<'a, JsValue>;
 
-fn build<'a>(cx: &mut FunctionContext<'a>, query: Query<Item<'a>>) -> JsResult<'a, JsValue> {
-    match query {
-        Query::Input(value) => Ok(value),
-        Query::Fixed(value) => Ok(Json(value).try_into_js(cx)?.upcast()),
-        Query::Object(fields) => {
-            let mut props = Vec::with_capacity(fields.len());
-            for (key, value) in fields {
-                props.push((key, build(cx, value)?));
-            }
-            Ok(super::export_row(cx, props)?.upcast())
-        }
-    }
-}
-
 fn present(cx: &mut FunctionContext) -> NeonResult<bool> {
     let value = cx.argument::<JsValue>(1)?;
-    let boolean = cx.global::<JsFunction>("Boolean")?;
-    Ok(boolean
-        .call(cx, boolean, [value])?
-        .downcast_or_throw::<JsBoolean, _>(cx)?
-        .value(cx))
+    super::query::present(cx, value)
 }
 
 #[neon::export]

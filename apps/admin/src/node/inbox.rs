@@ -1,6 +1,58 @@
-use super::property;
+use super::{
+    property,
+    query::{build, present},
+};
 use crate::inbox::{self, Source};
 use neon::prelude::*;
+
+fn selected<'a>(
+    cx: &mut FunctionContext<'a>,
+    params: Handle<'a, JsObject>,
+    name: &str,
+) -> NeonResult<Option<Handle<'a, JsValue>>> {
+    let first = params.get_value(cx, name)?;
+    if present(cx, first)? {
+        Ok(Some(params.get_value(cx, name)?))
+    } else {
+        Ok(None)
+    }
+}
+
+#[neon::export]
+fn inbox_plan<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let params = cx.argument::<JsObject>(0)?;
+    let status = selected(cx, params, "status")?;
+    let cursor = selected(cx, params, "cursor")?;
+    build(cx, inbox::plan(status, cursor))
+}
+
+#[neon::export]
+fn inbox_query<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let filter = cx.argument::<JsObject>(0)?;
+    let row = cx.argument::<JsValue>(1)?;
+    let params = cx.argument::<JsObject>(2)?;
+    let edge = if !present(cx, row)? {
+        None
+    } else {
+        Some(inbox::Boundary {
+            before: property(cx, row, "createdAt")?,
+            at: property(cx, row, "createdAt")?,
+            id: params.get_value(cx, "cursor")?,
+        })
+    };
+    build(cx, inbox::page_query(filter.upcast(), edge))
+}
+
+#[neon::export]
+fn inbox_email<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let id = cx.argument::<JsValue>(0)?;
+    build(cx, inbox::email(id))
+}
+
+#[neon::export]
+fn inbox_groups<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    build(cx, inbox::group_counts())
+}
 
 #[neon::export]
 fn inbox_cursor<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {

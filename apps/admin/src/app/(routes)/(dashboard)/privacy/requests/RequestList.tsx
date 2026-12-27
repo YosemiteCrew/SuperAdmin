@@ -10,6 +10,7 @@ import {
   REQUEST_STATUSES,
   REQUEST_TYPES,
   type DataRequestStatus,
+  type RequestDeadline,
 } from '@/app/features/dataRequests/types';
 import { logDataRequestAction, updateDataRequestStatusAction } from './actions';
 import type { ActionResult } from './actions';
@@ -50,7 +51,7 @@ export interface RequestRow {
   type: string;
   status: DataRequestStatus;
   received: string;
-  deadline: { days: number; tone: 'overdue' | 'soon' | 'later' } | null;
+  deadline: RequestDeadline;
 }
 
 function DeadlineBadge({ deadline }: { readonly deadline: RequestRow['deadline'] }) {

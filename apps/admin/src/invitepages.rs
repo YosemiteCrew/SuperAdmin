@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Pending,
@@ -32,4 +32,23 @@ pub fn presentation(status: Status) -> Presentation {
         can_revoke: matches!(status, Status::Pending),
         closed_message,
     }
+}
+
+pub fn status<C, E>(
+    context: &mut C,
+    recorded: impl Fn(&mut C, &'static str) -> Result<bool, E>,
+    timing: impl FnOnce(&mut C) -> Result<(f64, f64), E>,
+) -> Result<Status, E> {
+    if recorded(context, "revokedAt")? {
+        return Ok(Status::Revoked);
+    }
+    if recorded(context, "usedAt")? {
+        return Ok(Status::Used);
+    }
+    let (now, expires_at) = timing(context)?;
+    Ok(if now > expires_at {
+        Status::Expired
+    } else {
+        Status::Pending
+    })
 }

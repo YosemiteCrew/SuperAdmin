@@ -36,3 +36,33 @@ pub fn consent(granted: bool) -> (&'static str, &'static str) {
         ("withdrawn", "text-[color:var(--danger-text)]")
     }
 }
+
+#[derive(Debug, PartialEq)]
+pub struct Deadline {
+    pub days: f64,
+    pub tone: &'static str,
+}
+
+pub fn deadline<E>(
+    status: Option<&str>,
+    now: f64,
+    mut due_at: impl FnMut() -> Result<f64, E>,
+) -> Result<Option<Deadline>, E> {
+    if !matches!(status, Some("received" | "in_progress")) {
+        return Ok(None);
+    }
+    let distance = (due_at()? - now) / 86_400_000.0;
+    let days = distance.abs().ceil().copysign(distance);
+    let deadline = if due_at()? < now {
+        Deadline {
+            days: days.abs(),
+            tone: "overdue",
+        }
+    } else {
+        Deadline {
+            days,
+            tone: if days <= 7.0 { "soon" } else { "later" },
+        }
+    };
+    Ok(Some(deadline))
+}

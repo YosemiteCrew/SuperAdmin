@@ -11,6 +11,7 @@ export const REQUEST_TYPE_LABELS: Record<RequestType, string> = {
 
 export const REQUEST_STATUSES = ['received', 'in_progress', 'fulfilled', 'rejected'] as const;
 export type DataRequestStatus = (typeof REQUEST_STATUSES)[number];
+export type RequestDeadline = { days: number; tone: 'overdue' | 'soon' | 'later' } | null;
 
 /**
  * Operator-facing words for the two data-request enums. One map per enum, here

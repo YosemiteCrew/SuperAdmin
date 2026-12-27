@@ -4,10 +4,13 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { IoShieldCheckmarkOutline, IoShieldHalfOutline } from 'react-icons/io5';
 
+import { TableAvatar, type Avatar } from '@/app/ui/components/TableAvatar';
+
 import { revokeAdminAction } from './actions';
 
 export type AdminRow = {
   id: string;
+  avatar: Avatar;
   email: string;
   displayName: string;
   lastSignInAt: number | null;
@@ -27,20 +30,6 @@ const ACTION_BTN =
 const CARD_FOOT =
   'border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]';
 
-// Same rotation the users list uses, so an account keeps a consistent feel
-// across the two screens.
-const AVATAR_PALETTE = [
-  'bg-[var(--avatar-violet-bg)] text-[color:var(--avatar-violet-ink)]',
-  'bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)]',
-  'bg-[var(--avatar-amber-bg)] text-[color:var(--avatar-amber-ink)]',
-];
-
-function avatarClassFor(seed: string): string {
-  let hash = 0;
-  for (const char of seed) hash = (hash + char.codePointAt(0)!) % 255;
-  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
-}
-
 function formatDateTime(ms: number): string {
   return new Date(ms).toLocaleString('en-US', {
     year: 'numeric',
@@ -52,23 +41,6 @@ function formatDateTime(ms: number): string {
     // same on every screen.
     timeZone: 'UTC',
   });
-}
-
-function Initials({ name, email }: { readonly name: string; readonly email: string }) {
-  const source = name.trim() || email;
-  const parts = source.split(/[\s@]/);
-  const letters = parts
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('');
-  return (
-    <span
-      aria-hidden
-      className={`inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold ${avatarClassFor(email)}`}
-    >
-      {letters || '?'}
-    </span>
-  );
 }
 
 const BADGE =
@@ -167,7 +139,7 @@ export function AdminsTable({ rows }: { readonly rows: AdminRow[] }) {
               >
                 <td className="px-5 py-[15px]">
                   <div className="flex items-center gap-[10px]">
-                    <Initials name={row.displayName} email={row.email} />
+                    <TableAvatar kind="admin" avatar={row.avatar} />
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-[13.5px] font-bold text-[color:var(--ink)]">

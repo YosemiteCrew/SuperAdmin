@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 
 import type { BulkUserResult } from '@/app/(routes)/(dashboard)/users/bulkActions';
+import { userAvatar } from '@/app/lib/native';
 import { UsersTable, type UserRow } from '@/app/(routes)/(dashboard)/users/UsersTable';
 
 const ok = (done: number): BulkUserResult => ({ done, skipped: 0, failed: 0 });
@@ -48,7 +49,7 @@ jest.mock('@/app/(routes)/(dashboard)/users/ConfirmDeleteDialog', () => ({
 }));
 
 function row(over: Partial<UserRow> = {}): UserRow {
-  return {
+  const data = {
     id: 'u-1',
     primaryEmail: 'a@x.com',
     extraEmailCount: 0,
@@ -61,6 +62,7 @@ function row(over: Partial<UserRow> = {}): UserRow {
     canDelete: true,
     ...over,
   };
+  return { ...data, avatar: userAvatar(data.id, data.primaryEmail) };
 }
 
 const ROWS: UserRow[] = [

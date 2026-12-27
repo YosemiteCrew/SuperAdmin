@@ -1,4 +1,10 @@
-use superadmin::inbox::{FIELDS, Source, TAKE, counts, fallback, page_end, status_index};
+#[path = "support/query.rs"]
+mod query;
+use query::materialize;
+use serde_json::json;
+use superadmin::inbox::{
+    self, Boundary, FIELDS, Source, TAKE, counts, fallback, page_end, status_index,
+};
 
 #[test]
 fn lookahead_is_excluded_only_after_a_full_page() {
@@ -54,4 +60,73 @@ fn status_matching_uses_the_supplied_spelling_and_order() {
 fn grouped_counts_start_at_zero_and_last_value_wins() {
     assert_eq!(counts(3, 0, []), [0, 0, 0]);
     assert_eq!(counts(4, 0, [(3, 2), (0, 6), (3, 5)]), [6, 0, 0, 5]);
+}
+
+#[test]
+fn unfiltered_requests_exclude_spam_and_need_no_bookmark() {
+    assert_eq!(
+        materialize(inbox::plan(None, None)),
+        json!({"filter":{"status":{"not":"spam"}}, "bookmark":null})
+    );
+}
+
+#[test]
+fn bookmark_stays_independent_of_the_selected_status() {
+    for status in ["spam", "new", "in_progress", "closed"] {
+        let plan = inbox::plan(Some(json!(status)), Some(json!("r+Ω")));
+        assert_eq!(
+            materialize(plan),
+            json!({"filter":{"status":status}, "bookmark":{"where":{"id":"r+Ω"}, "select":{"createdAt":true}}})
+        );
+    }
+}
+
+#[test]
+fn unresolved_bookmark_reads_the_first_window_with_one_extra_row() {
+    let filter = json!({"status":{"not":"spam"}});
+    assert_eq!(
+        materialize(inbox::page_query(filter.clone(), None)),
+        json!({
+            "where":{"AND":[filter,{}]},
+            "include":{"lead":true},
+            "orderBy":[{"createdAt":"desc"},{"id":"desc"}],
+            "take":26
+        })
+    );
+}
+
+#[test]
+fn equal_instants_use_the_id_as_a_strict_tie_breaker() {
+    let filter = json!({"status":"closed"});
+    let edge = Boundary {
+        before: json!("older"),
+        at: json!("same"),
+        id: json!("r7"),
+    };
+    let query = materialize(inbox::page_query(filter.clone(), Some(edge)));
+    assert_eq!(
+        query["where"],
+        json!({
+            "AND":[filter, {"OR":[
+                {"createdAt":{"lt":"older"}},
+                {"createdAt":"same","id":{"lt":"r7"}}
+            ]}]
+        })
+    );
+}
+
+#[test]
+fn linked_email_read_projects_one_field() {
+    assert_eq!(
+        materialize(inbox::email(json!("r3"))),
+        json!({"where":{"id":"r3"}, "select":{"lead":{"select":{"email":true}}}})
+    );
+}
+
+#[test]
+fn grouped_counts_cover_the_whole_inbox() {
+    assert_eq!(
+        materialize(inbox::group_counts()),
+        json!({"by":["status"],"_count":{"_all":true}})
+    );
 }

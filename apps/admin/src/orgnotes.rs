@@ -1,4 +1,5 @@
-use serde_json::{Value, json};
+pub use crate::query::Query;
+use serde_json::json;
 
 const PREFIX: &str = "superadmin:org-notes:";
 const FIELDS: [&str; 4] = ["id", "actorId", "actorEmail", "content"];
@@ -16,13 +17,6 @@ pub fn valid<E>(mut matches: impl FnMut(&'static str, Kind) -> Result<bool, E>) 
         }
     }
     matches("at", Kind::Number)
-}
-
-#[derive(Debug, PartialEq)]
-pub enum Query<T> {
-    Input(T),
-    Fixed(Value),
-    Object(Vec<(&'static str, Self)>),
 }
 
 use Query::{Fixed, Input, Object};

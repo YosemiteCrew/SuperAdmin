@@ -207,3 +207,25 @@ fn privacy_consent<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
         vec![("className", class.upcast()), ("children", label.upcast())],
     )
 }
+
+#[neon::export]
+fn privacy_deadline<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let value = cx.argument::<JsValue>(0)?;
+    let status = super::string(cx, value);
+    let now = cx.argument::<JsNumber>(1)?.value(cx);
+    let due = cx.argument::<JsValue>(2)?;
+    let badge = privacypages::deadline(status.as_deref(), now, || {
+        let date = due.downcast_or_throw::<JsObject, _>(cx)?;
+        let millis = date
+            .get::<JsFunction, _, _>(cx, "getTime")?
+            .call(cx, date, [])?;
+        NeonResult::Ok(millis.downcast_or_throw::<JsNumber, _>(cx)?.value(cx))
+    })?;
+    let Some(badge) = badge else {
+        return Ok(cx.null().upcast());
+    };
+    let days = cx.number(badge.days);
+    let tone = cx.string(badge.tone);
+    let row = super::export_row(cx, vec![("days", days.upcast()), ("tone", tone.upcast())])?;
+    Ok(row.upcast())
+}

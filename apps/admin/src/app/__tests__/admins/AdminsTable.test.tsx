@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 
+import { adminAvatar } from '@/app/lib/native';
 import { AdminsTable, type AdminRow } from '@/app/(routes)/(dashboard)/admins/AdminsTable';
 
 const revokeMock = jest.fn();
@@ -11,6 +12,7 @@ const base: AdminRow = {
   id: 'u-1',
   email: 'alice@example.com',
   displayName: 'Alice Smith',
+  avatar: adminAvatar('Alice Smith', 'alice@example.com'),
   lastSignInAt: 1_700_000_000_000,
   disabled: false,
   totpEnrolled: true,
@@ -39,7 +41,9 @@ describe('AdminsTable', () => {
 
   it('updates admin avatar initials from the name and colors from the email', () => {
     const table = (displayName: string, email: string) => (
-      <AdminsTable rows={[{ ...base, displayName, email }]} />
+      <AdminsTable
+        rows={[{ ...base, displayName, email, avatar: adminAvatar(displayName, email) }]}
+      />
     );
     const { rerender } = render(table('  ßeta\u00a0River North ', '😁@example.test'));
     const initials = screen.getByText('SSR');

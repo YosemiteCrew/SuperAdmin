@@ -10,7 +10,7 @@ import UserRolesNode from 'supertokens-node/recipe/userroles';
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { DEFAULT_TENANT_ID, SUPERADMIN_ROLE } from '@/app/constants';
 import { hasVerifiedBootstrapEmail } from '@/app/features/users/bootstrap';
-import { adminHolderIds, adminPage, adminRow } from '@/app/lib/native';
+import { adminAvatar, adminHolderIds, adminPage, adminRow } from '@/app/lib/native';
 
 import { AdminsTable, type AdminRow } from './AdminsTable';
 
@@ -29,7 +29,8 @@ async function loadAdminRow(
     TotpNode.listDevices(userId),
   ]);
 
-  return adminRow(userId, callerId, totalCount, results, hasVerifiedBootstrapEmail);
+  const row = adminRow(userId, callerId, totalCount, results, hasVerifiedBootstrapEmail);
+  return row && { ...row, avatar: adminAvatar(row.displayName, row.email) };
 }
 
 export default async function AdminsPage() {

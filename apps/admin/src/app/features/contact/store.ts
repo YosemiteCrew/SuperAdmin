@@ -7,9 +7,12 @@ import {
   contactStatusWrite,
   inboxCounts,
   inboxCursor,
+  inboxEmail,
   inboxFallback,
+  inboxGroups,
   inboxPage,
-  inboxTake,
+  inboxPlan,
+  inboxQuery,
 } from '@/app/lib/native';
 
 export type RequestStatus = 'new' | 'in_progress' | 'closed' | 'spam';
@@ -53,63 +56,15 @@ export async function listContactRequests(params: {
   status?: RequestStatus;
   cursor?: string;
 }): Promise<{ requests: ContactRequestView[]; nextCursor: string | null }> {
-  // "All" means every request a person sent: spam is kept, but only under its
-  // own filter, so it never crowds out the people who wrote in.
-  const statusFilter = params.status
-    ? { status: params.status }
-    : { status: { not: 'spam' as RequestStatus } };
-
-  // The cursor row is looked up WITHOUT the status filter. Prisma's own
-  // `cursor`/`skip: 1` pagination assumes the cursor row is the first row of
-  // the filtered result, so when a second admin moves that row out of the
-  // filter - which `setRequestStatus` exists to support, and which revalidates
-  // this page - the filter drops it and `skip: 1` eats the first real row of
-  // the next page instead. A request then disappears for the operator who is
-  // already past page one. `createdAt` never changes after insert, so
-  // resolving it by id is stable whatever the row's status has become.
-  const cursorRow = params.cursor
-    ? await prisma.contactRequest.findUnique({
-        where: { id: params.cursor },
-        select: { createdAt: true },
-      })
-    : null;
-  const cursorFilter = cursorRow
-    ? {
-        OR: [
-          { createdAt: { lt: cursorRow.createdAt } },
-          { createdAt: cursorRow.createdAt, id: { lt: params.cursor } },
-        ],
-      }
-    : {};
-
-  const query = {
-    where: { AND: [statusFilter, cursorFilter] },
-    include: { lead: true },
-    // `id` is the tiebreaker, and it is load bearing rather than cosmetic.
-    // Ordering by a non-unique column alone leaves the order among tied rows
-    // undefined, and undefined means plan-dependent: with every row sharing
-    // one `createdAt`, a sequential scan and an index scan return disjoint
-    // sets of "the five newest". The keyset bound above pairs with it -
-    // `createdAt` strictly older, OR the same instant and a lower id - so the
-    // boundary between two pages is decided by the query and not by the plan.
-    // Contact requests arrive in bursts - a mirror replaying a backlog writes
-    // many rows in one millisecond - so ties are the normal case, not an
-    // exotic one, and a dropped lead is invisible: the page simply does not
-    // contain it.
-    orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
-    take: inboxTake(),
-  };
-
+  // The bookmark still identifies the same instant after a status change.
+  const { filter, bookmark } = inboxPlan(params);
+  const cursorRow = bookmark ? await prisma.contactRequest.findUnique(bookmark) : null;
+  const query = inboxQuery(filter, cursorRow, params);
   let rows = await prisma.contactRequest.findMany(query);
 
-  // A cursor that resolved but yields nothing is a bookmark past the end of
-  // the current result - a shared link, or rows re-filed since. Left alone it
-  // renders "No contact requests here yet" over a table that is not empty, so
-  // fall back to the first page. A cursor that resolved to no row at all does
-  // not reach here: its `cursorFilter` is already empty, so the query above
-  // IS the first page and re-running it would only cost a second round trip.
+  // An unresolved bookmark already reads the first page.
   if (inboxFallback(rows.length, Boolean(cursorRow))) {
-    rows = await prisma.contactRequest.findMany({ ...query, where: statusFilter });
+    rows = await prisma.contactRequest.findMany({ ...query, where: filter });
   }
 
   return inboxPage(rows, REQUEST_STATUSES);
@@ -124,18 +79,12 @@ export async function listContactRequests(params: {
  */
 export async function getContactRequestEmail(id: string): Promise<string | null> {
   if (!id) return null;
-  const row = await prisma.contactRequest.findUnique({
-    where: { id },
-    select: { lead: { select: { email: true } } },
-  });
+  const row = await prisma.contactRequest.findUnique(inboxEmail(id));
   return row?.lead.email ?? null;
 }
 
 export async function countRequestsByStatus(): Promise<Record<RequestStatus, number>> {
-  const grouped = await prisma.contactRequest.groupBy({
-    by: ['status'],
-    _count: { _all: true },
-  });
+  const grouped = await prisma.contactRequest.groupBy(inboxGroups());
   return inboxCounts(grouped, REQUEST_STATUSES);
 }
 

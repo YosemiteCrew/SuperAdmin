@@ -16,7 +16,7 @@ import {
   parseUserTypeFilter,
   recipeIdsForUserType,
 } from '@/app/features/users/filter';
-import { accountState, userDirectory, userRowDisplay } from '@/app/lib/native';
+import { accountState, userAvatar, userDirectory, userRowDisplay } from '@/app/lib/native';
 import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
 
 import { ExportUsersButton } from './ExportUsersButton';
@@ -126,6 +126,7 @@ export default async function UsersPage({
       return {
         id,
         primaryEmail,
+        avatar: userAvatar(id, primaryEmail),
         extraEmailCount,
         methods,
         tenants,

@@ -1,17 +1,8 @@
-use serde_json::{Value, json};
-use superadmin::orgnotes::{self, Kind, Query, Window};
-
-fn materialize(query: Query<Value>) -> Value {
-    match query {
-        Query::Input(value) | Query::Fixed(value) => value,
-        Query::Object(fields) => Value::Object(
-            fields
-                .into_iter()
-                .map(|(key, value)| (key.to_owned(), materialize(value)))
-                .collect(),
-        ),
-    }
-}
+#[path = "support/query.rs"]
+mod query;
+use query::materialize;
+use serde_json::json;
+use superadmin::orgnotes::{self, Kind, Window};
 
 #[test]
 fn import_gates_and_marker_are_tenant_scoped() {

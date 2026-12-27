@@ -1,5 +1,7 @@
 import 'server-only';
 
+import type { Avatar } from '@/app/ui/components/TableAvatar';
+
 import type { SignInView } from '@/app/auth/[[...path]]/SignIn';
 import type { DirectoryHit } from '@/app/ui/overlays/CommandPalette/searchAction';
 import type { AdminRow } from '@/app/(routes)/(dashboard)/admins/AdminsTable';
@@ -34,7 +36,11 @@ import type {
   DataRequestStats,
   UpdateStatusInput,
 } from '@/app/features/dataRequests/store';
-import type { DataRequestStatus, RequestType } from '@/app/features/dataRequests/types';
+import type {
+  DataRequestStatus,
+  RequestDeadline,
+  RequestType,
+} from '@/app/features/dataRequests/types';
 import type { HealthCheck, SystemHealth } from '@/app/features/health/types';
 import type {
   CorroborationCheck,
@@ -101,6 +107,10 @@ type DirectoryOrg = { orgId: string };
 type DirectoryFields = { instanceHost: string; actorUri: string; orgName: string; handle: string };
 
 type CaseloadCount = { where: { status: { in: string[] }; dueAt?: { lt: Date } } };
+
+type InboxParams = { status?: RequestStatus; cursor?: string };
+type InboxFilter = { status: RequestStatus | { not: 'spam' } };
+type InboxBound = { OR?: [{ createdAt: { lt: Date } }, { createdAt: Date; id: { lt: string } }] };
 
 type StoredNote = Omit<OrgNote, 'at'> & { orgId: string; at: Date };
 type NoteScope = { orgId: string };
@@ -646,6 +656,10 @@ interface NativeApi {
     body: ['skip', 'provider'];
   };
   skipLink(): { href: string; label: string };
+  invitationStatus(
+    recorded: (field: 'revokedAt' | 'usedAt') => boolean,
+    timing: () => [number, number]
+  ): InviteStatus;
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -775,6 +789,8 @@ interface NativeApi {
     levels: readonly PlausibilityLevel[],
     probabilities: () => unknown
   ): { level: PlausibilityLevel; probability: number } | null;
+  adminAvatar(name: string, email: string): Avatar;
+  userAvatar(id: string, email: string): Avatar;
   adminHolderIds(result: { status: string; users?: string[] }): string[];
   adminRow(
     id: string,
@@ -782,7 +798,7 @@ interface NativeApi {
     holders: number,
     results: readonly PromiseSettledResult<unknown>[],
     bootstrap: typeof import('@/app/features/users/bootstrap').hasVerifiedBootstrapEmail
-  ): AdminRow | null;
+  ): Omit<AdminRow, 'avatar'> | null;
   adminPage(
     rows: (AdminRow | null)[],
     compare: (a: AdminRow, b: AdminRow) => number,
@@ -835,6 +851,25 @@ interface NativeApi {
     data: { status: RequestStatus; handledBy: string };
   };
   contactStatusApplied(count: number): boolean;
+  inboxPlan(params: InboxParams): {
+    filter: InboxFilter;
+    bookmark: { where: { id: string }; select: { createdAt: true } } | null;
+  };
+  inboxQuery(
+    filter: InboxFilter,
+    row: { createdAt: Date } | null,
+    params: InboxParams
+  ): {
+    where: { AND: [InboxFilter, InboxBound] };
+    include: { lead: true };
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }];
+    take: number;
+  };
+  inboxEmail(id: string): {
+    where: { id: string };
+    select: { lead: { select: { email: true } } };
+  };
+  inboxGroups(): { by: ['status']; _count: { _all: true } };
   inboxCursor(value: unknown): string | undefined;
   inboxTake(): number;
   inboxFallback(rows: number, resolved: boolean): boolean;
@@ -1033,6 +1068,7 @@ interface NativeApi {
     missing: () => never
   ): { request: T; email: string };
   privacyCanErase(type: string): boolean;
+  privacyDeadline(status: DataRequestStatus, now: number, dueAt: Date): RequestDeadline;
   privacyCurrent(id: string, currentId: string): boolean;
   privacySectionCount(
     data: SubjectDataExport,
@@ -1837,6 +1873,7 @@ export const {
   requestFlag,
   documentView,
   skipLink,
+  invitationStatus,
   invitePresentation,
   inviteReturnTo,
   accountNotification,
@@ -1881,6 +1918,8 @@ export const {
   getStatusDetail,
   buildPlausibilityState,
   parsePlausibilityAnswer,
+  adminAvatar,
+  userAvatar,
   adminHolderIds,
   adminRow,
   adminPage,
@@ -1895,6 +1934,10 @@ export const {
   contactStatusPlan,
   contactStatusWrite,
   contactStatusApplied,
+  inboxPlan,
+  inboxQuery,
+  inboxEmail,
+  inboxGroups,
   inboxCursor,
   inboxTake,
   inboxFallback,
@@ -1954,6 +1997,7 @@ export const {
   privacyStat,
   privacySubject,
   privacyCanErase,
+  privacyDeadline,
   privacyCurrent,
   privacySectionCount,
   privacySection,
