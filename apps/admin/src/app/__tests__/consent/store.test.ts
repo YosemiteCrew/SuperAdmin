@@ -12,7 +12,15 @@ jest.mock('@superadmin/database', () => ({
 }));
 
 import { prisma } from '@superadmin/database';
+import { parseConsentSubmission } from '@/app/features/consent/intake';
 import { getSubjectDetail, listConsentSubjects, recordConsent } from '@/app/features/consent/store';
+import {
+  CONSENT_CATEGORIES,
+  CONSENT_SOURCES,
+  isConsentCategory,
+  isConsentSource,
+} from '@/app/features/consent/types';
+import { consentLayout } from '@/app/lib/native';
 
 const mockUpsert = prisma.consentSubject.upsert as jest.Mock;
 const mockSubjUpdateMany = prisma.consentSubject.updateMany as jest.Mock;
@@ -30,6 +38,33 @@ beforeEach(() => {
   mockGroupBy.mockResolvedValue([]);
   mockEventMany.mockResolvedValue([]);
   mockSubjFind.mockReset().mockResolvedValue([]);
+});
+
+describe('consent names', () => {
+  it('recognises each choice accepted by the submission form', () => {
+    expect(CONSENT_SOURCES).toEqual(['web', 'mobile']);
+    for (const source of CONSENT_SOURCES) {
+      expect(isConsentSource(source)).toBe(true);
+      for (const category of CONSENT_CATEGORIES) {
+        expect(isConsentCategory(category)).toBe(true);
+        const input = {
+          consentId: 'ph_s1',
+          source,
+          decisions: [{ category, granted: false }],
+        };
+        expect(parseConsentSubmission(input)).toMatchObject(input);
+      }
+    }
+  });
+
+  it('rejects unknown categories, sources and non-string values', () => {
+    for (const value of ['legacy', 'toString', '', null, undefined, ['analytics'], 1]) {
+      expect(isConsentCategory(value)).toBe(false);
+      expect(isConsentSource(value)).toBe(false);
+    }
+    expect(isConsentCategory('web')).toBe(false);
+    expect(isConsentSource('marketing')).toBe(false);
+  });
 });
 
 describe('recordConsent', () => {
@@ -186,6 +221,33 @@ describe('listConsentSubjects', () => {
   });
   const cursorFor = (updatedAt: Date, id: string) =>
     Buffer.from(JSON.stringify({ updatedAt: updatedAt.getTime(), id })).toString('base64url');
+
+  it('uses the register column order for decisions and subjects with no history', async () => {
+    const { categories } = consentLayout();
+    expect(categories).toEqual(['analytics', 'marketing']);
+    expect(categories).toEqual(CONSENT_CATEGORIES);
+    const decisions = [
+      { category: 'marketing', granted: true },
+      { category: 'analytics', granted: false },
+    ];
+    const submission = parseConsentSubmission({ consentId: 'ph_s1', source: 'mobile', decisions });
+    expect(submission?.decisions).toEqual(decisions);
+
+    mockSubjFind.mockResolvedValue([subject('s1'), subject('s2')]);
+    mockGroupBy.mockResolvedValue(
+      decisions.map(({ category }, i) => ({ subjectId: 's1', category, _max: { seq: BigInt(i) } }))
+    );
+    mockEventMany.mockResolvedValue(
+      decisions.map((decision, i) => ({ ...decision, subjectId: 's1', seq: BigInt(i) }))
+    );
+
+    const { subjects } = await listConsentSubjects({});
+    expect(subjects.map(({ state }) => Object.keys(state))).toEqual([categories, categories]);
+    expect(subjects.map(({ state }) => Object.values(state))).toEqual([
+      ['withdrawn', 'granted'],
+      ['unset', 'unset'],
+    ]);
+  });
 
   it('derives current per-category state from the highest-seq event', async () => {
     mockSubjFind.mockResolvedValue([subject('s1')]);

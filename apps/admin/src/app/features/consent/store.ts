@@ -6,6 +6,7 @@ import {
   consentActivity,
   consentEventRow,
   consentFill,
+  consentLayout,
   consentWrites,
   inboxFallback,
   inboxTake,
@@ -14,12 +15,9 @@ import {
   ledgerSubject,
 } from '@/app/lib/native';
 
-import {
-  CONSENT_CATEGORIES,
-  type ConsentCategory,
-  type ConsentSource,
-  type ConsentSubmission,
-} from './types';
+import type { ConsentCategory, ConsentSource, ConsentSubmission } from './types';
+
+const { categories } = consentLayout();
 
 /**
  * Records a consent submission: upserts the subject and appends one immutable
@@ -115,7 +113,7 @@ function toSubjectSummary(
   },
   states: Map<string, Record<ConsentCategory, CategoryState>>
 ): SubjectSummary {
-  return ledgerSubject(row, states, CONSENT_CATEGORIES);
+  return ledgerSubject(row, states, categories);
 }
 
 /**
@@ -143,7 +141,7 @@ async function currentStateFor(
 
   const events = await prisma.consentEvent.findMany({ where: { seq: { in: maxSeqs } } });
 
-  ledgerStates(events, result, CONSENT_CATEGORIES);
+  ledgerStates(events, result, categories);
   return result;
 }
 
