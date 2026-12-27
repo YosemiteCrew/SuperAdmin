@@ -1,22 +1,13 @@
 import type { SessionInformation } from 'supertokens-node/recipe/session/types';
 
 import { sessionBody, sessionExpiry, sessionRevokeAll } from '@/app/lib/native';
+import { formatAccountTime, getServerTimestamp } from '@/app/lib/serverTime';
 
 import { revokeAllSessionsAction, revokeSessionAction } from './actions';
 
 const SESSION_TH =
   'px-[18px] py-[9px] text-[10px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]';
 const SESSION_TD = 'px-[18px] py-3 text-[13px] text-[color:var(--ink-muted)]';
-
-function formatDateTime(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
 
 export function SessionsSection({
   sessions,
@@ -78,8 +69,10 @@ export function SessionsSection({
                   {body.suffix}
                 </td>
                 <td className={SESSION_TD}>{session.tenantId}</td>
-                <td className={SESSION_TD}>{formatDateTime(session.timeCreated)}</td>
-                <td className={SESSION_TD}>{sessionExpiry(session.expiry - Date.now())}</td>
+                <td className={SESSION_TD}>{formatAccountTime(session.timeCreated)}</td>
+                <td className={SESSION_TD}>
+                  {sessionExpiry(session.expiry - getServerTimestamp())}
+                </td>
                 <td className="px-[18px] py-3 text-right">
                   <form action={revokeSessionAction}>
                     <input type="hidden" name="sessionHandle" value={session.sessionHandle} />

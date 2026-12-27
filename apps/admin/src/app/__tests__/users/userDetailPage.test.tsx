@@ -114,6 +114,23 @@ function bootstrapLogin(verified: boolean) {
 }
 
 describe('UserDetailPage', () => {
+  it('distinguishes the first join time from the latest sign-in down to the minute', async () => {
+    getUserMock.mockResolvedValue(
+      makeUser({ timeJoined: new Date(2023, 11, 31, 23, 58, 42).getTime() })
+    );
+    getUserMetadataMock.mockResolvedValue({
+      metadata: { lastSignInAt: new Date(2024, 0, 1, 0, 9, 12).getTime() },
+    });
+
+    await renderPage();
+    expect(screen.getByText('First joined').nextElementSibling).toHaveTextContent(
+      'Dec 31, 2023, 11:58 PM'
+    );
+    expect(screen.getByText('Last seen').nextElementSibling).toHaveTextContent(
+      'Jan 1, 2024, 12:09 AM'
+    );
+  });
+
   it('calls notFound when the user does not exist', async () => {
     getUserMock.mockResolvedValueOnce(undefined);
     await expect(renderPage()).rejects.toThrow('NEXT_NOT_FOUND');

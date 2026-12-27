@@ -39,6 +39,32 @@ describe('SessionsSection', () => {
     expect(screen.queryByRole('button', { name: /Revoke all/i })).not.toBeInTheDocument();
   });
 
+  it('shows each creation time separately from the remaining lifetime', () => {
+    const sessions = [
+      {
+        ...makeSession('morning', NOW + 59_999),
+        timeCreated: new Date(2024, 1, 29, 0, 4, 53).getTime(),
+      },
+      {
+        ...makeSession('afternoon', NOW + 60_000),
+        timeCreated: new Date(2024, 1, 29, 17, 3, 44).getTime(),
+      },
+    ];
+
+    render(<SessionsSection sessions={sessions} userId="u-1" />);
+    const rows = screen.getAllByRole('row').slice(1);
+    const dates = rows.map((row) =>
+      within(row)
+        .getAllByRole('cell')
+        .slice(2, 4)
+        .map((cell) => cell.textContent)
+    );
+    expect(dates).toEqual([
+      ['Feb 29, 2024, 12:04 AM', '0 min'],
+      ['Feb 29, 2024, 5:03 PM', '1 min'],
+    ]);
+  });
+
   it('renders a row per session with relative expiry labels and revoke controls', () => {
     const sessions = [
       makeSession('expired-handle-aaaaaaaaaa', NOW - 1000), // expired

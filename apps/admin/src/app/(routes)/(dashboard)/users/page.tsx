@@ -5,6 +5,7 @@ import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { DEFAULT_PAGE_SIZE } from '@/app/constants';
+import { formatAccountTime } from '@/app/lib/serverTime';
 import { canOfferUserDeletion } from '@/app/features/users/bootstrap';
 import {
   DEFAULT_USER_TYPE_FILTER,
@@ -32,16 +33,6 @@ type SearchParams = {
   cursor?: SearchParam;
   type?: SearchParam;
 };
-
-function formatDateTime(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
 
 function buildHref(
   fields: ReturnType<typeof userDirectory>['current'],
@@ -114,7 +105,7 @@ export default async function UsersPage({
 
   const userRows: UserRow[] = await Promise.all(
     users.map(async (user) => {
-      let lastSignInAt: number | null = null;
+      let lastSignInAt = 0;
       let disabled = false;
       const primaryEmail = user.emails[0] ?? '—';
       try {
@@ -140,8 +131,8 @@ export default async function UsersPage({
         tenants,
         shortId: truncateAt === null ? displayId : `${displayId.slice(0, truncateAt)}…`,
         lastSeen: joined
-          ? `Joined ${formatDateTime(user.timeJoined)}`
-          : formatDateTime(lastSignInAt!),
+          ? `Joined ${formatAccountTime(user.timeJoined)}`
+          : formatAccountTime(lastSignInAt),
         lastSeenTitle: title,
         disabled,
         canDelete: canOfferUserDeletion(user, callerId),

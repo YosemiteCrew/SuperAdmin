@@ -16,6 +16,7 @@ import { getAuditEventsForTarget } from '@/app/features/audit/store';
 import { hasVerifiedBootstrapEmail } from '@/app/features/users/bootstrap';
 import { describeLoginMethods } from '@/app/features/users/filter';
 import { userDetailDisplay } from '@/app/lib/native';
+import { formatAccountTime } from '@/app/lib/serverTime';
 
 import { DeleteUserButton } from '../DeleteUserButton';
 import { DisableUserButton } from './DisableUserButton';
@@ -39,16 +40,6 @@ export async function generateMetadata({
   } catch {
     return { title: 'User detail' };
   }
-}
-
-function formatDateTime(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
 }
 
 async function loadSessions(userId: string): Promise<SessionInformation[]> {
@@ -285,13 +276,13 @@ export default async function UserDetailPage({
           </div>
           <div>
             <dt className={DT_CLASS}>First joined</dt>
-            <dd className={DD_CLASS}>{formatDateTime(user.timeJoined)}</dd>
+            <dd className={DD_CLASS}>{formatAccountTime(user.timeJoined)}</dd>
           </div>
           <div>
             <dt className={DT_CLASS}>Last seen</dt>
             <dd className={DD_CLASS}>
               {lastSignInAt ? (
-                formatDateTime(lastSignInAt)
+                formatAccountTime(lastSignInAt)
               ) : (
                 <span className="font-normal text-[color:var(--ink-faint)]">
                   No sign-in recorded since tracking was enabled
