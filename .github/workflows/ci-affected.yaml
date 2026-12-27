@@ -129,7 +129,7 @@ jobs:
             --file src/auditdownload.rs --file src/signinview.rs --file src/contactlinks.rs --file src/requestaddress.rs \
             --file src/consentwrite.rs --file src/systemstatus.rs --file src/documentview.rs --file src/systemsettings.rs \
             --file src/actionguard.rs --file src/accountreport.rs --file src/auditevent.rs --file src/platformrequest.rs \
-            --file src/webhookpath.rs --file src/sessiontable.rs --file src/orgmembers.rs --file src/auditviews.rs \
+            --file src/webhookpath.rs --file src/website.rs --file src/sessiontable.rs --file src/orgmembers.rs --file src/auditviews.rs \
             --file src/socialcards.rs --file src/orgindicators.rs --file src/requestflag.rs
           if ! git diff --quiet "$BASE_COMMIT"...HEAD -- server; then
             cd server

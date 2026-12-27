@@ -94,6 +94,7 @@ pub mod userpages;
 pub mod users;
 pub mod views;
 pub mod webhookpath;
+pub mod website;
 
 fn js_space(c: char) -> bool {
     c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())

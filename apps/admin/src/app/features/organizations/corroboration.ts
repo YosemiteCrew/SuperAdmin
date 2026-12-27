@@ -5,7 +5,13 @@ import { request as httpRequest, type ClientRequest, type IncomingMessage } from
 import { request as httpsRequest } from 'node:https';
 import type { LookupFunction } from 'node:net';
 
-import { corroborationLevel, plausibilityDetails, structuralChecks } from '@/app/lib/native';
+import {
+  corroborationLevel,
+  plausibilityDetails,
+  structuralChecks,
+  websiteFallback,
+  websiteText,
+} from '@/app/lib/native';
 
 import type { SuperAdminOrganizationDetail } from './types';
 import {
@@ -108,45 +114,6 @@ export function isPublicHttpUrl(raw?: string): URL | null {
   if (isPrivateIp(host)) return null;
 
   return url;
-}
-
-function tokenize(value: string): string[] {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]+/g, ' ')
-    .split(/\s+/)
-    .filter((t) => t.length > 2);
-}
-
-/** Index just past `closing` (case-insensitive), or end of string if absent. */
-function skipBlock(lower: string, from: number, closing: string): number {
-  const end = lower.indexOf(closing, from);
-  return end === -1 ? lower.length : end + closing.length;
-}
-
-/**
- * Strips tags (and script/style bodies) from HTML using a single linear scan.
- * Avoids regular expressions entirely, so there is no backtracking/ReDoS risk
- * on attacker-influenced page content.
- */
-function stripHtml(html: string): string {
-  const lower = html.toLowerCase();
-  let out = '';
-  let i = 0;
-  while (i < lower.length) {
-    if (lower[i] !== '<') {
-      out += lower[i];
-      i += 1;
-    } else if (lower.startsWith('<script', i)) {
-      i = skipBlock(lower, i, '</script>');
-    } else if (lower.startsWith('<style', i)) {
-      i = skipBlock(lower, i, '</style>');
-    } else {
-      const close = lower.indexOf('>', i + 1);
-      i = close === -1 ? lower.length : close + 1;
-    }
-  }
-  return out;
 }
 
 type FetchLikeResponse = Pick<Response, 'ok' | 'status'> & {
@@ -332,7 +299,7 @@ export async function checkWebsite(
         detail: `Returned HTTP ${res.status}.`,
       };
     }
-    const text = stripHtml(await res.text());
+    const text = websiteText((await res.text()).toLowerCase()).toString('utf16le');
 
     // Try TypeSafe judgment first; fall back to token overlap on any error.
     const probability = await judgeOfficialSite(name, finalUrl, text);
@@ -350,23 +317,7 @@ export async function checkWebsite(
       };
     }
 
-    // Fallback: original token-overlap logic
-    const tokens = tokenize(name);
-    const matched = tokens.filter((t) => text.includes(t));
-    if (tokens.length > 0 && matched.length / tokens.length >= 0.5) {
-      return {
-        id: 'website',
-        label: 'Website',
-        status: 'pass',
-        detail: 'Live, and the page mentions the business name.',
-      };
-    }
-    return {
-      id: 'website',
-      label: 'Website',
-      status: 'warn',
-      detail: 'Live, but the page does not clearly mention the business name.',
-    };
+    return websiteFallback(name.toLowerCase(), text);
   } catch {
     return {
       id: 'website',

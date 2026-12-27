@@ -1580,6 +1580,8 @@ interface NativeApi {
   userFilter(value: string): UserTypeFilter;
   userMethods(filter: UserTypeFilter): string[] | null;
   isMobileAppUser(methods: readonly string[]): boolean;
+  websiteText(lowerHtml: string): Buffer;
+  websiteFallback(lowerName: string, text: string): CorroborationCheck;
   structuralChecks(org: SuperAdminOrganizationDetail): CorroborationCheck[];
   plausibilityDetails(): Record<PlausibilityLevel, Pick<CorroborationCheck, 'status' | 'detail'>>;
   corroborationLevel(checks: CorroborationCheck[]): CorroborationLevel;
@@ -2074,6 +2076,8 @@ export const {
   userFilter,
   userMethods,
   isMobileAppUser,
+  websiteText,
+  websiteFallback,
   structuralChecks,
   plausibilityDetails,
   corroborationLevel,
