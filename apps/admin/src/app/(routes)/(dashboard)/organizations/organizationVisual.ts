@@ -23,11 +23,11 @@ function bindVisual({ icon, background, color }: typeof visuals.fallback): Visua
 }
 
 const choices: Record<BusinessType, typeof visuals.fallback> = visuals.types;
-const TYPE_VISUALS: Record<string, Visual | undefined> = Object.fromEntries(
+const TYPE_VISUALS = new Map(
   Object.entries(choices).map(([type, choice]) => [type, bindVisual(choice)])
 );
 const FALLBACK = bindVisual(visuals.fallback);
 
 export function organizationVisual(type: BusinessType): Visual {
-  return TYPE_VISUALS[type] ?? FALLBACK;
+  return TYPE_VISUALS.get(type) ?? FALLBACK;
 }

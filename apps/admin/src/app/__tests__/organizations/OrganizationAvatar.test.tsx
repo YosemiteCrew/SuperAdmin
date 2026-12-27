@@ -25,6 +25,13 @@ describe('organizationVisual', () => {
     expect(organizationVisual('UNKNOWN' as BusinessType)).toBe(fallback);
   });
 
+  it('uses the neutral icon for unknown types that share a name with an object property', () => {
+    const fallback = organizationVisual('UNKNOWN' as BusinessType);
+    for (const name of Object.getOwnPropertyNames(Object.prototype)) {
+      expect(organizationVisual(name as BusinessType)).toBe(fallback);
+    }
+  });
+
   it('rejects an unrecognized icon before rendering a directory', () => {
     const catalog = jest.requireActual<typeof import('@/app/features/organizations/visuals.json')>(
       '@/app/features/organizations/visuals.json'
