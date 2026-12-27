@@ -13,6 +13,7 @@ jest.mock('@superadmin/database', () => ({
 import { prisma } from '@superadmin/database';
 import {
   countRequestsByStatus,
+  getContactRequestEmail,
   isRequestStatus,
   listContactRequests,
   normalizeCursor,
@@ -207,6 +208,45 @@ describe('listContactRequests', () => {
     await listContactRequests({ status: 'new' });
     expect(mockFindUnique).not.toHaveBeenCalled();
   });
+
+  it('keeps the filtered window when a bookmark falls past the last match', async () => {
+    mockFindUnique.mockResolvedValueOnce({ createdAt: new Date(0) });
+    const matches = Array.from({ length: 26 }, (_, i) => row(`r${i}`, { status: 'closed' }));
+    mockFind.mockResolvedValueOnce([]).mockResolvedValueOnce(matches);
+
+    const page = await listContactRequests({ status: 'closed', cursor: 'old' });
+
+    expect(mockFind).toHaveBeenCalledTimes(2);
+    expect(mockFind).toHaveBeenLastCalledWith({
+      where: { status: 'closed' },
+      include: { lead: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 26,
+    });
+    expect(page.requests).toHaveLength(25);
+    expect(page.nextCursor).toBe('r24');
+  });
+
+  it('keeps the original timestamp and exact cursor for tied submissions', async () => {
+    const createdAt = new Date('2026-07-01T10:20:30.123Z');
+    const cursor = 'a+例/%?#';
+    mockFindUnique.mockResolvedValueOnce({ createdAt });
+    mockFind.mockResolvedValueOnce([row('a')]);
+
+    await listContactRequests({ cursor });
+
+    const [, bound] = mockFind.mock.calls[0][0].where.AND;
+    expect(bound.OR[0].createdAt.lt).toBe(createdAt);
+    expect(bound.OR[1].createdAt).toBe(createdAt);
+    expect(bound.OR[1].id).toEqual({ lt: cursor });
+  });
+
+  it('propagates a failed bookmark lookup without reading an unrelated page', async () => {
+    const error = new Error('lookup unavailable');
+    mockFindUnique.mockRejectedValueOnce(error);
+    await expect(listContactRequests({ cursor: 'old' })).rejects.toBe(error);
+    expect(mockFind).not.toHaveBeenCalled();
+  });
 });
 
 describe('normalizeCursor', () => {
@@ -231,7 +271,34 @@ describe('normalizeCursor', () => {
   });
 });
 
+describe('getContactRequestEmail', () => {
+  it('skips the lookup when no contact is selected', async () => {
+    expect(await getContactRequestEmail('')).toBeNull();
+    expect(mockFindUnique).not.toHaveBeenCalled();
+  });
+
+  it('selects only the email for the requested contact', async () => {
+    const email = 'reader+case@example.invalid';
+    mockFindUnique.mockResolvedValueOnce({ lead: { email } });
+    expect(await getContactRequestEmail('r7')).toBe(email);
+    expect(mockFindUnique).toHaveBeenCalledWith({
+      where: { id: 'r7' },
+      select: { lead: { select: { email: true } } },
+    });
+  });
+
+  it('returns null if the linked request no longer exists', async () => {
+    mockFindUnique.mockResolvedValueOnce(null);
+    expect(await getContactRequestEmail('missing')).toBeNull();
+  });
+});
+
 describe('countRequestsByStatus', () => {
+  it('groups the complete inbox by status even when it is empty', async () => {
+    expect(await countRequestsByStatus()).toEqual({ new: 0, in_progress: 0, closed: 0, spam: 0 });
+    expect(mockGroup).toHaveBeenCalledWith({ by: ['status'], _count: { _all: true } });
+  });
+
   it('maps grouped counts and zero-fills the rest', async () => {
     mockGroup.mockResolvedValue([
       { status: 'new', _count: { _all: 3 } },
