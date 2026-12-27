@@ -67,12 +67,14 @@ jobs:
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked
 
-      - name: Check browser test outcomes
+      - name: Check browser and deployment outcomes
         run: |
           set -euo pipefail
-          rustfmt --edition 2024 --check scripts/ci/admin_e2e_workflow.rs
-          rustc --edition 2024 --test -D warnings scripts/ci/admin_e2e_workflow.rs -o "$RUNNER_TEMP/admin-e2e-workflow"
-          "$RUNNER_TEMP/admin-e2e-workflow" --test-threads=1
+          for source in scripts/ci/admin_e2e_workflow.rs scripts/ci/deployed_commit_workflow.rs; do
+            rustfmt --edition 2024 --check "$source"
+            rustc --edition 2024 --test -D warnings "$source" -o "$RUNNER_TEMP/workflow-test"
+            "$RUNNER_TEMP/workflow-test" --test-threads=1
+          done
 
       - name: Check shared data types
         working-directory: apps/admin
