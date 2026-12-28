@@ -1114,6 +1114,11 @@ interface NativeApi {
     list: () => Promise<T>,
     stats: (now: Date) => Promise<DataRequestStats>
   ): [Promise<T>, Promise<DataRequestStats>];
+  privacyRegister(
+    stats: DataRequestStats,
+    table: () => React.ReactElement,
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   privacyStat(
     stats: DataRequestStats,
     index: 0 | 1 | 2
@@ -2118,6 +2123,7 @@ export const {
   privacyContact,
   privacyPrefill,
   privacyRegisterReads,
+  privacyRegister,
   privacyStat,
   privacySubject,
   privacyCanErase,

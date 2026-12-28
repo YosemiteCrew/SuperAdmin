@@ -58,6 +58,19 @@ fn privacy_stat<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
     let Some(&(key, label)) = STATS.get(index) else {
         return cx.throw_range_error("Unknown statistic");
     };
+    let (value, overdue) = stat_value(cx, stats, key)?;
+    let mut fields = vec![("label", cx.string(label).upcast()), ("value", value)];
+    if let Some(tone) = privacypages::tone(key, overdue) {
+        fields.push(("tone", cx.string(tone).upcast()));
+    }
+    super::export_row(cx, fields)
+}
+
+fn stat_value<'a>(
+    cx: &mut FunctionContext<'a>,
+    stats: Handle<'a, JsObject>,
+    key: &str,
+) -> NeonResult<(Val<'a>, f64)> {
     let receiver = cx.undefined();
     let raw = stats.get_value(cx, key)?;
     let value = cx
@@ -72,11 +85,28 @@ fn privacy_stat<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
     } else {
         0.0
     };
-    let mut fields = vec![("label", cx.string(label).upcast()), ("value", value)];
-    if let Some(tone) = privacypages::tone(key, overdue) {
-        fields.push(("tone", cx.string(tone).upcast()));
-    }
-    super::export_row(cx, fields)
+    Ok((value, overdue))
+}
+
+#[neon::export]
+fn privacy_register<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let stats = cx.argument::<JsObject>(0)?;
+    let table = cx.argument::<JsFunction>(1)?;
+    let create = cx.argument::<JsFunction>(2)?;
+    let (total, _) = stat_value(cx, stats, STATS[0].0)?;
+    let (open, _) = stat_value(cx, stats, STATS[1].0)?;
+    let (late, overdue) = stat_value(cx, stats, STATS[2].0)?;
+    let receiver = cx.undefined();
+    let table = table.call(cx, receiver, [])?;
+    privacypages::register(
+        [total, open, late],
+        overdue,
+        table,
+        |tag, props, children| {
+            let element = cx.string(tag).upcast();
+            super::views::render(cx, create, element, props, None, children)
+        },
+    )
 }
 
 #[neon::export]

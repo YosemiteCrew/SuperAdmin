@@ -16,7 +16,7 @@ fn missing_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     })
 }
 
-fn render<'a>(
+pub(super) fn render<'a>(
     cx: &mut FunctionContext<'a>,
     create: Handle<'a, JsFunction>,
     component: Handle<'a, JsValue>,

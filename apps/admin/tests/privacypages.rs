@@ -144,3 +144,85 @@ fn duration_is_read_before_overdue_state_and_date_errors_propagate() {
         );
     }
 }
+
+#[test]
+fn the_register_preserves_the_summary_and_places_the_request_list_last() {
+    use serde_json::{Value, json};
+    for (count, danger) in [(0, false), (1, true)] {
+        let view = superadmin::privacypages::register(
+            [json!("12"), json!("3"), json!(count.to_string())],
+            f64::from(count),
+            json!("list"),
+            |tag, props, children: Vec<Value>| Ok::<_, ()>(json!([tag, props, children])),
+        )
+        .unwrap();
+        assert_eq!(view[0], "div");
+        let body = view[2].as_array().unwrap();
+        assert_eq!(body.len(), 3);
+        assert_eq!(body[0][0], "header");
+        let heading = &body[0][2];
+        assert_eq!(heading[0][0], "h1");
+        assert_eq!(heading[0][1]["children"], "Data requests");
+        assert_eq!(heading[1][0], "p");
+        assert_eq!(
+            heading[1][1]["children"],
+            "Track GDPR data-subject requests (access, erasure, rectification, objection) against the one-month statutory response deadline."
+        );
+        assert_eq!(body[1][0], "section");
+        let cards = body[1][2].as_array().unwrap();
+        assert_eq!(cards.len(), 3);
+        for (i, (label, value)) in [
+            ("Total", "12"),
+            ("Open", "3"),
+            ("Overdue", if danger { "1" } else { "0" }),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let card = &cards[i];
+            assert_eq!(card[0], "div");
+            let parts = card[2].as_array().unwrap();
+            assert_eq!(parts.len(), 2);
+            assert_eq!(parts[0][1]["children"], label);
+            assert_eq!(parts[1][2], json!([value]));
+            for item in [card, &parts[0], &parts[1]] {
+                assert_eq!(
+                    item[1]["className"].as_str().unwrap().contains("--danger-"),
+                    i == 2 && danger
+                );
+            }
+            assert_eq!(
+                parts[1][1]["className"]
+                    .as_str()
+                    .unwrap()
+                    .contains("--blue-text"),
+                i == 1
+            );
+        }
+        assert_eq!(body[2], "list");
+    }
+}
+
+#[test]
+fn a_failed_statistic_or_container_stops_the_register_at_that_element() {
+    let order = [
+        "h1", "p", "header", "p", "p", "div", "p", "p", "div", "p", "p", "div", "section", "div",
+    ];
+    for fail_at in 0..=order.len() {
+        let mut visited = Vec::new();
+        let actual = superadmin::privacypages::register([(); 3], 1.0, (), |tag, _, _| {
+            let at = visited.len();
+            visited.push(tag);
+            if at == fail_at { Err(at) } else { Ok(()) }
+        });
+        assert_eq!(
+            actual,
+            if fail_at == order.len() {
+                Ok(())
+            } else {
+                Err(fail_at)
+            }
+        );
+        assert_eq!(visited, &order[..order.len().min(fail_at + 1)]);
+    }
+}

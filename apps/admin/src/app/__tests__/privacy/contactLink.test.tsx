@@ -5,11 +5,12 @@ import { logDataRequestAction } from '@/app/(routes)/(dashboard)/privacy/request
 import PrivacyRequestsPage from '@/app/(routes)/(dashboard)/privacy/requests/page';
 import { requireSuperAdmin } from '@/app/config/backend';
 import { getContactRequestEmail } from '@/app/features/contact/store';
+import { getDataRequestStats } from '@/app/features/dataRequests/store';
 
 jest.mock('@/app/config/backend', () => ({ requireSuperAdmin: jest.fn() }));
 jest.mock('@/app/features/contact/store', () => ({ getContactRequestEmail: jest.fn() }));
 jest.mock('@/app/features/dataRequests/store', () => ({
-  getDataRequestStats: async () => ({ total: 0, open: 0, overdue: 0 }),
+  getDataRequestStats: jest.fn(async () => ({ total: 0, open: 0, overdue: 0 })),
   listDataRequests: async () => [],
 }));
 jest.mock('@/app/(routes)/(dashboard)/privacy/requests/actions', () => ({
@@ -87,3 +88,24 @@ it('does not resolve a contact when the page is denied', async () => {
   expect(getContactRequestEmail).not.toHaveBeenCalled();
   expect(logDataRequestAction).not.toHaveBeenCalled();
 });
+
+it.each([0, 3])(
+  'keeps the overdue count visible above the form for %i overdue',
+  async (overdue) => {
+    jest.mocked(getDataRequestStats).mockResolvedValueOnce({ total: 12, open: 5, overdue });
+    render(await showPage({}));
+    const title = screen.getByRole('heading', { name: 'Data requests', level: 1 });
+    const caption = screen.getByText('Overdue');
+    const count = caption.nextElementSibling;
+    expect(count).toHaveTextContent(String(overdue));
+    expect(screen.getByText('Total').nextElementSibling).toHaveTextContent('12');
+    expect(screen.getByText('Open').nextElementSibling).toHaveTextContent('5');
+    expect(count).toHaveClass(
+      overdue ? 'text-[color:var(--danger-text)]' : 'text-[color:var(--ink)]'
+    );
+    expect(title.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const field = screen.getByLabelText(/Subject email/i);
+    expect(caption.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(logDataRequestAction).not.toHaveBeenCalled();
+  }
+);
