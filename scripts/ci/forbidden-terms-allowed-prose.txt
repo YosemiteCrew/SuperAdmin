@@ -40,7 +40,7 @@ what is already in it when the request arrives. CloudFront - which fronts this
 State is local React (`useState` / Server Components / URL params). No client state library.
 
 # apps/admin/src/app/(routes)/(dashboard)/health/page.tsx
-function Card({ title, children }: { readonly title: string; readonly children: React.ReactNode }) {
+function HealthReport({ h, now }: { readonly h: SystemHealth; readonly now: number }) {
 
 # apps/admin/src/app/__tests__/api/socialGuard.test.ts
 The Amplify SSR runtime hands the handler an INTERNAL url
@@ -63,10 +63,10 @@ so this is two legitimate rows. Keying by userId alone makes React drop
 Next inlines those at build time, and a dynamic lookup would compile to
 
 # apps/admin/src/app/features/dataRequests/subjectData.ts
-and everything downstream of this puts the result straight into a Prisma
+A consent subject linked to this address. There can be several: the ledger is
 
-# apps/admin/src/app/features/social/guard.ts
-Compare against the PUBLIC origin, never request.nextUrl. On the Amplify
+# apps/admin/src/socialcards.rs
+Nothing can be posted until it is connected again.
 
 # CLAUDE.md
 Tooling: `pnpm` workspaces + `turbo`. Always use `--filter` to scope commands.
