@@ -22,7 +22,7 @@ import {
   consentDate as formatUtc,
   privacyCanErase,
   privacyRecord,
-  privacyConsent,
+  privacyLedger,
   privacyHistory,
   privacyLeadFields,
   privacySection,
@@ -110,26 +110,7 @@ function LeadSection({ lead }: Readonly<{ lead: SubjectLead }>) {
 }
 
 function ConsentSection({ records }: Readonly<{ records: SubjectConsentRecord[] }>) {
-  return (
-    <ul className="space-y-4">
-      {records.map((s) => (
-        <li key={s.id}>
-          <p className="text-xs text-[color:var(--ink-muted)]">
-            Consent id {s.consentId} · first seen {formatDate(s.createdAt)}
-            {s.userId ? ` · linked account ${s.userId}` : ''}
-          </p>
-          <ul className="mt-1 space-y-1">
-            {s.events.map((e, i) => (
-              <li key={`${s.id}-${i}`} className="text-sm text-[color:var(--ink-muted)]">
-                {formatDate(e.at)} · {e.category} · <span {...privacyConsent(e)} /> · {e.source}
-                {e.policyVersion ? ` · policy ${e.policyVersion}` : ''}
-              </li>
-            ))}
-          </ul>
-        </li>
-      ))}
-    </ul>
-  );
+  return privacyLedger(records, formatDate, createElement);
 }
 
 function RequestsSection({

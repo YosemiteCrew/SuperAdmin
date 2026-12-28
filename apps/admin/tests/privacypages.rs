@@ -370,3 +370,124 @@ fn request_history_propagates_each_failed_element_including_the_empty_list() {
         }
     }
 }
+
+fn receipts() -> Vec<superadmin::privacypages::ConsentReceipt<&'static str>> {
+    use superadmin::privacypages::{ConsentEvent, ConsentReceipt};
+    let event = |key, when, accepted, policy| ConsentEvent {
+        key,
+        when,
+        category: "research",
+        decision: consent(accepted),
+        source: "form",
+        policy,
+    };
+    vec![
+        ConsentReceipt {
+            id: "one",
+            heading: [
+                "Consent id ",
+                "a",
+                " · first seen ",
+                "day one",
+                " · linked account 42",
+            ],
+            events: vec![
+                event("one-0", "today", false, " · policy 4"),
+                event("one-1", "yesterday", true, ""),
+            ],
+        },
+        ConsentReceipt {
+            id: "two",
+            heading: ["Consent id ", "b", " · first seen ", "day two", ""],
+            events: Vec::new(),
+        },
+    ]
+}
+
+#[test]
+fn the_ledger_keeps_each_decision_and_its_policy_inside_its_receipt() {
+    let mut elements = Vec::new();
+    let result = superadmin::privacypages::consent_ledger(
+        receipts(),
+        " · ",
+        |tag, props, key, children| {
+            elements.push((tag, props, key, children));
+            Ok::<_, ()>(key.unwrap_or(tag))
+        },
+    );
+    assert_eq!(result, Ok("ul"));
+    assert_eq!(elements.len(), 11);
+    assert_eq!(
+        elements[0].3,
+        [
+            "Consent id ",
+            "a",
+            " · first seen ",
+            "day one",
+            " · linked account 42"
+        ]
+    );
+    assert_eq!(elements[1].0, "span");
+    assert_eq!(elements[1].1["children"], "withdrawn");
+    assert_eq!(
+        elements[1].1["className"],
+        "text-[color:var(--danger-text)]"
+    );
+    assert_eq!(
+        elements[2].3,
+        [
+            "today",
+            " · ",
+            "research",
+            " · ",
+            "span",
+            " · ",
+            "form",
+            " · policy 4"
+        ]
+    );
+    assert_eq!(elements[3].1["children"], "granted");
+    assert_eq!(
+        elements[3].1["className"],
+        "text-[color:var(--avatar-green-ink)]"
+    );
+    assert_eq!(
+        elements[4].3,
+        [
+            "yesterday",
+            " · ",
+            "research",
+            " · ",
+            "span",
+            " · ",
+            "form",
+            ""
+        ]
+    );
+    assert_eq!(elements[5].3, ["one-0", "one-1"]);
+    assert_eq!(elements[5].1["className"], "mt-1 space-y-1");
+    assert_eq!(elements[6].3, ["p", "ul"]);
+    assert_eq!(
+        elements[7].3,
+        ["Consent id ", "b", " · first seen ", "day two", ""]
+    );
+    assert!(elements[8].3.is_empty());
+    assert_eq!(elements[9].3, ["p", "ul"]);
+    assert_eq!(elements[10].3, ["one", "two"]);
+    assert_eq!(elements[10].1["className"], "space-y-4");
+}
+
+#[test]
+fn an_interrupted_ledger_stops_at_the_failed_element() {
+    for stop in 0..11 {
+        let mut seen = 0;
+        let result =
+            superadmin::privacypages::consent_ledger(receipts(), " · ", |tag, _, _, _| {
+                let index = seen;
+                seen += 1;
+                if index == stop { Err(stop) } else { Ok(tag) }
+            });
+        assert_eq!(seen, stop + 1);
+        assert_eq!(result, Err(stop));
+    }
+}

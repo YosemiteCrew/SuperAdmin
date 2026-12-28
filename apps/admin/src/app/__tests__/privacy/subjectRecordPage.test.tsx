@@ -340,6 +340,52 @@ describe('SubjectRecordPage', () => {
     expect(screen.queryByText('(this request)')).not.toBeInTheDocument();
   });
 
+  it('ties each change to its own account, timestamp and policy in the supplied order', async () => {
+    const record = dossier().consent[0];
+    const event = record.events[0];
+    collectSubjectDataMock.mockResolvedValue(
+      dossier({
+        consent: [
+          {
+            ...record,
+            userId: 'account <one>',
+            events: [
+              { ...event, at: '2024-01-01T00:00:00Z', source: 'form', policyVersion: '<earlier>' },
+              { ...event, granted: true, source: 'panel', policyVersion: null },
+            ],
+          },
+          { ...record, id: 'cs_2', consentId: 'second', userId: null, events: [] },
+        ],
+      })
+    );
+    await renderPage();
+    const first = screen.getByText(/linked account account <one>/).closest('li');
+    if (!first) throw new Error('Missing consent entry');
+    const [withdrawal, grant] = within(first).getAllByRole('listitem');
+    expect(withdrawal).toHaveTextContent(
+      'Jan 1, 2024, 12:00 AM · marketing · withdrawn · form · policy <earlier>'
+    );
+    expect(grant).toHaveTextContent('marketing · granted · panel');
+    expect(grant).not.toHaveTextContent('policy');
+    const second = screen.getByText(/Consent id second/).closest('li');
+    if (!second) throw new Error('Missing second consent entry');
+    expect(second).not.toHaveTextContent('linked account');
+    expect(within(second).getByRole('list')).toBeEmptyDOMElement();
+  });
+
+  it('does not expose agent details or a policy label for a blank version', async () => {
+    const record = dossier().consent[0];
+    const event = { ...record.events[0], policyVersion: '', userAgent: 'not-for-display' };
+    collectSubjectDataMock.mockResolvedValue(
+      dossier({ consent: [{ ...record, events: [event] }] })
+    );
+    await renderPage();
+    const row = screen.getByText('withdrawn').closest('li');
+    expect(row).toHaveTextContent('withdrawn · web');
+    expect(row).not.toHaveTextContent('policy');
+    expect(screen.queryByText(/not-for-display/)).not.toBeInTheDocument();
+  });
+
   it('has no detectable accessibility violations', async () => {
     const { container } = await renderPage();
 

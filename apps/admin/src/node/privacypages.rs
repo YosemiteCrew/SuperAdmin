@@ -223,13 +223,21 @@ fn privacy_lead_fields<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray
     Ok(rows)
 }
 
-#[neon::export]
-fn privacy_consent<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
-    let event = cx.argument::<JsObject>(0)?;
+fn consent_decision<'a>(
+    cx: &mut FunctionContext<'a>,
+    event: Handle<'a, JsObject>,
+) -> NeonResult<(&'static str, &'static str)> {
     let flag = event.get_value(cx, "granted")?;
     let (_, class) = privacypages::consent(truthy(cx, flag)?);
     let flag = event.get_value(cx, "granted")?;
     let (label, _) = privacypages::consent(truthy(cx, flag)?);
+    Ok((label, class))
+}
+
+#[neon::export]
+fn privacy_consent<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+    let event = cx.argument::<JsObject>(0)?;
+    let (label, class) = consent_decision(cx, event)?;
     let class = cx.string(class);
     let label = cx.string(label);
     super::export_row(
@@ -395,15 +403,107 @@ fn privacy_history<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
             notes,
         });
     }
-    privacypages::rights_history(entries, |tag, props, key, mut children| {
-        if tag == "ul" {
-            let items = JsArray::new(cx, children.len());
-            for (index, child) in children.drain(..).enumerate() {
-                items.set(cx, index as u32, child)?;
-            }
-            children.push(items.upcast());
+    privacypages::rights_history(entries, |tag, props, key, children| {
+        draw_history(cx, create, tag, props, key, children)
+    })
+}
+
+fn draw_history<'a>(
+    cx: &mut FunctionContext<'a>,
+    create: Handle<'a, JsFunction>,
+    tag: &str,
+    props: serde_json::Value,
+    key: Option<Val<'a>>,
+    mut children: Vec<Val<'a>>,
+) -> JsResult<'a, JsValue> {
+    if tag == "ul" {
+        let items = JsArray::new(cx, children.len());
+        for (index, child) in children.drain(..).enumerate() {
+            items.set(cx, index as u32, child)?;
         }
-        let element = cx.string(tag).upcast();
-        super::views::render(cx, create, element, props, key, children)
+        children.push(items.upcast());
+    }
+    let element = cx.string(tag).upcast();
+    super::views::render(cx, create, element, props, key, children)
+}
+
+fn detail_suffix<'a>(
+    cx: &mut FunctionContext<'a>,
+    concat: Handle<'a, JsFunction>,
+    data: Handle<'a, JsObject>,
+    field: &str,
+    prefix: &str,
+) -> JsResult<'a, JsValue> {
+    let value = data.get_value(cx, field)?;
+    if !truthy(cx, value)? {
+        return Ok(cx.string("").upcast());
+    }
+    let text = cx.string(prefix);
+    let value = data.get_value(cx, field)?;
+    concat.call(cx, text, [value])
+}
+
+fn consent_events<'a>(
+    cx: &mut FunctionContext<'a>,
+    receipt: Handle<'a, JsObject>,
+    date: Handle<'a, JsFunction>,
+    concat: Handle<'a, JsFunction>,
+) -> NeonResult<Vec<privacypages::ConsentEvent<Val<'a>>>> {
+    let source = receipt.get::<JsArray, _, _>(cx, "events")?;
+    let mut events = Vec::new();
+    for index in 0..source.len(cx) {
+        let row = source.get::<JsObject, _, _>(cx, index)?;
+        let when = labeled_field(cx, row, "at", date)?;
+        let category = row.get_value(cx, "category")?;
+        let decision = consent_decision(cx, row)?;
+        let source = row.get_value(cx, "source")?;
+        let policy = detail_suffix(cx, concat, row, "policyVersion", " · policy ")?;
+        let id = receipt.get_value(cx, "id")?;
+        let suffix = cx.string(format!("-{index}"));
+        let key = concat.call(cx, id, [suffix.upcast::<JsValue>()])?;
+        events.push(privacypages::ConsentEvent {
+            key,
+            when,
+            category,
+            decision,
+            source,
+            policy,
+        });
+    }
+    Ok(events)
+}
+
+#[neon::export]
+fn privacy_ledger<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let source = cx.argument::<JsArray>(0)?;
+    let date = cx.argument::<JsFunction>(1)?;
+    let create = cx.argument::<JsFunction>(2)?;
+    let concat = cx
+        .global::<JsFunction>("String")?
+        .get::<JsObject, _, _>(cx, "prototype")?
+        .get::<JsFunction, _, _>(cx, "concat")?;
+    let mut receipts = Vec::new();
+    let prefix = cx.string("Consent id ").upcast();
+    let seen = cx.string(" · first seen ").upcast();
+    for index in 0..source.len(cx) {
+        let receipt = source.get::<JsObject, _, _>(cx, index)?;
+        let heading = [
+            prefix,
+            receipt.get_value(cx, "consentId")?,
+            seen,
+            labeled_field(cx, receipt, "createdAt", date)?,
+            detail_suffix(cx, concat, receipt, "userId", " · linked account ")?,
+        ];
+        let events = consent_events(cx, receipt, date, concat)?;
+        let id = receipt.get_value(cx, "id")?;
+        receipts.push(privacypages::ConsentReceipt {
+            id,
+            heading,
+            events,
+        });
+    }
+    let separator = cx.string(" · ").upcast();
+    privacypages::consent_ledger(receipts, separator, |tag, props, key, children| {
+        draw_history(cx, create, tag, props, key, children)
     })
 }

@@ -261,3 +261,68 @@ pub fn rights_history<T, E>(
     }
     draw("ul", json!({"className":"space-y-2"}), None, entries)
 }
+
+pub struct ConsentReceipt<T> {
+    pub id: T,
+    pub heading: [T; 5],
+    pub events: Vec<ConsentEvent<T>>,
+}
+
+pub struct ConsentEvent<T> {
+    pub key: T,
+    pub when: T,
+    pub category: T,
+    pub decision: (&'static str, &'static str),
+    pub source: T,
+    pub policy: T,
+}
+
+pub fn consent_ledger<T: Copy, E>(
+    receipts: Vec<ConsentReceipt<T>>,
+    separator: T,
+    mut draw: impl FnMut(&'static str, serde_json::Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    use serde_json::json;
+    let mut records = Vec::with_capacity(receipts.len());
+    for receipt in receipts {
+        let header = draw(
+            "p",
+            json!({"className":"text-xs text-[color:var(--ink-muted)]"}),
+            None,
+            receipt.heading.into(),
+        )?;
+        let mut events = Vec::with_capacity(receipt.events.len());
+        for event in receipt.events {
+            let (label, class) = event.decision;
+            let decision = draw(
+                "span",
+                json!({"className":class,"children":label}),
+                None,
+                vec![],
+            )?;
+            events.push(draw(
+                "li",
+                json!({"className":"text-sm text-[color:var(--ink-muted)]"}),
+                Some(event.key),
+                vec![
+                    event.when,
+                    separator,
+                    event.category,
+                    separator,
+                    decision,
+                    separator,
+                    event.source,
+                    event.policy,
+                ],
+            )?);
+        }
+        let history = draw("ul", json!({"className":"mt-1 space-y-1"}), None, events)?;
+        records.push(draw(
+            "li",
+            json!({}),
+            Some(receipt.id),
+            vec![header, history],
+        )?);
+    }
+    draw("ul", json!({"className":"space-y-4"}), None, records)
+}
