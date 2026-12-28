@@ -111,3 +111,142 @@ fn card_uses_code_points_and_rotates_after_modulo() {
     assert_eq!(row.unsubscribed, "No newsletter consent");
     assert_eq!(card(&[], 3).color, 0);
 }
+
+use serde_json::{Value, json};
+use superadmin::crmpages::{CampaignLine, campaign_line, campaigns};
+
+fn trace(tag: &str, props: Value, children: Vec<Value>) -> Value {
+    json!({"tag":tag, "props":props, "children":children})
+}
+
+#[test]
+fn the_overview_keeps_the_actions_connection_details_and_empty_history() {
+    for mail in [true, false] {
+        for chat in [true, false] {
+            let page = campaigns(mail, chat, 0., "45", |tag, props, children| {
+                assert_ne!(tag, "tbody");
+                Ok::<_, ()>(trace(tag, props, children))
+            })
+            .unwrap();
+            let panels = &page["children"];
+            let controls = &panels[0]["children"][1]["children"];
+            assert_eq!(controls[0]["tag"], "Sync");
+            assert_eq!(controls[1]["props"]["href"], "/crm/compose");
+            let status = &panels[1]["children"];
+            for (index, state, detail) in [
+                (0, if mail { "Configured" } else { "Not set" }, "Endpoint"),
+                (1, if chat { "Connected" } else { "Not set" }, "Channel"),
+            ] {
+                let card = &status[index]["children"];
+                assert_eq!(card[0]["children"][1]["props"]["children"], state);
+                assert_eq!(card[1]["tag"], detail);
+            }
+            assert_eq!(
+                status[1]["children"][1]["props"]["title"],
+                if chat {
+                    "Webhook active"
+                } else {
+                    "No webhook configured"
+                }
+            );
+            let quick = &panels[2]["children"];
+            assert_eq!(quick[0]["props"]["href"], "/crm/compose");
+            assert_eq!(quick[1]["props"]["href"], "/crm/discord");
+            let history = &panels[3]["children"];
+            assert_eq!(history[1]["props"]["children"], "No campaigns sent yet.");
+            assert_eq!(
+                history[2]["props"]["children"],
+                "Last 45 campaigns are kept. Plunk handles unsubscribe links and suppression."
+            );
+        }
+    }
+}
+
+fn line(failures: Option<Value>) -> CampaignLine<Value> {
+    CampaignLine {
+        subject: json!("Café"),
+        audience: json!("admins"),
+        sent: json!(9),
+        failures,
+        when: json!("Yesterday"),
+        sender: json!("example@example.invalid"),
+    }
+}
+
+#[test]
+fn a_history_uses_the_same_columns_and_only_shows_supplied_failures() {
+    let mut titles = vec![];
+    let mut bodies = 0;
+    campaigns(false, true, 1., "50", |tag, props, _: Vec<()>| {
+        if tag == "th" {
+            titles.push(props["children"].as_str().unwrap().to_owned());
+        }
+        if tag == "tbody" {
+            bodies += 1;
+        }
+        Ok::<_, ()>(())
+    })
+    .unwrap();
+    assert_eq!(titles, ["Subject", "Audience", "Sent", "Date", "By"]);
+    assert_eq!(bodies, 1);
+    for failure in [None, Some(json!(2))] {
+        let row = campaign_line(line(failure.clone()), |tag, props, children| {
+            Ok::<_, ()>(if tag == "Text" {
+                props
+            } else {
+                trace(tag, props, children)
+            })
+        })
+        .unwrap();
+        assert_eq!(row["tag"], "tr");
+        let cells = row["children"].as_array().unwrap();
+        assert_eq!(cells.len(), 5);
+        assert!(cells.iter().all(|cell| cell["tag"] == "td"));
+        let values: Vec<_> = cells
+            .iter()
+            .map(|cell| cell["children"][0].clone())
+            .collect();
+        assert_eq!(
+            values,
+            json!(["Café", "admins", 9, "Yesterday", "example@example.invalid"])
+                .as_array()
+                .unwrap()
+                .as_slice()
+        );
+        match failure {
+            Some(number) => assert_eq!(
+                cells[2]["children"][1]["children"],
+                json!(["(", number, " failed)"])
+            ),
+            None => assert_eq!(cells[2]["children"], json!([9])),
+        }
+    }
+}
+
+#[test]
+fn rendering_stops_at_the_first_failed_component() {
+    for mode in [0, 1, 2, 3] {
+        let run = |stop| {
+            let mut visits = 0;
+            let draw = |_: &str, _: Value, _: Vec<Value>| {
+                visits += 1;
+                if visits == stop {
+                    Err(stop)
+                } else {
+                    Ok(Value::Null)
+                }
+            };
+            let result = match mode {
+                0 | 1 => campaigns(true, true, f64::from(mode), "50", draw),
+                _ => campaign_line(line((mode == 3).then_some(json!(1))), draw),
+            };
+            (result, visits)
+        };
+        let (result, count) = run(0);
+        assert_eq!(result, Ok(Value::Null));
+        assert!(count > 5);
+        for stop in 1..=count {
+            assert_eq!(run(stop), (Err(stop), stop));
+        }
+    }
+}

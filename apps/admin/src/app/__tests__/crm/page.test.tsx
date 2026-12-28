@@ -1,12 +1,16 @@
 import { render, screen, within } from '@testing-library/react';
 
 import CrmPage from '@/app/(routes)/(dashboard)/crm/page';
-import { campaignQuery } from '@/app/lib/native';
+import { campaignQuery, mergeCampaigns } from '@/app/lib/native';
 
 jest.mock('server-only', () => ({}));
 jest.mock('@/app/lib/native', () => {
   const api = jest.requireActual('@/app/lib/native');
-  return { ...api, campaignQuery: jest.fn(api.campaignQuery) };
+  return {
+    ...api,
+    campaignQuery: jest.fn(api.campaignQuery),
+    mergeCampaigns: jest.fn(api.mergeCampaigns),
+  };
 });
 
 const init = jest.fn();
@@ -141,4 +145,56 @@ it('shows the limit from the same ordered query used to read the history', async
   expect(history).toHaveBeenCalledWith(query);
   expect(campaignQuery).toHaveBeenCalledTimes(1);
   expect(screen.getByText(/^Last 3 campaigns are kept\./)).toBeVisible();
+});
+
+it('keeps mixed connection states, untrusted text and nonpositive failures separate', async () => {
+  const subject = '<New & updated>';
+  const entries = [
+    { ...message, id: 'a', subject, sentCount: 0, failedCount: -1 },
+    { ...message, id: 'b', subject: 'Reply', failedCount: 1, audience: 'all' },
+  ];
+  history.mockResolvedValue(entries);
+  settings.plunkApiKey = 'present';
+  metadata.mockResolvedValue({ metadata: { config: { channelName: 'No destination' } } });
+  const { container } = render(await CrmPage());
+  expect(screen.getByText('Configured')).toBeVisible();
+  expect(screen.getByText('Not set')).toBeVisible();
+  expect(screen.getByTitle('No webhook configured')).toBeVisible();
+  expect(screen.queryByText('No destination')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+    'Subject',
+    'Audience',
+    'Sent',
+    'Date',
+    'By',
+  ]);
+  const [, reply, update] = screen.getAllByRole('row');
+  expect(within(reply).getByText('Reply')).toBeVisible();
+  expect(within(reply).getAllByRole('cell')[2].textContent).toBe('7(1 failed)');
+  expect(within(update).getByText(subject)).toBeVisible();
+  expect(within(update).getAllByRole('cell')[2].textContent).toBe('0');
+  expect(container.innerHTML).toContain('&lt;New &amp; updated&gt;');
+});
+
+it('propagates a row rendering error before reading later entries', async () => {
+  const marker = new Error('row stopped');
+  const later = jest.fn(() => 'Later');
+  const row = { ...message, sentAt: sentAt.getTime(), audience: 'admins' as const };
+  jest.mocked(mergeCampaigns).mockReturnValueOnce([
+    {
+      ...row,
+      get subject(): string {
+        throw marker;
+      },
+    },
+    {
+      ...row,
+      id: 'm2',
+      get subject() {
+        return later();
+      },
+    },
+  ]);
+  await expect(CrmPage()).rejects.toBe(marker);
+  expect(later).not.toHaveBeenCalled();
 });

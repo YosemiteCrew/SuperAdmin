@@ -1,95 +1,18 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import type { IconType } from 'react-icons';
+import { createElement } from 'react';
 import { IoLogoDiscord, IoMailOutline } from 'react-icons/io5';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { getCampaignHistory } from '@/app/features/crm/campaigns/store';
 import { getDiscordConfig } from '@/app/features/crm/discord/store';
 import { serverEnv } from '@/app/config/env.server';
-import { crmEmpty, crmOverview, crmShowFailures } from '@/app/lib/native';
+import { crmCampaigns, crmCampaignRow } from '@/app/lib/native';
 import { formatAccountTime } from '@/app/lib/serverTime';
 
 import { SyncContactsButton } from './SyncContactsButton';
 
 export const metadata: Metadata = { title: 'CRM' };
-
-const CARD =
-  'rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]';
-const PANEL_LABEL =
-  'text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]';
-const TH =
-  'px-[18px] py-3 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]';
-const TD = 'px-[18px] py-3 text-[13.5px] text-[color:var(--ink-muted)]';
-
-const BADGE =
-  'inline-flex flex-none rounded-full border px-[10px] py-[3px] text-[10px] font-bold uppercase tracking-[0.08em]';
-/** The house green-status badge (VERIFICATION_META.verified, CorroborationFlag).
- *  The design's --status-completed-* trio maps onto it exactly. */
-const BADGE_OK =
-  'border-[var(--success)]/40 bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)]';
-const BADGE_IDLE = 'border-[color:var(--hairline)] bg-[var(--inset)] text-[color:var(--ink-faint)]';
-
-/**
- * Connection state for an outbound integration. Green here is a status, not
- * decoration: it fires only when the integration is actually wired up.
- */
-function StatusCard({
-  label,
-  icon: Icon,
-  connected,
-  connectedLabel,
-  detail,
-  mono,
-}: Readonly<{
-  label: string;
-  icon: IconType;
-  connected: boolean;
-  connectedLabel: string;
-  detail: string;
-  mono?: boolean;
-}>) {
-  return (
-    <div className={`${CARD} flex flex-col gap-[6px] px-5 py-4`}>
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex items-center gap-[9px] text-[13.5px] font-bold text-[color:var(--ink)]">
-          <span
-            aria-hidden
-            className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[10px] bg-[var(--nav-active-bg)] text-[15px] text-[color:var(--nav-active)]"
-          >
-            <Icon />
-          </span>
-          {label}
-        </span>
-        <span className={`${BADGE} ${connected ? BADGE_OK : BADGE_IDLE}`}>
-          {connected ? connectedLabel : 'Not set'}
-        </span>
-      </div>
-      <p
-        className={`truncate text-[12px] text-[color:var(--ink-faint)] ${mono ? 'font-mono' : ''}`}
-        title={detail}
-      >
-        {detail}
-      </p>
-    </div>
-  );
-}
-
-function QuickLink({
-  href,
-  title,
-  description,
-}: Readonly<{ href: string; title: string; description: string }>) {
-  return (
-    <Link
-      href={href}
-      className={`${CARD} flex flex-col gap-[3px] px-[22px] py-[18px] transition-colors hover:bg-[var(--surface-soft)]`}
-    >
-      <p className="text-[13.5px] font-semibold text-[color:var(--ink)]">{title}</p>
-      <p className="text-[12.5px] text-[color:var(--ink-muted)]">{description}</p>
-    </Link>
-  );
-}
 
 export default async function CrmPage() {
   ensureSuperTokensInit();
@@ -100,97 +23,46 @@ export default async function CrmPage() {
     getDiscordConfig(),
   ]);
 
-  const { plunk, discord, discordFallback, compose, configure } = crmOverview(
-    Boolean(serverEnv.plunkApiKey),
-    Boolean(discordConfig.webhookUrl)
-  );
+  const mail = Boolean(serverEnv.plunkApiKey);
+  const chat = Boolean(discordConfig.webhookUrl);
   const endpoint = serverEnv.plunkApiEndpoint;
-  const channel = (discord.connected && discordConfig.channelName) || discordFallback;
-  const empty = crmEmpty('campaigns', campaigns.length);
+  const channel = (chat && discordConfig.channelName) || undefined;
 
-  return (
-    <div className="flex flex-col gap-[22px]">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-[3px]">
-          <h1 className="font-[family-name:var(--font-serif-display)] text-[28px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]">
-            CRM
-          </h1>
-          <p className="text-[13.5px] text-[color:var(--ink-muted)]">
-            Send campaigns via Plunk and post to Discord.
-          </p>
-        </div>
-        <div className="flex items-start gap-[10px]">
-          <SyncContactsButton />
-          <Link
-            href={compose.href}
-            className="yc-primary-button inline-flex h-10 items-center justify-center rounded-full bg-[var(--btn)] px-5 text-[13.5px] font-semibold text-[color:var(--btn-ink)]"
-          >
-            <span>New campaign</span>
-          </Link>
-        </div>
-      </header>
-
-      {/* Status cards */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <StatusCard {...plunk} icon={IoMailOutline} detail={endpoint} mono />
-        <StatusCard {...discord} icon={IoLogoDiscord} detail={channel} />
-      </section>
-
-      {/* Quick links */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <QuickLink {...compose} />
-        <QuickLink {...configure} />
-      </section>
-
-      {/* Campaign history */}
-      <section className={`${CARD} overflow-hidden`}>
-        <div className="border-b border-[var(--hairline)] bg-[var(--screen-2)] px-[18px] py-3">
-          <h2 className={PANEL_LABEL}>Recent campaigns</h2>
-        </div>
-        {empty ? (
-          <p className="p-5 text-[13.5px] text-[color:var(--ink-faint)]">{empty}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-[700px] border-collapse">
-              <thead>
-                <tr className="border-b border-[var(--hairline)] bg-[var(--screen-2)] text-left">
-                  <th className={TH}>Subject</th>
-                  <th className={TH}>Audience</th>
-                  <th className={TH}>Sent</th>
-                  <th className={TH}>Date</th>
-                  <th className={TH}>By</th>
-                </tr>
-              </thead>
-              <tbody>
-                {campaigns.map((c) => (
-                  <tr
-                    key={c.id}
-                    className="border-b border-[var(--hairline)] transition-colors last:border-b-0 hover:bg-[var(--surface-soft)]"
-                  >
-                    <td className="px-[18px] py-3 text-[13.5px] font-semibold text-[color:var(--ink)]">
-                      {c.subject}
-                    </td>
-                    <td className={`${TD} capitalize`}>{c.audience}</td>
-                    <td className={`${TD} tabular-nums`}>
-                      {c.sentCount}
-                      {crmShowFailures(Number(c.failedCount)) ? (
-                        <span className="ml-1 text-[11.5px] font-semibold text-[color:var(--danger-text)]">
-                          ({c.failedCount} failed)
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className={TD}>{formatAccountTime(c.sentAt)}</td>
-                    <td className={TD}>{c.sentByEmail}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p className="border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]">
-          {`Last ${limit} campaigns are kept. Plunk handles unsubscribe links and suppression.`}
-        </p>
-      </section>
-    </div>
+  return crmCampaigns(
+    mail,
+    chat,
+    campaigns.length,
+    String(limit),
+    createElement,
+    { Sync: SyncContactsButton, Link, Mail: IoMailOutline, Discord: IoLogoDiscord },
+    {
+      Endpoint: endpoint,
+      Channel: channel,
+      get rows() {
+        return campaigns.map((campaign) =>
+          crmCampaignRow(
+            {
+              subject: campaign.subject,
+              audience: campaign.audience,
+              sentCount: campaign.sentCount,
+              failed: Number(campaign.failedCount),
+              get failedCount() {
+                return campaign.failedCount;
+              },
+              get when() {
+                return formatAccountTime(campaign.sentAt);
+              },
+              get sentByEmail() {
+                return campaign.sentByEmail;
+              },
+              get id() {
+                return campaign.id;
+              },
+            },
+            createElement
+          )
+        );
+      },
+    }
   );
 }

@@ -1549,6 +1549,34 @@ interface NativeApi {
   consentDecision(granted: boolean): 'granted' | 'withdrawn';
   consentPlan(valid: boolean): IntakeResponse | { action: 'append' };
   intakeFinish(conflict: boolean): IntakeReply;
+  crmCampaigns(
+    mail: boolean,
+    chat: boolean,
+    size: number,
+    limit: string,
+    create: typeof import('react').createElement,
+    components: {
+      Link: typeof import('next/link').default;
+      Sync: typeof import('@/app/(routes)/(dashboard)/crm/SyncContactsButton').SyncContactsButton;
+      Mail: IconType;
+      Discord: IconType;
+    },
+    fields: {
+      Endpoint: string;
+      Channel: string | undefined;
+      readonly rows: React.ReactElement[];
+    }
+  ): React.ReactElement;
+  crmCampaignRow(
+    fields: Pick<
+      CampaignRecord,
+      'id' | 'subject' | 'audience' | 'sentCount' | 'failedCount' | 'sentByEmail'
+    > & {
+      failed: number;
+      readonly when: string;
+    },
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   crmOverview(
     plunk: boolean,
     discord: boolean
@@ -2407,6 +2435,8 @@ export const {
   consentDecision,
   consentPlan,
   intakeFinish,
+  crmCampaigns,
+  crmCampaignRow,
   crmOverview,
   crmShowFailures,
   crmQueue,
