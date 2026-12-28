@@ -27,7 +27,7 @@ jest.mock('@/app/features/audit/store', () => ({
   getAuditEventsForTarget: (...args: unknown[]) => getAuditEventsForTarget(...args),
 }));
 jest.mock('@/app/features/audit/AuditTimeline', () => ({
-  AuditTimeline: () => <div data-testid="audit-timeline" />,
+  AuditTimeline: jest.fn(() => <div data-testid="audit-timeline" />),
 }));
 
 import OrgActivityPage, {
@@ -192,5 +192,97 @@ describe('OrgActivityPage', () => {
       })
     ).rejects.toThrow('NEXT_REDIRECT');
     expect(getOrganization).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original event list and the scoped history link', async () => {
+    const { AuditTimeline } = jest.requireMock('@/app/features/audit/AuditTimeline') as {
+      AuditTimeline: jest.Mock;
+    };
+    const events = [{ action: 'constructor' }, { action: 'old.\ud800' }];
+    getAuditEventsForTarget.mockResolvedValueOnce(events);
+    render(
+      await OrgActivityPage({
+        params: Promise.resolve({ id: 'a/b 飯' }),
+        searchParams: Promise.resolve({ env: 'development' }),
+      })
+    );
+    expect(getAuditEventsForTarget).toHaveBeenCalledWith('a/b 飯', 50);
+    expect(screen.getByRole('link', { name: '← Back to Development Vet' })).toHaveAttribute(
+      'href',
+      '/organizations/a%2Fb%20%E9%A3%AF?env=development'
+    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Development Vet - Activity'
+    );
+    expect(screen.getByText('constructor')).toBeInTheDocument();
+    expect(screen.getByText(events[1].action)).toBeInTheDocument();
+    const [props] = AuditTimeline.mock.calls[0];
+    expect(props.events).toBe(events);
+    expect(props).toEqual({
+      events,
+      showTarget: false,
+      emptyMessage: 'No admin actions have been recorded for this organization yet.',
+    });
+    const link = screen.getByRole('link', { name: 'audit log' });
+    expect(link).toHaveAttribute('href', '/audit');
+    expect(link.parentElement).toHaveTextContent(
+      'Showing the most recent 50 events. Full history is in the audit log.'
+    );
+  });
+
+  it('omits empty summaries and keeps an explicitly empty back label', async () => {
+    getOrganization.mockResolvedValueOnce({ name: '' });
+    const { container } = render(
+      await OrgActivityPage({
+        params: Promise.resolve({ id: 'empty' }),
+        searchParams: Promise.resolve({}),
+      })
+    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Organization activity');
+    expect(screen.getByRole('link', { name: '← Back to' })).toHaveAttribute(
+      'href',
+      '/organizations/empty'
+    );
+    expect(container.querySelectorAll('section')).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Event history');
+    expect(screen.getByTestId('audit-timeline')).toBeInTheDocument();
+  });
+
+  it('stops before reading the organization or history when access is denied', async () => {
+    const { requireSuperAdmin } = jest.requireMock('@/app/config/backend') as {
+      requireSuperAdmin: jest.Mock;
+    };
+    const { headers } = jest.requireMock('next/headers') as { headers: jest.Mock };
+    const denied = new Error('NEXT_REDIRECT');
+    requireSuperAdmin.mockRejectedValueOnce(denied);
+    const readId = jest.fn(() => 'private');
+    await expect(
+      OrgActivityPage({
+        params: Promise.resolve({
+          get id() {
+            return readId();
+          },
+        }),
+        searchParams: Promise.resolve({}),
+      })
+    ).rejects.toBe(denied);
+    expect(requireSuperAdmin).toHaveBeenCalledWith('page');
+    expect(readId).not.toHaveBeenCalled();
+    expect(headers).not.toHaveBeenCalled();
+    expect(getOrganization).not.toHaveBeenCalled();
+    expect(getAuditEventsForTarget).not.toHaveBeenCalled();
+  });
+
+  it('propagates the history read failure after an unavailable name', async () => {
+    const failure = new Error('History unavailable');
+    getOrganization.mockRejectedValueOnce(new Error('Organization unavailable'));
+    getAuditEventsForTarget.mockRejectedValueOnce(failure);
+    await expect(
+      OrgActivityPage({
+        params: Promise.resolve({ id: 'missing' }),
+        searchParams: Promise.resolve({}),
+      })
+    ).rejects.toBe(failure);
+    expect(getAuditEventsForTarget).toHaveBeenCalledWith('missing', 50);
   });
 });

@@ -1,4 +1,5 @@
 use serde::Serialize;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 #[derive(Serialize)]
@@ -48,4 +49,194 @@ pub fn top_actions(entries: &[(usize, usize)]) -> Vec<(usize, usize)> {
         .take(4)
         .map(|key| (key, counts[&key]))
         .collect()
+}
+
+pub struct Frequency<T> {
+    pub key: T,
+    pub label: T,
+    pub count: T,
+}
+
+pub struct Activity<T> {
+    pub href: String,
+    pub name: Option<T>,
+    pub heading: Option<T>,
+    pub limit: T,
+    pub actions: Vec<Frequency<T>>,
+}
+
+type Paint<'a, T, E> = dyn FnMut(&'static str, Value, Option<T>, Vec<T>) -> Result<T, E> + 'a;
+
+const CARD: &str = "overflow-hidden rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]";
+
+fn activity_header<T, E>(
+    href: &str,
+    name: Option<T>,
+    heading: Option<T>,
+    limit: T,
+    draw: &mut Paint<'_, T, E>,
+) -> Result<[T; 2], E> {
+    let prefix = draw("Text", json!("← Back to "), None, vec![])?;
+    let name = match name {
+        Some(name) => name,
+        None => draw("Text", json!("organization"), None, vec![])?,
+    };
+    let link = draw(
+        "Link",
+        json!({
+            "href":href,
+            "className":"inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[color:var(--ink-muted)] transition-colors hover:text-[color:var(--ink)]"
+        }),
+        None,
+        vec![prefix, name],
+    )?;
+    let back = draw(
+        "div",
+        json!({"className":"flex flex-col gap-1"}),
+        None,
+        vec![link],
+    )?;
+    let text = match heading {
+        Some(title) => title,
+        None => draw("Text", json!("Organization activity"), None, vec![])?,
+    };
+    let title = draw(
+        "h1",
+        json!({
+            "className":"font-[family-name:var(--font-serif-display)] text-[28px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]"
+        }),
+        None,
+        vec![text],
+    )?;
+    let start = draw(
+        "Text",
+        json!("Admin actions targeting this organization (last "),
+        None,
+        vec![],
+    )?;
+    let end = draw("Text", json!(" events)."), None, vec![])?;
+    let subtitle = draw(
+        "p",
+        json!({"className":"text-[13.5px] text-[color:var(--ink-muted)]"}),
+        None,
+        vec![start, limit, end],
+    )?;
+    let header = draw(
+        "header",
+        json!({"className":"flex flex-col gap-[3px]"}),
+        None,
+        vec![title, subtitle],
+    )?;
+    Ok([back, header])
+}
+
+fn frequency<T, E>(action: Frequency<T>, draw: &mut Paint<'_, T, E>) -> Result<T, E> {
+    let number = draw(
+        "p",
+        json!({
+            "className":"text-[32px] font-bold leading-none tracking-[-0.02em] text-[color:var(--ink)] tabular-nums"
+        }),
+        None,
+        vec![action.count],
+    )?;
+    let pill = draw(
+        "span",
+        json!({
+            "className":"inline-flex w-fit items-center rounded-full border border-[var(--hairline)] bg-[var(--inset)] px-[10px] py-[3px] text-[10px] font-bold uppercase tracking-[0.08em] text-[color:var(--ink-muted)]"
+        }),
+        None,
+        vec![action.label],
+    )?;
+    draw(
+        "div",
+        json!({"className":format!("flex flex-col gap-2 p-[18px] {CARD}")}),
+        Some(action.key),
+        vec![number, pill],
+    )
+}
+
+fn event_history<T, E>(draw: &mut Paint<'_, T, E>) -> Result<T, E> {
+    let title = draw(
+        "h2",
+        json!({
+            "className":"border-b border-[var(--hairline)] bg-[var(--screen-2)] px-[18px] py-[10px] text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]",
+            "children":"Event history"
+        }),
+        None,
+        vec![],
+    )?;
+    let timeline = draw(
+        "Timeline",
+        json!({
+            "showTarget":false,
+            "emptyMessage":"No admin actions have been recorded for this organization yet."
+        }),
+        None,
+        vec![],
+    )?;
+    draw(
+        "section",
+        json!({"className":CARD}),
+        None,
+        vec![title, timeline],
+    )
+}
+
+fn activity_footer<T, E>(limit: T, draw: &mut Paint<'_, T, E>) -> Result<T, E> {
+    let start = draw("Text", json!("Showing the most recent "), None, vec![])?;
+    let more = draw(
+        "Text",
+        json!(" events. Full history is in the"),
+        None,
+        vec![],
+    )?;
+    let space = draw("Text", json!(" "), None, vec![])?;
+    let link = draw(
+        "Link",
+        json!({
+            "href":"/audit",
+            "className":"underline transition-colors hover:text-[color:var(--ink)]",
+            "children":"audit log"
+        }),
+        None,
+        vec![],
+    )?;
+    let dot = draw("Text", json!("."), None, vec![])?;
+    draw(
+        "p",
+        json!({"className":"text-[12px] text-[color:var(--ink-faint)]"}),
+        None,
+        vec![start, limit, more, space, link, dot],
+    )
+}
+
+pub fn activity<T: Clone, E>(page: Activity<T>, draw: &mut Paint<'_, T, E>) -> Result<T, E> {
+    let mut children = Vec::from(activity_header(
+        &page.href,
+        page.name,
+        page.heading,
+        page.limit.clone(),
+        draw,
+    )?);
+    if !page.actions.is_empty() {
+        let cards = page
+            .actions
+            .into_iter()
+            .map(|action| frequency(action, draw))
+            .collect::<Result<_, _>>()?;
+        children.push(draw(
+            "section",
+            json!({"className":"grid grid-cols-2 gap-3 sm:grid-cols-4"}),
+            None,
+            cards,
+        )?);
+    }
+    children.push(event_history(draw)?);
+    children.push(activity_footer(page.limit, draw)?);
+    draw(
+        "div",
+        json!({"className":"flex flex-col gap-[22px]"}),
+        None,
+        children,
+    )
 }

@@ -1963,6 +1963,19 @@ interface NativeApi {
     activityLimit: number;
   };
   orgTopActions(entries: [number, number][]): [number, number][];
+  orgActivityPage(
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    timeline: typeof import('@/app/features/audit/AuditTimeline').AuditTimeline,
+    fields: {
+      href: string;
+      name: string | null;
+      heading: string | null;
+      limit: number;
+      actions: { action: AuditAction; count: number }[];
+      events: AuditEvent[];
+    }
+  ): React.ReactElement;
   scheduledStart(
     provider: 'instagram' | 'tiktok',
     enabled: boolean,
@@ -2565,6 +2578,7 @@ export const {
   settingsBootstrapPlaceholder,
   orgDetailPlan,
   orgTopActions,
+  orgActivityPage,
   scheduledStart,
   scheduledBodyError,
   scheduledContainer,
