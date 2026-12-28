@@ -1,3 +1,5 @@
+mod records;
+
 use admin_server::Database;
 use sha2::{Digest, Sha256};
 
@@ -606,6 +608,17 @@ pub(super) fn check_service() {
 }
 
 pub(super) fn in_cluster(name: &str, setup: Setup, check: impl AsyncFnOnce(&Database)) {
+    run_fixture(name, setup, async |url| {
+        let db = Database::open(url.as_str()).expect("open storage fixture");
+        check(&db).await;
+    });
+}
+
+pub(super) fn check_records(name: &str) {
+    run_fixture(name, Setup::ReadOnly, records::check);
+}
+
+fn run_fixture(name: &str, setup: Setup, check: impl AsyncFnOnce(Url)) {
     const CASE: &str = "STORAGE_TEST_ID";
     if let Ok(value) = env::var(CASE) {
         let (_cluster, url) = Cluster::start_with(Uuid::parse_str(&value).unwrap(), setup);
@@ -613,10 +626,7 @@ pub(super) fn in_cluster(name: &str, setup: Setup, check: impl AsyncFnOnce(&Data
             .enable_all()
             .build()
             .unwrap();
-        rt.block_on(async {
-            let db = Database::open(url.as_str()).expect("open storage fixture");
-            check(&db).await;
-        });
+        rt.block_on(check(url));
         return;
     }
     // A separate process keeps the test certificate local to this fixture.

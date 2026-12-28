@@ -56,6 +56,14 @@ fn decode(row: Row) -> Option<License> {
     })
 }
 
+impl TryFrom<Row> for License {
+    type Error = Error;
+
+    fn try_from(row: Row) -> Result<Self, Self::Error> {
+        decode(row).ok_or(Error::Unavailable)
+    }
+}
+
 pub fn counts(rows: &[License], mut now: impl FnMut() -> i64) -> Counts {
     let mut totals = Counts::default();
     for row in rows {
@@ -136,7 +144,7 @@ impl Database {
             .await
             .map_err(|_| Error::Unavailable)?
             .into_iter()
-            .map(|row| decode(row).ok_or(Error::Unavailable))
+            .map(License::try_from)
             .collect()
     }
 

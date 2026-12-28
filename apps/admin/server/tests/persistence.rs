@@ -14,6 +14,11 @@ fn the_service_reads_only_revoked_ids_in_order_over_verified_tls() {
     storage::check_service();
 }
 
+#[test]
+fn incomplete_records_never_become_saved_results() {
+    storage::check_records("incomplete_records_never_become_saved_results");
+}
+
 fn legacy(index: usize) -> Invitation {
     Invitation {
         id: format!("entry-{index:03}"),
@@ -36,14 +41,29 @@ async fn failed_import(db: &Database) {
         .invitations(|_, _| async { Err(StoreError::Unavailable) })
         .await;
     assert!(matches!(result, Err(StoreError::Unavailable)));
-    let result = db
-        .invitations(|_, _| async {
-            let mut bad = legacy(200);
-            bad.expires_at = i64::MAX;
-            Ok(vec![legacy(199), bad])
-        })
-        .await;
-    assert!(matches!(result, Err(StoreError::InvalidRecord)));
+    for invalid in [
+        Invitation {
+            created_at: i64::MIN,
+            ..legacy(200)
+        },
+        Invitation {
+            expires_at: i64::MAX,
+            ..legacy(200)
+        },
+        Invitation {
+            used_at: Some(i64::MAX),
+            ..legacy(200)
+        },
+        Invitation {
+            revoked_at: Some(i64::MIN),
+            ..legacy(200)
+        },
+    ] {
+        let result = db
+            .invitations(|_, _| async move { Ok(vec![legacy(199), invalid]) })
+            .await;
+        assert!(matches!(result, Err(StoreError::InvalidRecord)));
+    }
 }
 
 async fn import_history(db: &Database) -> Store<'_> {

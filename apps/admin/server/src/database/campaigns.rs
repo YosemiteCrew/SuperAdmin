@@ -89,18 +89,26 @@ fn decode(row: Row) -> Option<Campaign> {
     })
 }
 
+impl TryFrom<Row> for Campaign {
+    type Error = HistoryError;
+
+    fn try_from(row: Row) -> Result<Self, Self::Error> {
+        decode(row).ok_or(HistoryError::Unavailable)
+    }
+}
+
 impl Database {
     pub async fn stored_campaigns(&self) -> Result<Vec<Campaign>, HistoryError> {
-        timeout(TIMEOUT, async {
-            let client = self.0.get().await.ok()?;
-            let limit = i64::try_from(HISTORY_LIMIT).ok()?;
-            let rows = client.query(HISTORY, &[&limit]).await.ok()?;
-            rows.into_iter().map(decode).collect::<Option<Vec<_>>>()
-        })
-        .await
-        .ok()
-        .flatten()
-        .ok_or(HistoryError::Unavailable)
+        const LIMIT: i64 = {
+            assert!(HISTORY_LIMIT <= i64::MAX as usize);
+            HISTORY_LIMIT as i64
+        };
+        self.query_with(HISTORY, &[&LIMIT])
+            .await
+            .map_err(|_| HistoryError::Unavailable)?
+            .into_iter()
+            .map(Campaign::try_from)
+            .collect()
     }
 
     pub async fn record_campaign(&self, delivery: &Delivery) -> Result<Campaign, HistoryError> {

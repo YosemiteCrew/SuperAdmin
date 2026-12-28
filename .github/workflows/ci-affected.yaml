@@ -116,6 +116,7 @@ jobs:
         run: |
           set -euo pipefail
           required=(
+            incomplete_records_never_become_saved_results
             persisted_invitation_changes
             the_license_register_keeps_only_the_first_revocation
             persisted_campaigns_preserve_both_sends_and_history_order
