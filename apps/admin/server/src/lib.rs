@@ -18,6 +18,7 @@ pub use directory::{ClinicDirectory, DirectoryUnavailable};
 pub use revocations::Revocations;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+pub use signing_key::LicenseAccess;
 use std::{sync::Arc, time::SystemTime};
 use subtle::ConstantTimeEq;
 use superadmin::deadlines::{epoch_millis, iso_timestamp};

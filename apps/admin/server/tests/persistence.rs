@@ -1127,6 +1127,31 @@ async fn saved_licenses(db: &Database) {
     );
 }
 
+fn signed_sample() -> (admin_server::Settings, String) {
+    use admin_server::Settings;
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use openssl::{hash::MessageDigest, pkey::PKey, rsa::Rsa, sign::Signer};
+    use serde_json::json;
+
+    let key = PKey::from_rsa(Rsa::generate(2048).unwrap()).unwrap();
+    let pem = String::from_utf8(key.public_key_to_pem().unwrap()).unwrap();
+    let settings = Settings::new("test".into(), None, false, false, None)
+        .with_signing_key(&pem, Some("edition"));
+    let row = sample_license("fixture-recent", 2_000);
+    let header = json!({"kid":row.key_id,"alg":"RS256","typ":"JWT"});
+    let claims = json!({
+        "iss":"yosemitecrew.com","aud":"activitypub","exp":row.expires_at / 1_000,
+        "jti":row.id,"orgId":row.org_id,"instanceDomain":row.instance_domain
+    });
+    let head = URL_SAFE_NO_PAD.encode(header.to_string());
+    let payload = URL_SAFE_NO_PAD.encode(claims.to_string());
+    let input = format!("{head}.{payload}");
+    let mut signer = Signer::new(MessageDigest::sha256(), &key).unwrap();
+    signer.update(input.as_bytes()).unwrap();
+    let signature = URL_SAFE_NO_PAD.encode(signer.sign_to_vec().unwrap());
+    (settings, format!("Bearer {input}.{signature}"))
+}
+
 async fn compare_license_records(db: &Database) {
     use superadmin::licenseaccess::Decision;
     let active = sample_license("fixture-recent", 2_000);
@@ -1198,9 +1223,25 @@ fn the_license_register_keeps_only_the_first_revocation() {
         "the_license_register_keeps_only_the_first_revocation",
         Setup::Licenses,
         async |db| {
+            use admin_server::LicenseAccess;
             saved_licenses(db).await;
             compare_license_records(db).await;
+            let (settings, value) = signed_sample();
+            assert_eq!(
+                settings.authenticate_license(db, Some(&value), 3_999).await,
+                Ok(LicenseAccess::Active {
+                    org_id: "Équipe (北)".into(),
+                    instance_domain: "example.invalid".into()
+                })
+            );
             competing_license_changes(db).await;
+            assert_eq!(
+                settings.authenticate_license(db, Some(&value), 3_999).await,
+                Ok(LicenseAccess::Denied {
+                    status: 401,
+                    error: "Unauthorized"
+                })
+            );
             let changed = sample_license("fixture-recent", 2_000);
             assert_eq!(
                 db.compare_license_record(changed.id, changed.org_id, changed.instance_domain)

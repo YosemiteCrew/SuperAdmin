@@ -254,7 +254,7 @@ mod tests {
     use super::*;
 
     impl Database {
-        pub(super) fn closed_pool() -> Self {
+        pub(crate) fn closed_pool() -> Self {
             let db = Self::open("postgresql://localhost/unused").unwrap();
             db.0.close();
             assert!(db.0.is_closed());
