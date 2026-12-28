@@ -16,7 +16,12 @@ import type { OrgNote } from '@/app/features/organizations/notesShared';
 import type { InviteRecord, InviteStatus } from '@/app/features/invites/types';
 import type { AuditActionFilter, AuditFilterOptions } from '@/app/features/audit/filter';
 import type { AuditWhere } from '@/app/features/audit/store';
-import type { AuditAction, AuditEvent, StoredAuditEvent } from '@/app/features/audit/types';
+import type {
+  AuditAction,
+  AuditChainStatus,
+  AuditEvent,
+  StoredAuditEvent,
+} from '@/app/features/audit/types';
 import type {
   CategoryState,
   ConsentHistoryEntry,
@@ -613,6 +618,36 @@ interface NativeApi {
   memberUsesCode(isNull: boolean, isUndefined: boolean): boolean;
   memberJoinDate(invalid: boolean): { locale: string } | { fallback: string };
   organizationAvatarDimension(size: number, icon: boolean): number;
+  auditViewPage(
+    state: {
+      page: number;
+      totalPages: number;
+      total: number;
+      requested: number;
+      hasEvents: boolean;
+      unavailable: boolean;
+      severities: [string, string, string];
+    },
+    create: typeof import('react').createElement,
+    components: {
+      Search: IconType;
+      Calendar: IconType;
+      Integrity: typeof import('@/app/features/audit/AuditIntegrityBanner').AuditIntegrityBanner;
+      Export: typeof import('@/app/(routes)/(dashboard)/audit/ExportAuditButton').ExportAuditButton;
+      Table: typeof import('@/app/features/audit/AuditTable').AuditTable;
+      Link: typeof import('next/link').default;
+    },
+    fields: {
+      action: AuditActionFilter;
+      search: string;
+      from: string;
+      to: string;
+      filters: Omit<Parameters<NativeApi['auditHref']>[0], 'page'>;
+      integrity: AuditChainStatus;
+      readonly events: readonly AuditEvent[];
+    },
+    href: (page: number) => string
+  ): React.ReactElement;
   auditViewBanner(
     read: (
       fact: 'read-failed' | 'empty' | 'invalid-record' | 'ok' | 'partial' | 'located'
@@ -2121,6 +2156,7 @@ export const {
   memberUsesCode,
   memberJoinDate,
   organizationAvatarDimension,
+  auditViewPage,
   auditViewBanner,
   auditViewReasons,
   auditViewWording,

@@ -16,6 +16,7 @@ jest.mock('@/app/features/audit/store', () => ({
 }));
 
 import AuditLogPage from '@/app/(routes)/(dashboard)/audit/page';
+import { AUDIT_META } from '@/app/features/audit/audit';
 import { paginate } from '@/app/features/audit/filter';
 
 const event = {
@@ -299,6 +300,69 @@ describe('AuditLogPage', () => {
       { action: 'all', search: '', from: undefined, to: undefined },
       1
     );
+  });
+
+  it('keeps all action choices, query values and visible severity names in the filter form', async () => {
+    const { container } = render(
+      await AuditLogPage({
+        searchParams: Promise.resolve({
+          action: 'user.delete',
+          q: '  A+B & 東京  ',
+          from: ' 2024-02-01 ',
+          to: '2024-02-29',
+        }),
+      })
+    );
+    const form = container.querySelector('form');
+    expect(form).toHaveAttribute('action', '/audit');
+    expect(form).toHaveAttribute('method', 'get');
+    const choices = screen.getByRole('combobox', { name: 'Filter by action' });
+    expect(choices).toHaveValue('user.delete');
+    expect(
+      screen
+        .getAllByRole('option')
+        .map((option) => [option.getAttribute('value'), option.textContent])
+    ).toEqual([
+      ['all', 'All actions'],
+      ...Object.entries(AUDIT_META).map(([key, { label }]) => [key, label]),
+    ]);
+    expect(screen.getByRole('searchbox', { name: 'Search by actor or target' })).toHaveValue(
+      'A+B & 東京'
+    );
+    expect(screen.getByLabelText('From date')).toHaveValue('2024-02-01');
+    expect(screen.getByLabelText('To date')).toHaveValue('2024-02-29');
+    expect(screen.getByRole('button', { name: 'Filter' })).toHaveAttribute('type', 'submit');
+    expect(screen.getByText(/^Severity:/)).toHaveTextContent(
+      'Severity: Info · Warning · High risk. Warning and high-risk events are labelled in the Action column.'
+    );
+  });
+
+  it('keeps the integrity result and retry visible together without reading unavailable rows', async () => {
+    verifyAuditChainMock.mockResolvedValueOnce({
+      ok: false,
+      reason: 'read-failed',
+      total: 0,
+      length: 0,
+    });
+    getAuditEventPageMock.mockResolvedValueOnce({
+      page: 1,
+      totalPages: 1,
+      total: 0,
+      hasEvents: false,
+      unavailable: true,
+      get items() {
+        throw new Error('Rows are unavailable');
+      },
+    });
+    render(await AuditLogPage({ searchParams: Promise.resolve({ q: '  a+b ', page: '4' }) }));
+    expect(screen.getByRole('status')).toHaveTextContent('Integrity check unavailable');
+    expect(screen.getByRole('alert')).toHaveTextContent("Audit history couldn't be loaded");
+    expect(screen.getByRole('link', { name: 'Retry' })).toHaveAttribute(
+      'href',
+      '/audit?q=a%2Bb&page=4'
+    );
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 
   it('does not read data when the page guard rejects', async () => {
