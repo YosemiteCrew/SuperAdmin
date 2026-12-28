@@ -151,4 +151,35 @@ describe('ConsentPage', () => {
       '2024-02-29T23:59:58.000Z'
     );
   });
+
+  it('submits the current search and keeps empty and missing emails distinct', async () => {
+    const mod = await import('@/app/(routes)/(dashboard)/consent/page');
+    listConsentSubjectsMock.mockResolvedValueOnce({
+      subjects: [
+        { ...record, id: 'zero', email: '', consentId: 'identifier-one' },
+        { ...record, id: 'missing', email: null, consentId: 'identifier-two' },
+      ],
+      nextCursor: null,
+    });
+
+    render(await mod.default({ searchParams: Promise.resolve({ search: '  <literal>  ' }) }));
+
+    const field = screen.getByRole('searchbox', { name: 'Search consent subjects' });
+    expect(field).toHaveValue('<literal>');
+    expect(field).toHaveAttribute('name', 'search');
+    const form = field.closest('form');
+    expect(form).toHaveAttribute('action', '/consent');
+    expect(form).toHaveAttribute('method', 'get');
+    const button = screen.getByRole('button', { name: 'Search' });
+    expect(button.closest('form')).toBe(form);
+    expect(button.getAttributeNames()).toEqual(['type', 'class']);
+    const [, empty, missing] = screen.getAllByRole('row');
+    expect(within(empty).getAllByRole('cell')[0]).toHaveTextContent(/^anonymous$/);
+    expect(within(missing).getAllByRole('cell')[0]).toHaveTextContent(/^identifier-twoanonymous$/);
+    expect(within(empty).getByRole('link')).toHaveAttribute('href', '/consent/zero');
+    expect(within(missing).getByRole('link')).toHaveAttribute('href', '/consent/missing');
+    const navigation = screen.getByRole('navigation', { name: 'Pagination' });
+    expect(navigation).toBeEmptyDOMElement();
+    expect(navigation.getAttributeNames()).toEqual(['class', 'aria-label']);
+  });
 });

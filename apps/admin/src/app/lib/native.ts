@@ -1246,6 +1246,24 @@ interface NativeApi {
   intakeRetrySeconds(remainingMs: number): number;
   intakeInvalidJson(): IntakeReply;
   contactPlan(trapped: boolean, valid: boolean): IntakeResponse | { action: 'record' };
+  consentRegister(
+    register: {
+      icon: React.ReactElement;
+      input: React.ReactElement;
+      empty: string | null;
+      subjects: ReadonlyArray<{
+        id: string;
+        name: string;
+        reference: string | null;
+        analytics: React.ReactElement;
+        marketing: React.ReactElement;
+        updated: React.ReactElement;
+        history: React.ReactElement;
+      }>;
+      next: React.ReactElement | null;
+    },
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   consentTrail(
     events: ReadonlyArray<
       Pick<ConsentHistoryEntry, 'id' | 'source' | 'policyVersion'> & {
@@ -2099,6 +2117,7 @@ export const {
   intakeRetrySeconds,
   intakeInvalidJson,
   contactPlan,
+  consentRegister,
   consentTrail,
   consentLayout,
   consentQuery,

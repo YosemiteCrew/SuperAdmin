@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 fn consent_layout() -> Json<Value> {
     Json(json!({
         "categories":page::CATEGORIES,
-        "labels":{"analytics":"Analytics","marketing":"Marketing"},
+        "labels":{"analytics":page::LABELS[0],"marketing":page::LABELS[1]},
         "states":{"granted":"Granted","withdrawn":"Withdrawn","unset":"Not set"},
         "register":page::REGISTER,
         "latestIndex":0,

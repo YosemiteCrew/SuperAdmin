@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 pub const CATEGORIES: [&str; 2] = ["analytics", "marketing"];
+pub const LABELS: [&str; 2] = ["Analytics", "Marketing"];
 pub const REGISTER: &str = "/consent";
 
 pub fn search_bounds(units: &[u16]) -> (usize, usize) {

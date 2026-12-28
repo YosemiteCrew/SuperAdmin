@@ -20,7 +20,7 @@ fn render<'a>(
     cx: &mut FunctionContext<'a>,
     create: Handle<'a, JsFunction>,
     component: Handle<'a, JsValue>,
-    props: serde_json::Value,
+    props: impl serde::Serialize,
     key: Option<Handle<'a, JsValue>>,
     children: Vec<Handle<'a, JsValue>>,
 ) -> JsResult<'a, JsValue> {
@@ -93,5 +93,62 @@ fn consent_trail<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     crate::views::consent_trail(events, |tag, props, key, children| {
         let component = cx.string(tag).upcast();
         render(cx, create, component, props, key, children)
+    })
+}
+
+// Match the register's original attribute order in server-rendered HTML.
+struct RegisterProps(serde_json::Value);
+
+impl serde::Serialize for RegisterProps {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Some(fields) = self.0.as_object().filter(|fields| fields.len() > 1) else {
+            return self.0.serialize(serializer);
+        };
+        let mut fields: Vec<_> = fields.iter().collect();
+        fields.sort_by_key(|(name, _)| match name.as_str() {
+            "action" | "method" | "type" => 0,
+            "className" => 1,
+            _ => 2,
+        });
+        serializer.collect_map(fields)
+    }
+}
+
+#[neon::export]
+fn consent_register<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    use crate::views::{ConsentRegister, ConsentResults, ConsentSubject};
+    let data = cx.argument::<JsObject>(0)?;
+    let create = cx.argument::<JsFunction>(1)?;
+    let message = data.get_value(cx, "empty")?;
+    let results = if message.is_a::<JsNull, _>(cx) {
+        let source = data.get::<JsArray, _, _>(cx, "subjects")?;
+        let mut subjects = Vec::new();
+        for index in 0..source.len(cx) {
+            let row = source.get::<JsObject, _, _>(cx, index)?;
+            let reference = row.get_value(cx, "reference")?;
+            subjects.push(ConsentSubject {
+                id: row.get_value(cx, "id")?,
+                name: row.get_value(cx, "name")?,
+                reference: (!reference.is_a::<JsNull, _>(cx)).then_some(reference),
+                analytics: row.get_value(cx, "analytics")?,
+                marketing: row.get_value(cx, "marketing")?,
+                updated: row.get_value(cx, "updated")?,
+                history: row.get_value(cx, "history")?,
+            });
+        }
+        ConsentResults::Subjects(subjects)
+    } else {
+        ConsentResults::Empty(message)
+    };
+    let next = data.get_value(cx, "next")?;
+    let register = ConsentRegister {
+        icon: data.get_value(cx, "icon")?,
+        input: data.get_value(cx, "input")?,
+        results,
+        next: (!next.is_a::<JsNull, _>(cx)).then_some(next),
+    };
+    crate::views::consent_register(register, |tag, props, key, children| {
+        let component = cx.string(tag).upcast();
+        render(cx, create, component, RegisterProps(props), key, children)
     })
 }

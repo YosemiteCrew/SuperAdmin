@@ -165,6 +165,54 @@ pub fn note_history<T, E>(
     )
 }
 
+const CONSENT_HEADER: &str = "px-[18px] py-3 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]";
+const CONSENT_ROW: &str = "border-b border-[color:var(--hairline)] transition-colors last:border-b-0 hover:bg-[var(--surface-soft)]";
+const EMPTY_CONSENT: &str = "p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]";
+
+fn consent_head<T, E>(
+    titles: [&str; 5],
+    last_class: &str,
+    element: &mut impl FnMut(&'static str, Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let mut headings = Vec::with_capacity(titles.len());
+    for (index, label) in titles.into_iter().enumerate() {
+        let class = if index == titles.len() - 1 {
+            last_class
+        } else {
+            CONSENT_HEADER
+        };
+        headings.push(element(
+            "th",
+            json!({"className":class, "children":label}),
+            None,
+            vec![],
+        )?);
+    }
+    let heading = element(
+        "tr",
+        json!({"className":"border-b border-[color:var(--hairline)] bg-[var(--screen-2)] text-left"}),
+        None,
+        headings,
+    )?;
+    element("thead", json!({}), None, vec![heading])
+}
+
+fn consent_table<T, E>(
+    class: &str,
+    head: T,
+    rows: Vec<T>,
+    element: &mut impl FnMut(&'static str, Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let body = element("tbody", json!({}), None, rows)?;
+    let table = element("table", json!({"className":class}), None, vec![head, body])?;
+    element(
+        "div",
+        json!({"className": "overflow-x-auto"}),
+        None,
+        vec![table],
+    )
+}
+
 pub struct ConsentRow<T> {
     pub id: T,
     pub time: T,
@@ -182,7 +230,7 @@ pub fn consent_trail<T, E>(
         return element(
             "p",
             json!({
-                "className": "p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]",
+                "className": EMPTY_CONSENT,
                 "children": "No consent events for this subject.",
             }),
             None,
@@ -190,26 +238,11 @@ pub fn consent_trail<T, E>(
         );
     }
 
-    let mut titles = Vec::new();
-    for label in ["When", "Category", "Decision", "Source", "Policy"] {
-        titles.push(element(
-            "th",
-            json!({
-                "className": "px-[18px] py-3 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]",
-                "children": label,
-            }),
-            None,
-            vec![],
-        )?);
-    }
-    let heading = element(
-        "tr",
-        json!({"className":"border-b border-[color:var(--hairline)] bg-[var(--screen-2)] text-left"}),
-        None,
-        titles,
+    let head = consent_head(
+        ["When", "Category", "Decision", "Source", "Policy"],
+        CONSENT_HEADER,
+        &mut element,
     )?;
-    let head = element("thead", json!({}), None, vec![heading])?;
-
     let mut rows = Vec::with_capacity(events.len());
     for event in events {
         let mut cells = Vec::with_capacity(5);
@@ -240,22 +273,184 @@ pub fn consent_trail<T, E>(
         }
         rows.push(element(
             "tr",
-            json!({"className": "border-b border-[color:var(--hairline)] transition-colors last:border-b-0 hover:bg-[var(--surface-soft)]"}),
+            json!({"className": CONSENT_ROW}),
             Some(event.id),
             cells,
         )?);
     }
-    let body = element("tbody", json!({}), None, rows)?;
-    let table = element(
-        "table",
-        json!({"className": "min-w-[760px] border-collapse"}),
+    consent_table("min-w-[760px] border-collapse", head, rows, &mut element)
+}
+
+pub struct ConsentSubject<T> {
+    pub id: T,
+    pub name: T,
+    pub reference: Option<T>,
+    pub analytics: T,
+    pub marketing: T,
+    pub updated: T,
+    pub history: T,
+}
+
+pub enum ConsentResults<T> {
+    Empty(T),
+    Subjects(Vec<ConsentSubject<T>>),
+}
+
+pub struct ConsentRegister<T> {
+    pub icon: T,
+    pub input: T,
+    pub results: ConsentResults<T>,
+    pub next: Option<T>,
+}
+
+fn subject_table<T, E>(
+    results: ConsentResults<T>,
+    element: &mut impl FnMut(&'static str, Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let subjects = match results {
+        ConsentResults::Empty(message) => {
+            return element("p", json!({"className":EMPTY_CONSENT}), None, vec![message]);
+        }
+        ConsentResults::Subjects(rows) => rows,
+    };
+    let [analytics, marketing] = crate::consentpages::LABELS;
+    let head = consent_head(
+        ["Subject", analytics, marketing, "Updated", "Audit trail"],
+        &format!("{CONSENT_HEADER} text-right"),
+        element,
+    )?;
+    let mut rows = Vec::with_capacity(subjects.len());
+    for subject in subjects {
+        let ink = if subject.reference.is_some() {
+            "text-[color:var(--ink)]"
+        } else {
+            "text-[color:var(--ink-faint)]"
+        };
+        let name = element(
+            "span",
+            json!({"className":format!("truncate text-[13.5px] font-semibold {ink}")}),
+            None,
+            vec![subject.name],
+        )?;
+        let mut props =
+            json!({"className":"flex-none font-mono text-[10.5px] text-[color:var(--ink-faint)]"});
+        if subject.reference.is_none() {
+            props["children"] = json!("anonymous");
+        }
+        let reference = element("span", props, None, subject.reference.into_iter().collect())?;
+        let summary = element(
+            "span",
+            json!({"className":"flex min-w-0 items-baseline gap-[9px]"}),
+            None,
+            vec![name, reference],
+        )?;
+        let mut cells = Vec::with_capacity(5);
+        for (class, content) in [
+            ("px-[18px] py-3", summary),
+            ("px-[18px] py-3", subject.analytics),
+            ("px-[18px] py-3", subject.marketing),
+            (
+                "px-[18px] py-3 text-[13.5px] text-[color:var(--ink-muted)]",
+                subject.updated,
+            ),
+            ("px-[18px] py-3 text-right", subject.history),
+        ] {
+            cells.push(element(
+                "td",
+                json!({"className":class}),
+                None,
+                vec![content],
+            )?);
+        }
+        rows.push(element(
+            "tr",
+            json!({"className":CONSENT_ROW}),
+            Some(subject.id),
+            cells,
+        )?);
+    }
+    consent_table("min-w-[880px] border-collapse", head, rows, element)
+}
+
+pub fn consent_register<T, E>(
+    register: ConsentRegister<T>,
+    mut element: impl FnMut(&'static str, Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let title = element(
+        "h1",
+        json!({
+            "className":"font-[family-name:var(--font-serif-display)] text-[28px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]",
+            "children":"Consent"
+        }),
         None,
-        vec![head, body],
+        vec![],
+    )?;
+    let description = element(
+        "p",
+        json!({
+            "className":"text-[13.5px] text-[color:var(--ink-muted)]",
+            "children":"The GDPR consent ledger. Every analytics and marketing decision from the web and mobile apps is recorded here; open a subject for the full, append-only audit trail."
+        }),
+        None,
+        vec![],
+    )?;
+    let header = element(
+        "header",
+        json!({"className":"flex flex-col gap-[3px]"}),
+        None,
+        vec![title, description],
+    )?;
+    let field = element(
+        "div",
+        json!({"className":"relative w-[380px] max-w-full"}),
+        None,
+        vec![register.icon, register.input],
+    )?;
+    let label = element("span", json!({"children":"Search"}), None, vec![])?;
+    let submit = element(
+        "button",
+        json!({
+            "type":"submit",
+            "className":"yc-primary-button inline-flex h-10 items-center justify-center rounded-full bg-[var(--btn)] px-5 text-[13.5px] font-semibold text-[color:var(--btn-ink)]"
+        }),
+        None,
+        vec![label],
+    )?;
+    let form = element(
+        "form",
+        json!({"action":crate::consentpages::REGISTER,"method":"get","className":"flex items-center gap-[10px]"}),
+        None,
+        vec![field, submit],
+    )?;
+    let subjects = subject_table(register.results, &mut element)?;
+    let footnote = element(
+        "p",
+        json!({
+            "className":"border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]",
+            "children":"Events are never edited or deleted. An anonymous subject is linked to an account the first time it authenticates, and never re-pointed."
+        }),
+        None,
+        vec![],
+    )?;
+    let card = element(
+        "section",
+        json!({"className":"overflow-hidden rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]"}),
+        None,
+        vec![subjects, footnote],
+    )?;
+    let pagination = element(
+        "nav",
+        json!({
+            "className":"flex items-center justify-end text-[12.5px] text-[color:var(--ink-muted)]",
+            "aria-label":"Pagination"
+        }),
+        None,
+        register.next.into_iter().collect(),
     )?;
     element(
         "div",
-        json!({"className": "overflow-x-auto"}),
+        json!({"className":"flex flex-col gap-[22px]"}),
         None,
-        vec![table],
+        vec![header, form, card, pagination],
     )
 }

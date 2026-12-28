@@ -271,3 +271,161 @@ fn failures_in_any_consent_column_or_container_stop_rendering() {
     let empty = superadmin::views::consent_trail(vec![], |_, _, _, _: Vec<Value>| Err("message"));
     assert_eq!(empty, Err("message"));
 }
+
+fn register_subject(id: &str, reference: Option<&str>) -> superadmin::views::ConsentSubject<Value> {
+    superadmin::views::ConsentSubject {
+        id: json!(id),
+        name: json!(format!("name-{id}")),
+        reference: reference.map(Value::from),
+        analytics: json!(format!("analytics-{id}")),
+        marketing: json!(format!("marketing-{id}")),
+        updated: json!(format!("time-{id}")),
+        history: json!(format!("history-{id}")),
+    }
+}
+
+fn register(available: bool) -> superadmin::views::ConsentRegister<Value> {
+    use superadmin::views::{ConsentRegister, ConsentResults};
+    ConsentRegister {
+        icon: json!("search-icon"),
+        input: json!("search-field"),
+        results: if available {
+            ConsentResults::Subjects(vec![
+                register_subject("z", Some("")),
+                register_subject("a", None),
+            ])
+        } else {
+            ConsentResults::Empty(json!("No result for <subject>"))
+        },
+        next: available.then(|| json!("next-page")),
+    }
+}
+
+fn render_register(available: bool) -> Value {
+    superadmin::views::consent_register(register(available), |tag, props, key, children| {
+        Ok::<_, ()>(json!({"tag":tag, "props":props, "key":key, "children":children}))
+    })
+    .unwrap()
+}
+
+#[test]
+fn the_register_passes_search_and_pagination_controls_through_in_order() {
+    let result = render_register(true);
+    assert_eq!(result["tag"], "div");
+    let sections = result["children"].as_array().unwrap();
+    assert_eq!(sections.len(), 4);
+    assert_eq!(sections[0]["tag"], "header");
+    assert_eq!(sections[0]["children"][0]["props"]["children"], "Consent");
+    let form = &sections[1];
+    assert_eq!(form["tag"], "form");
+    assert_eq!(form["props"]["method"], "get");
+    assert_eq!(form["props"]["action"], "/consent");
+    assert_eq!(
+        form["children"][0]["children"],
+        json!(["search-icon", "search-field"])
+    );
+    let button = &form["children"][1];
+    assert_eq!(button["tag"], "button");
+    assert_eq!(button["props"]["type"], "submit");
+    assert_eq!(button["children"][0]["props"]["children"], "Search");
+    assert_eq!(sections[2]["tag"], "section");
+    let next = &sections[3];
+    assert_eq!(next["tag"], "nav");
+    assert_eq!(next["props"]["aria-label"], "Pagination");
+    assert_eq!(next["children"], json!(["next-page"]));
+}
+
+#[test]
+fn the_register_keeps_both_states_and_the_history_link_with_their_subject() {
+    let result = render_register(true);
+    let wrapper = &result["children"][2]["children"][0];
+    assert_eq!(wrapper["props"]["className"], "overflow-x-auto");
+    let table = &wrapper["children"][0];
+    assert_eq!(table["tag"], "table");
+    assert_eq!(table["props"]["className"], "min-w-[880px] border-collapse");
+    let headers = table["children"][0]["children"][0]["children"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        headers
+            .iter()
+            .map(|th| th["props"]["children"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "Subject",
+            "Analytics",
+            "Marketing",
+            "Updated",
+            "Audit trail"
+        ]
+    );
+    for (i, column) in headers.iter().enumerate() {
+        assert_eq!(
+            column["props"]["className"]
+                .as_str()
+                .unwrap()
+                .ends_with(" text-right"),
+            i == 4
+        );
+    }
+    let rows = table["children"][1]["children"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (id, row) in ["z", "a"].into_iter().zip(rows) {
+        assert_eq!(row["key"], id);
+        let cells = row["children"].as_array().unwrap();
+        assert_eq!(cells.len(), 5);
+        let identity = &cells[0]["children"][0]["children"];
+        assert_eq!(identity[0]["children"][0], format!("name-{id}"));
+        let class = identity[0]["props"]["className"].as_str().unwrap();
+        if id == "z" {
+            assert_eq!(identity[1]["children"], json!([""]));
+            assert!(class.ends_with("text-[color:var(--ink)]"));
+        } else {
+            assert_eq!(identity[1]["children"], json!([]));
+            assert_eq!(identity[1]["props"]["children"], "anonymous");
+            assert!(class.ends_with("text-[color:var(--ink-faint)]"));
+        }
+        for (cell, what) in cells[1..]
+            .iter()
+            .zip(["analytics", "marketing", "time", "history"])
+        {
+            assert_eq!(cell["tag"], "td");
+            assert_eq!(cell["children"][0], format!("{what}-{id}"));
+        }
+    }
+}
+
+#[test]
+fn empty_search_preserves_the_message_and_notice_without_a_page_link() {
+    let result = render_register(false);
+    let section = &result["children"][2]["children"];
+    assert_eq!(section[0]["tag"], "p");
+    assert_eq!(section[0]["children"], json!(["No result for <subject>"]));
+    assert!(
+        section[1]["props"]["children"]
+            .as_str()
+            .unwrap()
+            .starts_with("Events are never edited or deleted.")
+    );
+    assert_eq!(result["children"][3]["children"], json!([]));
+}
+
+#[test]
+fn the_register_propagates_each_failed_element_without_continuing() {
+    for (available, total) in [(true, 39), (false, 12)] {
+        for position in 1..=total {
+            let mut visits = 0;
+            let response =
+                superadmin::views::consent_register(register(available), |_, _, _, _| {
+                    visits += 1;
+                    if visits == position {
+                        Err(position)
+                    } else {
+                        Ok(Value::Null)
+                    }
+                });
+            assert_eq!(response, Err(position));
+            assert_eq!(visits, position);
+        }
+    }
+}
