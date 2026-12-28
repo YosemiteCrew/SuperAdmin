@@ -353,6 +353,31 @@ describe('RequestsTable', () => {
     expect(status).toHaveValue('fulfilled');
   });
 
+  it('keeps unsaved selections on their own requests when the queue reorders', async () => {
+    const first = makeRequest();
+    const second = makeRequest({ id: 'dr_2', subjectEmail: 'other@example.test' });
+    const { rerender } = render(<RequestsTable requests={[first, second]} nowMs={NOW_MS} />);
+    const selected = screen.getByLabelText('Status for person@example.com');
+    fireEvent.change(selected, { target: { value: 'in_progress' } });
+
+    rerender(<RequestsTable requests={[second, first]} nowMs={NOW_MS} />);
+    expect(screen.getByLabelText('Status for person@example.com')).toBe(selected);
+    expect(selected).toHaveValue('in_progress');
+    expect(screen.getByLabelText('Status for other@example.test')).toHaveValue('received');
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      '/privacy/requests/dr_2',
+      '/privacy/requests/dr_1',
+    ]);
+    mockUpdate.mockResolvedValueOnce({ ok: true });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Update' })[1]);
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(1));
+    expect(Object.fromEntries(mockUpdate.mock.calls[0][0])).toEqual({
+      id: first.id,
+      status: 'in_progress',
+      expectedStatus: 'received',
+    });
+  });
+
   it('resets the rejected selection when the same row returns with a new status', async () => {
     mockUpdate.mockResolvedValueOnce({ ok: false, error: 'Row changed' });
     const { rerender } = render(<RequestsTable requests={[makeRequest()]} nowMs={NOW_MS} />);

@@ -456,3 +456,175 @@ pub const UNREADABLE_SECTION: &str = concat!(
     "This section could not be read. The rest of the record below is still complete — ",
     "re-run the export before answering, so nothing held is left out of the reply."
 );
+
+pub struct RequestRow<T> {
+    pub id: T,
+    pub subject: T,
+    pub kind: T,
+    pub received: T,
+    pub deadline: Option<Deadline>,
+    pub status: String,
+    pub label: T,
+    pub control: T,
+}
+
+const BADGE: &str = "inline-flex items-center rounded-full border px-[10px] py-[3px] text-[10px] font-bold uppercase tracking-[0.08em]";
+const WARN: &str = "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[color:var(--warn-text)]";
+const NEUTRAL: &str = "border-[var(--hairline)] bg-[var(--inset)] text-[color:var(--ink-faint)]";
+
+fn deadline_props(deadline: Option<Deadline>) -> serde_json::Value {
+    use serde_json::json;
+    let base = format!("{BADGE} tracking-[0.06em]");
+    let Some(Deadline { days, tone }) = deadline else {
+        return json!({"className":format!("{base} {NEUTRAL}"),"children":"Closed"});
+    };
+    let (label, style) = match tone {
+        "overdue" => (
+            "Overdue by ",
+            "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]",
+        ),
+        "soon" => ("Due in ", WARN),
+        _ => ("Due in ", NEUTRAL),
+    };
+    let unit = if days == 1.0 { "day" } else { "days" };
+    let count = if days.is_nan() {
+        json!("NaN")
+    } else {
+        json!(days)
+    };
+    json!({"className":format!("{base} {style}"),"children":[label,count," ",unit]})
+}
+
+fn request_row<T, E>(
+    row: RequestRow<T>,
+    draw: &mut impl FnMut(&'static str, serde_json::Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    use serde_json::json;
+    let style = match row.status.as_str() {
+        "received" => "border-[var(--blue)]/30 bg-[var(--blue-soft)] text-[color:var(--blue-text)]",
+        "in_progress" => WARN,
+        "fulfilled" => {
+            "border-[var(--avatar-green-ink)]/30 bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)]"
+        }
+        "rejected" => NEUTRAL,
+        _ => "undefined",
+    };
+    let deadline = draw("span", deadline_props(row.deadline), None, vec![])?;
+    let status = draw(
+        "span",
+        json!({"className":format!("{BADGE} {style}")}),
+        None,
+        vec![row.label],
+    )?;
+    let actions = draw(
+        "div",
+        json!({"className":"flex justify-end"}),
+        None,
+        vec![row.control],
+    )?;
+    let plain = "px-[18px] py-3 text-[13.5px] text-[color:var(--ink-muted)]";
+    let short = "px-[18px] py-3";
+    let mut cells = Vec::with_capacity(6);
+    for (class, child) in [
+        (
+            "px-[18px] py-3 text-[13.5px] font-semibold text-[color:var(--ink)]",
+            row.subject,
+        ),
+        (plain, row.kind),
+        (plain, row.received),
+        (short, deadline),
+        (short, status),
+        (short, actions),
+    ] {
+        cells.push(draw("td", json!({"className":class}), None, vec![child])?);
+    }
+    draw(
+        "tr",
+        json!({"className":"border-b border-[color:var(--hairline)] transition-colors last:border-b-0 hover:bg-[var(--surface-soft)]"}),
+        Some(row.id),
+        cells,
+    )
+}
+
+fn request_grid<T, E>(
+    rows: Vec<RequestRow<T>>,
+    draw: &mut impl FnMut(&'static str, serde_json::Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    use serde_json::json;
+    if rows.is_empty() {
+        return draw(
+            "p",
+            json!({
+                "className":"p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]",
+                "children":"No data-subject requests logged yet."
+            }),
+            None,
+            vec![],
+        );
+    }
+    let base = "px-[18px] py-3 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]";
+    let mut columns = Vec::with_capacity(6);
+    for name in [
+        "Subject", "Type", "Received", "Deadline", "Status", "Action",
+    ] {
+        let class = if name == "Action" {
+            format!("{base} text-right")
+        } else {
+            base.to_owned()
+        };
+        columns.push(draw(
+            "th",
+            json!({"className":class,"children":name}),
+            None,
+            vec![],
+        )?);
+    }
+    let title = draw(
+        "tr",
+        json!({"className":"border-b border-[color:var(--hairline)] bg-[var(--screen-2)] text-left"}),
+        None,
+        columns,
+    )?;
+    let head = draw("thead", json!({}), None, vec![title])?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(request_row(row, draw)?);
+    }
+    let body = draw("tbody", json!({}), None, items)?;
+    draw(
+        "table",
+        json!({"className":"min-w-[900px] border-collapse"}),
+        None,
+        vec![head, body],
+    )
+}
+
+pub fn request_table<T, E>(
+    form: T,
+    rows: Vec<RequestRow<T>>,
+    mut draw: impl FnMut(&'static str, serde_json::Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    use serde_json::json;
+    let content = request_grid(rows, &mut draw)?;
+    let note = draw(
+        "p",
+        json!({
+            "className":"border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]",
+            "children":"Open requests sort first, most overdue on top. The clock starts when the request was received, not when it was logged."
+        }),
+        None,
+        vec![],
+    )?;
+    let card = draw(
+        "div",
+        json!({"className":"overflow-hidden rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)] relative overflow-x-auto"}),
+        None,
+        vec![content, note],
+    )?;
+    draw(
+        "div",
+        json!({"className":"flex flex-col gap-[22px]"}),
+        None,
+        vec![form, card],
+    )
+}

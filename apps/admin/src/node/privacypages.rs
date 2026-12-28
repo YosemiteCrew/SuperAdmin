@@ -468,7 +468,7 @@ fn draw_history<'a>(
     key: Option<Val<'a>>,
     mut children: Vec<Val<'a>>,
 ) -> JsResult<'a, JsValue> {
-    if tag == "ul" {
+    if matches!(tag, "ul" | "tbody") {
         let items = JsArray::new(cx, children.len());
         for (index, child) in children.drain(..).enumerate() {
             items.set(cx, index as u32, child)?;
@@ -628,6 +628,51 @@ fn privacy_lead<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     ];
     let submissions = contact_submissions(cx, lead, date, status)?;
     privacypages::contact_record(fields, heading, submissions, |tag, props, key, children| {
+        draw_history(cx, create, tag, props, key, children)
+    })
+}
+
+fn row_deadline<'a>(
+    cx: &mut FunctionContext<'a>,
+    value: Val<'a>,
+) -> NeonResult<Option<privacypages::Deadline>> {
+    if value.is_a::<JsNull, _>(cx) {
+        return Ok(None);
+    }
+    let deadline = value.downcast_or_throw::<JsObject, _>(cx)?;
+    let days = deadline.get::<JsNumber, _, _>(cx, "days")?.value(cx);
+    let tone = deadline.get::<JsString, _, _>(cx, "tone")?.value(cx);
+    Ok(Some(privacypages::Deadline {
+        days,
+        tone: match tone.as_str() {
+            "overdue" => "overdue",
+            "soon" => "soon",
+            _ => "later",
+        },
+    }))
+}
+
+#[neon::export]
+fn privacy_request_table<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let form = cx.argument::<JsValue>(0)?;
+    let source = cx.argument::<JsArray>(1)?;
+    let create = cx.argument::<JsFunction>(2)?;
+    let mut rows = Vec::new();
+    for index in 0..source.len(cx) {
+        let row = source.get::<JsObject, _, _>(cx, index)?;
+        let deadline = row.get_value(cx, "deadline")?;
+        rows.push(privacypages::RequestRow {
+            id: row.get_value(cx, "id")?,
+            subject: row.get_value(cx, "subject")?,
+            kind: row.get_value(cx, "type")?,
+            received: row.get_value(cx, "received")?,
+            deadline: row_deadline(cx, deadline)?,
+            status: row.get::<JsString, _, _>(cx, "status")?.value(cx),
+            label: row.get_value(cx, "label")?,
+            control: row.get_value(cx, "control")?,
+        });
+    }
+    privacypages::request_table(form, rows, |tag, props, key, children| {
         draw_history(cx, create, tag, props, key, children)
     })
 }

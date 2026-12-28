@@ -646,3 +646,165 @@ fn empty_rights_history_is_a_list_while_other_sections_explain_missing_records()
         RecordSection::Content
     );
 }
+
+fn open_request(
+    id: &'static str,
+    days: f64,
+    tone: &'static str,
+) -> superadmin::privacypages::RequestRow<&'static str> {
+    use superadmin::privacypages::{Deadline, RequestRow};
+    RequestRow {
+        id,
+        subject: "link",
+        kind: "Access",
+        received: "Monday",
+        deadline: Some(Deadline { days, tone }),
+        status: "received".to_owned(),
+        label: "Received",
+        control: "form",
+    }
+}
+
+#[test]
+fn the_request_queue_preserves_column_order_row_identity_and_update_controls() {
+    let mut rendered = Vec::new();
+    let mut closed = open_request("second", 0.0, "later");
+    closed.deadline = None;
+    closed.status = "fulfilled".to_owned();
+    closed.label = "Fulfilled";
+    let result = superadmin::privacypages::request_table(
+        "entry",
+        vec![open_request("first", 1.0, "soon"), closed],
+        |tag, p, key, c| {
+            rendered.push((tag, p, key, c));
+            Ok::<_, ()>(key.unwrap_or(tag))
+        },
+    );
+    assert_eq!(result, Ok("div"));
+    let headers: Vec<_> = rendered
+        .iter()
+        .filter(|v| v.0 == "th")
+        .map(|v| v.1["children"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        headers,
+        [
+            "Subject", "Type", "Received", "Deadline", "Status", "Action"
+        ]
+    );
+    assert!(
+        rendered[5].1["className"]
+            .as_str()
+            .unwrap()
+            .ends_with(" text-right")
+    );
+    for (offset, id, label) in [(8, "first", "Received"), (18, "second", "Fulfilled")] {
+        assert_eq!(rendered[offset + 1].3, [label]);
+        assert_eq!(rendered[offset + 2].3, ["form"]);
+        for (index, child) in ["link", "Access", "Monday", "span", "span", "div"]
+            .into_iter()
+            .enumerate()
+        {
+            let cell = &rendered[offset + 3 + index];
+            assert_eq!(cell.0, "td");
+            assert_eq!(cell.3, [child]);
+        }
+        let row = &rendered[offset + 9];
+        assert_eq!(row.2, Some(id));
+        assert_eq!(row.3, ["td"; 6]);
+    }
+    assert_eq!(rendered[18].1["children"], "Closed");
+    assert!(
+        rendered[19].1["className"]
+            .as_str()
+            .unwrap()
+            .contains("--avatar-green-bg")
+    );
+    assert_eq!(rendered[28].3, ["first", "second"]);
+    assert_eq!(rendered[29].3, ["thead", "tbody"]);
+    assert_eq!(rendered[31].3, ["table", "p"]);
+    assert_eq!(rendered[32].3, ["entry", "div"]);
+}
+
+#[test]
+fn countdowns_keep_the_deadline_and_status_colors_independent() {
+    use serde_json::json;
+    for (tone, days, words, color, status, badge) in [
+        (
+            "overdue",
+            1.0,
+            json!(["Overdue by ", 1.0, " ", "day"]),
+            "--danger-bg",
+            "received",
+            "--blue-soft",
+        ),
+        (
+            "soon",
+            0.0,
+            json!(["Due in ", 0.0, " ", "days"]),
+            "--warn-bg",
+            "rejected",
+            "--inset",
+        ),
+        (
+            "later",
+            12.0,
+            json!(["Due in ", 12.0, " ", "days"]),
+            "--inset",
+            "in_progress",
+            "--warn-bg",
+        ),
+        (
+            "later",
+            f64::NAN,
+            json!(["Due in ", "NaN", " ", "days"]),
+            "--inset",
+            "unknown",
+            "undefined",
+        ),
+    ] {
+        let mut row = open_request("row", days, tone);
+        row.status = status.to_owned();
+        let mut badges = Vec::new();
+        superadmin::privacypages::request_table("log", vec![row], |tag, p, _, _| {
+            if tag == "span" {
+                badges.push(p)
+            }
+            Ok::<_, ()>(tag)
+        })
+        .unwrap();
+        assert_eq!(badges.len(), 2);
+        assert_eq!(badges[0]["children"], words);
+        for (item, expected) in badges.iter().zip([color, badge]) {
+            assert!(item["className"].as_str().unwrap().contains(expected));
+        }
+    }
+}
+
+#[test]
+fn an_empty_queue_keeps_the_log_form_and_every_failed_element_stops_rendering() {
+    for (count, total) in [(0, 4), (1, 23)] {
+        for stop in 0..=total {
+            let mut visits = 0;
+            let rows = (0..count)
+                .map(|_| open_request("row", 2.0, "soon"))
+                .collect();
+            let result = superadmin::privacypages::request_table("log", rows, |tag, p, _, c| {
+                if count == 0 && visits == 0 {
+                    assert_eq!(p["children"], "No data-subject requests logged yet.");
+                }
+                if visits == total - 1 {
+                    assert_eq!(c, ["log", "div"]);
+                }
+                visits += 1;
+                if visits == stop + 1 {
+                    Err(stop)
+                } else {
+                    Ok(tag)
+                }
+            });
+            assert_eq!(visits, (stop + 1).min(total));
+            assert_eq!(result, if stop < total { Err(stop) } else { Ok("div") });
+        }
+    }
+}

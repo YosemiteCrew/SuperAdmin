@@ -1149,6 +1149,15 @@ interface NativeApi {
     now: number,
     describe: (type: string) => string
   ): RequestRow;
+  privacyRequestTable(
+    form: React.ReactElement,
+    rows: readonly (Pick<RequestRow, 'id' | 'type' | 'received' | 'deadline' | 'status'> & {
+      subject: React.ReactElement;
+      label: string;
+      control: React.ReactElement;
+    })[],
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   privacyReceivedLimit(nowMs: number): string;
   privacyDeadline(status: DataRequestStatus, now: number, dueAt: Date): RequestDeadline;
   privacyLead(
@@ -2177,6 +2186,7 @@ export const {
   privacySubject,
   privacyCanErase,
   privacyRequestRow,
+  privacyRequestTable,
   privacyReceivedLimit,
   privacyDeadline,
   privacyLead,
