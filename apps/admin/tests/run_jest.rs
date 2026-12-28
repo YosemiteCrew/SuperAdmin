@@ -48,6 +48,15 @@ fn launch(ci: Option<&str>, args: &[&str], stub: Option<&str>) -> (i32, String, 
 }
 
 #[test]
+fn package_tests_use_the_targeted_runner_after_building_the_addon() {
+    let package: serde_json::Value = serde_json::from_str(include_str!("../package.json")).unwrap();
+    assert_eq!(
+        package["scripts"]["test"],
+        "pnpm run native && cargo run --quiet --locked --features node --bin run-jest --"
+    );
+}
+
+#[test]
 fn blocks_untargeted_runs_before_spawn() {
     for ci in [None, Some(""), Some("1"), Some("TRUE"), Some("true ")] {
         let result = launch(

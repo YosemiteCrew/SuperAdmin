@@ -16,6 +16,7 @@ const SHA: &str = "cccccccccccccccccccccccccccccccccccccccc";
 const MOVED: &str = "dddddddddddddddddddddddddddddddddddddddd";
 const CHECK: &str = "Fail early if the deployed leg is unprovisioned";
 const WAIT: &str = "Wait for the deployed panel to serve this commit";
+const LOCAL: &str = "Run specs against the local build";
 const SPECS: &str = "Run specs against the deployed panel";
 const RESULT: &str = "Fail unless every leg actually ran and passed";
 
@@ -29,10 +30,10 @@ fn job(id: &str) -> Vec<&'static str> {
 }
 
 fn step(name: &str) -> (usize, Vec<&'static str>) {
-    let lines = job(if name == RESULT {
-        "admin-e2e-required"
-    } else {
-        "deployed"
+    let lines = job(match name {
+        RESULT => "admin-e2e-required",
+        LOCAL => "local",
+        _ => "deployed",
     });
     let header = format!("      - name: {name}");
     let start = lines
@@ -166,7 +167,7 @@ printf '%s' "$TIP_OUTPUT"
             .unwrap();
     }
     fn run(&self, name: &str, inputs: &[(&str, &str)]) -> Output {
-        assert!(matches!(name, CHECK | WAIT | RESULT));
+        assert!(matches!(name, CHECK | WAIT | RESULT | LOCAL));
         let output = Command::new("/bin/bash")
             .env_clear()
             .current_dir(&self.0)
@@ -183,6 +184,86 @@ printf '%s' "$TIP_OUTPUT"
 impl Drop for Fixture {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn browser_case(failure: &str) -> (Output, String) {
+    let f = Fixture::new();
+    fs::create_dir_all(f.0.join("apps/admin")).unwrap();
+    f.write("bin/cargo", r#"#!/bin/bash
+set -eu
+[[ "$PWD" == "$ROOT/apps/admin" && "$*" == "run --locked --quiet --bin sbom -- --verify-package" ]] || exit 9
+echo verify >> "$ROOT/calls"
+if [[ -f "$ROOT/ran" ]]; then
+    [[ "$FAIL" != after ]] || exit 6
+else
+    [[ "$FAIL" != before ]] || exit 5
+fi
+"#);
+    f.write("bin/sha256sum", r#"#!/bin/bash
+set -eu
+[[ "$PWD" == "$ROOT/apps/admin" && "$*" == "target/packaged/libsuperadmin.so native/index.node .next/server/superadmin.node .next/BUILD_ID" ]] || exit 9
+echo digest >> "$ROOT/calls"
+case "$FAIL" in
+    checksum) exit 7 ;;
+    empty) exit 0 ;;
+    replaced) if [[ -f "$ROOT/ran" ]]; then echo changed; exit 0; fi ;;
+esac
+for file in "$@"; do printf '%064d  %s\n' 1 "$file"; done
+"#);
+    f.write("bin/pnpm", r#"#!/bin/bash
+set -eu
+[[ "$PWD" == "$ROOT" && "$*" == "--filter admin exec playwright test --project=chromium" ]] || exit 9
+echo browser >> calls
+echo yes > ran
+[[ "$FAIL" != browser ]] || exit 4
+"#);
+    let inputs = [
+        ("GITHUB_SHA", SHA),
+        ("ROOT", f.0.to_str().unwrap()),
+        ("FAIL", failure),
+    ];
+    let result = f.run(LOCAL, &inputs);
+    (result, fs::read_to_string(f.0.join("calls")).unwrap())
+}
+
+#[test]
+fn identifies_the_package_on_both_sides_of_the_browser_run() {
+    let build = job("local")
+        .iter()
+        .position(|&s| s == "      - run: pnpm --filter admin run build")
+        .unwrap();
+    assert!(build < step(LOCAL).0);
+    let (result, calls) = browser_case("");
+    assert!(result.status.success());
+    assert_eq!(calls, "verify\ndigest\nbrowser\nverify\ndigest\n");
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(
+        stdout.lines().next(),
+        Some(format!("Browser build {SHA}").as_str())
+    );
+    assert_eq!(stdout.lines().count(), 5);
+    assert!(stdout.contains(&format!("{:064}  .next/server/superadmin.node\n", 1)));
+}
+
+#[test]
+fn incomplete_or_replaced_browser_builds_have_no_receipt() {
+    for (failure, code) in [
+        ("before", 5),
+        ("checksum", 7),
+        ("browser", 4),
+        ("after", 6),
+        ("empty", 1),
+        ("replaced", 1),
+    ] {
+        let (result, calls) = browser_case(failure);
+        assert_eq!(result.status.code(), Some(code), "{failure}");
+        assert!(result.stdout.is_empty(), "{failure}");
+        assert_eq!(
+            calls.contains("browser"),
+            matches!(failure, "browser" | "after" | "replaced"),
+            "{failure}"
+        );
     }
 }
 

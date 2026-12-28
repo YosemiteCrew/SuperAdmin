@@ -57,12 +57,12 @@ pnpm --filter admin run build          # production build
 pnpm --filter admin run start          # serve the production build
 pnpm --filter admin run lint           # eslint
 pnpm --filter admin run type-check     # tsc --noEmit
-pnpm --filter admin run test           # targeted tests (--testPathPattern required)
+pnpm --filter admin run test           # targeted tests (pass --testPathPatterns=<file>)
 pnpm --filter admin run test:ci        # full suite
 pnpm --filter admin run test:coverage  # coverage report
 ```
 
-> Targeted tests are enforced via [`scripts/run-jest.mjs`](scripts/run-jest.mjs) to prevent accidental full-suite runs in local dev. CI uses `test:ci`.
+> Targeted tests are enforced via [the test runner](src/bin/run-jest.rs) to prevent accidental full-suite runs in local dev. CI uses `test:ci`.
 
 ### Recover missed contact submissions
 

@@ -49,12 +49,11 @@ impl Job {
             return false;
         };
         match self.name.as_str() {
-            "package" => {
+            "browser" | "package" => {
                 digest(id, 64)
                     && self.staged.as_deref() == Some(id)
                     && self.packaged.as_deref() == Some(id)
             }
-            "browser" => digest(id, 64),
             _ => id == revision,
         }
     }
@@ -167,7 +166,7 @@ mod tests {
             };
             let mut job = json!({"name": name,"revision":"a".repeat(40),"result":"success",
                 "executed":1,"skipped":0,"artifact":artifact});
-            if name == "package" {
+            if matches!(name, "browser" | "package") {
                 job["staged"] = json!(artifact);
                 job["packaged"] = json!(artifact);
             }
@@ -252,6 +251,25 @@ mod tests {
         let mut receipt = fixture();
         receipt.platform = "other".into();
         assert!(assess(&receipt, &sha).is_err());
+    }
+
+    #[test]
+    fn the_browser_must_run_against_its_own_staged_and_packaged_build() {
+        let sha = "a".repeat(40);
+        let mut receipt = fixture();
+        let package = receipt.jobs[3].artifact.clone();
+        let failure = ["browser - missing or inconsistent artifact"];
+        receipt.jobs[2].staged = package.clone();
+        assert_eq!(assess(&receipt, &sha).unwrap(), failure);
+        let mut receipt = fixture();
+        receipt.jobs[2].packaged = package;
+        assert_eq!(assess(&receipt, &sha).unwrap(), failure);
+        let mut receipt = fixture();
+        receipt.jobs[2].staged = None;
+        assert_eq!(assess(&receipt, &sha).unwrap(), failure);
+        let mut receipt = fixture();
+        receipt.jobs[2].packaged = None;
+        assert_eq!(assess(&receipt, &sha).unwrap(), failure);
     }
 
     #[test]

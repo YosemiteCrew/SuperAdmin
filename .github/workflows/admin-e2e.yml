@@ -135,7 +135,19 @@ jobs:
       - name: Run specs against the local build
         env:
           E2E_WEB_SERVER_COMMAND: pnpm --filter admin run start
-        run: pnpm --filter admin exec playwright test --project=chromium
+        run: |
+          set -euo pipefail
+          browser_build() {
+            cd apps/admin &&
+              cargo run --locked --quiet --bin sbom -- --verify-package &&
+              sha256sum target/packaged/libsuperadmin.so native/index.node .next/server/superadmin.node .next/BUILD_ID
+          }
+          before=$(browser_build)
+          test -n "$before"
+          pnpm --filter admin exec playwright test --project=chromium
+          after=$(browser_build)
+          test "$before" = "$after"
+          printf 'Browser build %s\n%s\n' "$GITHUB_SHA" "$after"
 
   # Runs only for main, the branch the deployed origin serves, and only on a push
   # or a manual dispatch, where secrets resolve.

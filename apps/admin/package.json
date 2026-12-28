@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "type-check": "tsc --noEmit",
-    "test": "pnpm run native && node ./scripts/run-jest.mjs",
+    "test": "pnpm run native && cargo run --quiet --locked --features node --bin run-jest --",
     "test:unit": "pnpm run native && jest",
     "test:watch": "pnpm run native && jest --watch",
     "test:ci": "pnpm run native && jest --ci",

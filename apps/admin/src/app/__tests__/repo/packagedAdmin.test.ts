@@ -43,6 +43,28 @@ describe('packaged submissions and downloads', () => {
   });
   afterEach(() => rmSync(root, { force: true, recursive: true }));
 
+  it('reads the packaged consent history when no development copy is present', async () => {
+    await nextConfig.compiler?.runAfterProductionCompile?.({ projectDir, distDir });
+    const mode = jest.replaceProperty(process.env, 'NODE_ENV', 'production');
+    const directory = jest.spyOn(process, 'cwd').mockReturnValue(root);
+    try {
+      jest.isolateModules(() => {
+        const { ledgerHistory, ledgerDecisions } =
+          jest.requireActual<typeof import('@/app/lib/native')>('@/app/lib/native');
+        expect(ledgerHistory('subject-a')).toEqual({
+          where: { subjectId: 'subject-a' },
+          orderBy: { seq: 'desc' },
+          take: 500,
+        });
+        const seq = BigInt('9007199254740993');
+        expect(ledgerDecisions([null, seq])).toEqual({ where: { seq: { in: [seq] } } });
+      });
+    } finally {
+      directory.mockRestore();
+      mode.restore();
+    }
+  });
+
   it('uses the shipped file for both forms and both downloads', async () => {
     await nextConfig.compiler?.runAfterProductionCompile?.({ projectDir, distDir });
     expect(nextConfig.outputFileTracingIncludes?.['/*']).toContain(
