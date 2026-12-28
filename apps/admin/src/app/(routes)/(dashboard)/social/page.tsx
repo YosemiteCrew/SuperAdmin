@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { createElement } from 'react';
 
 import { requireSuperAdmin } from '@/app/config/backend';
 import {
@@ -21,6 +22,7 @@ import {
   socialConnectedMessage,
   socialErrorMessage,
   socialLoadStep,
+  socialPage,
   socialQuery,
 } from '@/app/lib/native';
 import { getServerTimestamp } from '@/app/lib/serverTime';
@@ -93,39 +95,12 @@ export default async function SocialPage({
   // Both networks load independently so one being down cannot blank the other.
   const [tiktok, instagram] = await Promise.all([loadTikTok(), loadInstagram()]);
 
-  return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
-      <header>
-        <h1 className="text-2xl font-medium tracking-tight text-ink">Social</h1>
-        <p className="mt-1 text-sm text-ink-3">
-          Post to the Yosemite Crew social accounts. Every post is recorded in the{' '}
-          <Link href="/audit" className="yc-auth-link-brand">
-            audit log
-          </Link>
-          .
-        </p>
-      </header>
-
-      {errorKey ? (
-        <p
-          role="alert"
-          className="rounded-xl border border-danger-600 bg-danger-100 px-4 py-3 text-sm text-danger-700"
-        >
-          {socialErrorMessage(errorKey)}
-        </p>
-      ) : null}
-
-      {connected ? (
-        <p
-          role="status"
-          className="rounded-xl border border-line bg-raised px-4 py-3 text-sm text-ink-2"
-        >
-          {socialConnectedMessage(connected)}
-        </p>
-      ) : null}
-
-      {renderTikTok(tiktok)}
-      {renderInstagram(instagram)}
-    </div>
+  return socialPage(
+    createElement,
+    Link,
+    errorKey ? socialErrorMessage(errorKey) : null,
+    connected ? socialConnectedMessage(connected) : null,
+    renderTikTok(tiktok),
+    renderInstagram(instagram)
   );
 }

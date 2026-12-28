@@ -67,16 +67,11 @@ fn append<'a>(
 #[neon::export]
 fn social_error_message<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     let key = cx.argument::<JsValue>(0)?;
-    let entries = socialpage::CALLBACK_ERRORS
-        .iter()
-        .map(|&(key, text)| (key, cx.string(text).upcast()))
-        .collect();
-    let messages = super::export_row(cx, entries)?;
-    let message = messages.get_value(cx, key)?;
-    if message.is_a::<JsUndefined, _>(cx) || message.is_a::<JsNull, _>(cx) {
-        append(cx, "The network returned an error: ", key)
+    let text = key.to_string(cx)?;
+    if let Some(message) = socialpage::callback_message(&text.value(cx)) {
+        Ok(cx.string(message).upcast())
     } else {
-        Ok(message)
+        append(cx, "The network returned an error: ", key)
     }
 }
 
@@ -180,5 +175,42 @@ fn social_disconnect_finish<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, Js
             ("path", path.upcast()),
             ("result", answer.upcast()),
         ],
+    )
+}
+
+#[neon::export]
+fn social_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    use socialpage::Child;
+    let create = cx.argument::<JsFunction>(0)?;
+    let link = cx.argument::<JsValue>(1)?;
+    let error = cx.argument::<JsValue>(2)?;
+    let connected = cx.argument::<JsValue>(3)?;
+    let tiktok = cx.argument::<JsValue>(4)?;
+    let instagram = cx.argument::<JsValue>(5)?;
+    socialpage::page(
+        (!error.is_a::<JsNull, _>(cx)).then_some(error),
+        (!connected.is_a::<JsNull, _>(cx)).then_some(connected),
+        tiktok,
+        instagram,
+        |tag, props, children| {
+            let component = if tag == "Link" {
+                link
+            } else {
+                cx.string(tag).upcast()
+            };
+            let attrs = cx.empty_object();
+            for &(key, value) in props {
+                let text = cx.string(value);
+                attrs.set(cx, key, text)?;
+            }
+            let mut args = vec![component, attrs.upcast()];
+            args.extend(children.into_iter().map(|child| match child {
+                Child::Empty => cx.null().upcast(),
+                Child::Text(s) => cx.string(s).upcast(),
+                Child::Element(value) => value,
+            }));
+            let receiver = cx.undefined();
+            create.call(cx, receiver, args)
+        },
     )
 }

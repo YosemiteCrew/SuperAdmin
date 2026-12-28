@@ -1434,6 +1434,14 @@ interface NativeApi {
     error: string | undefined;
     connected: string | undefined;
   };
+  socialPage(
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    error: string | null,
+    connected: string | null,
+    tiktok: React.ReactElement,
+    instagram: React.ReactElement
+  ): React.ReactElement;
   socialErrorMessage(key: string): string;
   socialConnectedMessage(key: string): string;
   socialLoadStep(stage: 'config', present: boolean): 'unconfigured' | 'read';
@@ -2607,6 +2615,7 @@ export const {
   socialReplace,
   socialDurationMs,
   socialQuery,
+  socialPage,
   socialErrorMessage,
   socialConnectedMessage,
   socialLoadStep,

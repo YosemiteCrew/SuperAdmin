@@ -102,3 +102,89 @@ impl Disconnect {
         format!("{} {detail}", network.name())
     }
 }
+
+pub fn callback_message(key: &str) -> Option<&'static str> {
+    CALLBACK_ERRORS
+        .iter()
+        .find_map(|&(code, message)| (code == key).then_some(message))
+}
+
+pub enum Child<T> {
+    Empty,
+    Text(&'static str),
+    Element(T),
+}
+
+pub fn page<T, E>(
+    error: Option<T>,
+    connected: Option<T>,
+    tiktok: T,
+    instagram: T,
+    mut create: impl FnMut(&'static str, &[(&'static str, &'static str)], Vec<Child<T>>) -> Result<T, E>,
+) -> Result<T, E> {
+    use Child::{Element, Text};
+    let heading = create(
+        "h1",
+        &[("className", "text-2xl font-medium tracking-tight text-ink")],
+        vec![Text("Social")],
+    )?;
+    let audit = create(
+        "Link",
+        &[("href", "/audit"), ("className", "yc-auth-link-brand")],
+        vec![Text("audit log")],
+    )?;
+    let intro = create(
+        "p",
+        &[("className", "mt-1 text-sm text-ink-3")],
+        vec![
+            Text("Post to the Yosemite Crew social accounts. Every post is recorded in the"),
+            Text(" "),
+            Element(audit),
+            Text("."),
+        ],
+    )?;
+    let header = create("header", &[], vec![Element(heading), Element(intro)])?;
+
+    let alert = if let Some(message) = error {
+        Element(create(
+            "p",
+            &[
+                ("role", "alert"),
+                (
+                    "className",
+                    "rounded-xl border border-danger-600 bg-danger-100 px-4 py-3 text-sm text-danger-700",
+                ),
+            ],
+            vec![Element(message)],
+        )?)
+    } else {
+        Child::Empty
+    };
+    let status = if let Some(message) = connected {
+        Element(create(
+            "p",
+            &[
+                ("role", "status"),
+                (
+                    "className",
+                    "rounded-xl border border-line bg-raised px-4 py-3 text-sm text-ink-2",
+                ),
+            ],
+            vec![Element(message)],
+        )?)
+    } else {
+        Child::Empty
+    };
+    let items = vec![
+        Element(header),
+        alert,
+        status,
+        Element(tiktok),
+        Element(instagram),
+    ];
+    create(
+        "div",
+        &[("className", "mx-auto flex w-full max-w-2xl flex-col gap-6")],
+        items,
+    )
+}

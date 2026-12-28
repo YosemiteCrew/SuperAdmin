@@ -69,4 +69,38 @@ describe('Social page Instagram state', () => {
     expect(screen.queryByRole('button', { name: 'Post to Instagram' })).not.toBeInTheDocument();
     expect(fetchPublishingLimitMock).not.toHaveBeenCalled();
   });
+
+  it('keeps the audit link and orders the two callback notices before the cards', async () => {
+    readInstagramConnectionMock.mockResolvedValue(null);
+    const { container } = render(
+      await SocialPage({
+        searchParams: Promise.resolve({
+          error: ['access_denied', 'missing_code'],
+          connected: ['instagram', 'tiktok'],
+        }),
+      })
+    );
+    expect(screen.getByRole('heading', { name: 'Social', level: 1 })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'audit log' })).toHaveAttribute('href', '/audit');
+    const page = container.firstElementChild!;
+    expect(page.children[1]).toBe(screen.getByRole('alert'));
+    expect(page.children[1]).toHaveTextContent('The connection was cancelled.');
+    expect(page.children[2]).toBe(screen.getByRole('status'));
+    expect(page.children[2]).toHaveTextContent('Instagram connected.');
+    expect(page.children[3]).toHaveTextContent('TikTok');
+    expect(page.children[4]).toHaveTextContent('Instagram');
+    expect(fetchPublishingLimitMock).not.toHaveBeenCalled();
+  });
+
+  it('renders unknown connection errors as plain text, including inherited names', async () => {
+    readInstagramConnectionMock.mockResolvedValue(null);
+    for (const error of ['constructor', '__proto__', 'toString', '<b>雪</b>', '\ud800']) {
+      const { unmount } = render(await SocialPage({ searchParams: Promise.resolve({ error }) }));
+      const notice = screen.getByRole('alert');
+      expect(notice.textContent).toBe(`The network returned an error: ${error}`);
+      expect(notice.childElementCount).toBe(0);
+      expect(screen.queryByRole('status')).toBeNull();
+      unmount();
+    }
+  });
 });
