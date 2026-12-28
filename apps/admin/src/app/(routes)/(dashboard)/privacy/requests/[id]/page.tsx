@@ -23,7 +23,7 @@ import {
   privacyCanErase,
   privacyRecord,
   privacyConsent,
-  privacyCurrent,
+  privacyHistory,
   privacyLeadFields,
   privacySection,
   privacySectionCount,
@@ -136,19 +136,13 @@ function RequestsSection({
   requests,
   currentId,
 }: Readonly<{ requests: SubjectDataRequest[]; currentId: string }>) {
-  return (
-    <ul className="space-y-2">
-      {requests.map((r) => (
-        <li key={r.id} className="text-sm text-[color:var(--ink-muted)]">
-          {formatDate(r.receivedAt)} · {describeDataRequestType(r.type)} ·{' '}
-          {describeDataRequestStatus(r.status)} · due {formatDate(r.dueAt)}
-          {privacyCurrent(r.id, currentId) && (
-            <span className="ml-2 text-xs text-[color:var(--ink-faint)]">(this request)</span>
-          )}
-          {r.notes && <p className="text-xs text-[color:var(--ink-muted)]">{r.notes}</p>}
-        </li>
-      ))}
-    </ul>
+  return privacyHistory(
+    requests,
+    currentId,
+    formatDate,
+    describeDataRequestType,
+    describeDataRequestStatus,
+    createElement
   );
 }
 

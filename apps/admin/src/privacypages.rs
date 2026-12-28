@@ -220,3 +220,44 @@ pub fn record<T, E>(
     }
     draw("div", json!({"className":"space-y-6 p-6"}), parts)
 }
+
+pub struct RightsRequest<T> {
+    pub id: T,
+    pub summary: [T; 8],
+    pub current: bool,
+    pub notes: Option<T>,
+}
+
+pub fn rights_history<T, E>(
+    requests: Vec<RightsRequest<T>>,
+    mut draw: impl FnMut(&'static str, serde_json::Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    use serde_json::json;
+    let mut entries = Vec::with_capacity(requests.len());
+    for request in requests {
+        let mut line = Vec::from(request.summary);
+        if request.current {
+            line.push(draw(
+                "span",
+                json!({"className":"ml-2 text-xs text-[color:var(--ink-faint)]","children":"(this request)"}),
+                None,
+                vec![],
+            )?);
+        }
+        if let Some(notes) = request.notes {
+            line.push(draw(
+                "p",
+                json!({"className":"text-xs text-[color:var(--ink-muted)]"}),
+                None,
+                vec![notes],
+            )?);
+        }
+        entries.push(draw(
+            "li",
+            json!({"className":"text-sm text-[color:var(--ink-muted)]"}),
+            Some(request.id),
+            line,
+        )?);
+    }
+    draw("ul", json!({"className":"space-y-2"}), None, entries)
+}

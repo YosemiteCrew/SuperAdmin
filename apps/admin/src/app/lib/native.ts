@@ -1151,6 +1151,14 @@ interface NativeApi {
   ): RequestRow;
   privacyReceivedLimit(nowMs: number): string;
   privacyDeadline(status: DataRequestStatus, now: number, dueAt: Date): RequestDeadline;
+  privacyHistory(
+    requests: SubjectDataRequest[],
+    currentId: string,
+    date: (iso: string) => string,
+    kind: (type: string) => string,
+    status: (status: string) => string,
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   privacyCurrent(id: string, currentId: string): boolean;
   privacySectionCount(
     data: SubjectDataExport,
@@ -2147,6 +2155,7 @@ export const {
   privacyRequestRow,
   privacyReceivedLimit,
   privacyDeadline,
+  privacyHistory,
   privacyCurrent,
   privacySectionCount,
   privacySection,

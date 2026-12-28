@@ -344,3 +344,66 @@ fn privacy_record<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
         super::views::render(cx, create, element, props, None, children)
     })
 }
+
+fn labeled_field<'a>(
+    cx: &mut FunctionContext<'a>,
+    row: Handle<'a, JsObject>,
+    key: &str,
+    format: Handle<'a, JsFunction>,
+) -> JsResult<'a, JsValue> {
+    let value = row.get_value(cx, key)?;
+    let receiver = cx.undefined();
+    format.call(cx, receiver, [value])
+}
+
+#[neon::export]
+fn privacy_history<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let source = cx.argument::<JsArray>(0)?;
+    let selected = cx.argument::<JsValue>(1)?;
+    let date = cx.argument::<JsFunction>(2)?;
+    let kind = cx.argument::<JsFunction>(3)?;
+    let status = cx.argument::<JsFunction>(4)?;
+    let create = cx.argument::<JsFunction>(5)?;
+    let mut entries = Vec::new();
+    let separator = cx.string(" · ").upcast();
+    let dot = cx.string(" ·").upcast();
+    let space = cx.string(" ").upcast();
+    let due = cx.string(" · due ").upcast();
+    for index in 0..source.len(cx) {
+        let row = source.get::<JsObject, _, _>(cx, index)?;
+        let summary = [
+            labeled_field(cx, row, "receivedAt", date)?,
+            separator,
+            labeled_field(cx, row, "type", kind)?,
+            dot,
+            space,
+            labeled_field(cx, row, "status", status)?,
+            due,
+            labeled_field(cx, row, "dueAt", date)?,
+        ];
+        let current = row.get_value(cx, "id")?.strict_equals(cx, selected);
+        let notes = row.get_value(cx, "notes")?;
+        let notes = if truthy(cx, notes)? {
+            Some(row.get_value(cx, "notes")?)
+        } else {
+            None
+        };
+        entries.push(privacypages::RightsRequest {
+            id: row.get_value(cx, "id")?,
+            summary,
+            current,
+            notes,
+        });
+    }
+    privacypages::rights_history(entries, |tag, props, key, mut children| {
+        if tag == "ul" {
+            let items = JsArray::new(cx, children.len());
+            for (index, child) in children.drain(..).enumerate() {
+                items.set(cx, index as u32, child)?;
+            }
+            children.push(items.upcast());
+        }
+        let element = cx.string(tag).upcast();
+        super::views::render(cx, create, element, props, key, children)
+    })
+}

@@ -301,6 +301,45 @@ describe('SubjectRecordPage', () => {
     expect(screen.getByText(/Invalid Date/)).not.toHaveTextContent('(this request)');
   });
 
+  it('keeps the selection and literal notes with the matching history item', async () => {
+    const row = dossier().dataRequests[0];
+    collectSubjectDataMock.mockResolvedValue(
+      dossier({
+        dataRequests: [
+          { ...row, id: 'older', type: 'custom type', status: 'pending review', notes: '' },
+          { ...row, notes: '<b>Selected</b> & reviewed' },
+          { ...row, id: 'another', notes: 'Prior response' },
+        ],
+      })
+    );
+    await renderPage();
+    const card = screen
+      .getByRole('heading', { name: 'Rights requests from this address' })
+      .closest('section');
+    if (!card) throw new Error('Missing request history');
+    const [first, selected, last] = within(card).getAllByRole('listitem');
+    expect(first).toHaveTextContent('custom type · pending review');
+    expect(first).not.toHaveTextContent('(this request)');
+    expect(first.querySelector('p')).toBeNull();
+    expect(selected).toHaveTextContent('(this request)');
+    expect(within(selected).getByText('<b>Selected</b> & reviewed')).toBeInTheDocument();
+    expect(selected.querySelector('b')).toBeNull();
+    expect(last).not.toHaveTextContent('(this request)');
+    expect(within(last).getByText('Prior response')).toBeInTheDocument();
+  });
+
+  it('retains the empty request list when the dossier has no matching rows', async () => {
+    collectSubjectDataMock.mockResolvedValue(dossier({ dataRequests: [] }));
+    await renderPage();
+    const title = screen.getByRole('heading', { name: 'Rights requests from this address' });
+    expect(title.parentElement).toHaveTextContent(/^Rights requests from this address0$/);
+    const card = title.closest('section');
+    if (!card) throw new Error('Missing request history');
+    const list = within(card).getByRole('list');
+    expect(list).toBeEmptyDOMElement();
+    expect(screen.queryByText('(this request)')).not.toBeInTheDocument();
+  });
+
   it('has no detectable accessibility violations', async () => {
     const { container } = await renderPage();
 

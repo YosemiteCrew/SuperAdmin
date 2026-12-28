@@ -299,3 +299,74 @@ fn a_failed_record_element_does_not_render_a_partial_page() {
         }
     }
 }
+
+fn past_requests() -> Vec<superadmin::privacypages::RightsRequest<&'static str>> {
+    [
+        ("first", false, None),
+        ("next", true, Some("Details")),
+        ("last", false, Some("Other")),
+    ]
+    .into_iter()
+    .map(
+        |(id, current, notes)| superadmin::privacypages::RightsRequest {
+            id,
+            summary: [
+                "Monday", " · ", "Access", " ·", " ", "Open", " · due ", "Friday",
+            ],
+            current,
+            notes,
+        },
+    )
+    .collect()
+}
+
+#[test]
+fn past_requests_keep_their_keys_and_notes_next_to_the_selected_row() {
+    let mut rendered = Vec::new();
+    let result =
+        superadmin::privacypages::rights_history(past_requests(), |tag, props, key, children| {
+            rendered.push((tag, props, key, children));
+            Ok::<_, ()>(key.unwrap_or(tag))
+        });
+    assert_eq!(result, Ok("ul"));
+    assert_eq!(rendered.len(), 7);
+    let summary = [
+        "Monday", " · ", "Access", " ·", " ", "Open", " · due ", "Friday",
+    ];
+    for (pos, id) in [(0, "first"), (3, "next"), (5, "last")] {
+        assert_eq!(rendered[pos].0, "li");
+        assert_eq!(rendered[pos].2, Some(id));
+        assert_eq!(rendered[pos].3[..8], summary);
+    }
+    assert_eq!(rendered[0].3.len(), 8);
+    assert_eq!(rendered[1].0, "span");
+    assert_eq!(rendered[1].1["children"], "(this request)");
+    assert_eq!(rendered[2].3, ["Details"]);
+    assert_eq!(rendered[3].3[8..], ["span", "p"]);
+    assert_eq!(rendered[4].3, ["Other"]);
+    assert_eq!(rendered[5].3[8..], ["p"]);
+    assert_eq!(rendered[6].3, ["first", "next", "last"]);
+    assert_eq!(rendered[6].1["className"], "space-y-2");
+}
+
+#[test]
+fn request_history_propagates_each_failed_element_including_the_empty_list() {
+    for size in [0, 3] {
+        let total = if size == 0 { 1 } else { 7 };
+        for stop in 0..=total {
+            let mut rows = past_requests();
+            rows.truncate(size);
+            let mut visits = 0;
+            let output = superadmin::privacypages::rights_history(rows, |tag, _, _, children| {
+                let position = visits;
+                visits += 1;
+                if tag == "ul" {
+                    assert_eq!(children.len(), size)
+                }
+                if position == stop { Err(stop) } else { Ok(tag) }
+            });
+            assert_eq!(visits, (stop + 1).min(total));
+            assert_eq!(output, if stop < total { Err(stop) } else { Ok("ul") });
+        }
+    }
+}
