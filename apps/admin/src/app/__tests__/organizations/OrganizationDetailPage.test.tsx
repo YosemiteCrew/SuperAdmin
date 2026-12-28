@@ -273,4 +273,85 @@ describe('generateMetadata', () => {
       baseUrl: 'https://api.example.com',
     });
   });
+
+  it('keeps identity, contact and certificate values paired with their labels', async () => {
+    getOrganization.mockResolvedValueOnce({
+      ...ORG,
+      id: 'clinic/β',
+      subType: 'FAMILY',
+      taxId: '  AB-01  ',
+      DUNSNumber: '007',
+      website: '  ',
+      phoneNo: '000',
+      address: { city: 'München', country: 'DE' },
+      healthAndSafetyCertNo: 'H-1',
+      animalWelfareComplianceCertNo: 'A-2',
+      fireAndEmergencyCertNo: 'F-3',
+    });
+    listOrganizationMembers.mockResolvedValueOnce([]);
+    const { container } = await renderPage('development');
+    const fields = Array.from(container.querySelectorAll('dt'), (term) => [
+      term.textContent,
+      term.nextElementSibling?.textContent,
+    ]);
+    expect(fields.slice(0, 12)).toEqual([
+      ['Type', 'HOSPITAL'],
+      ['Sub-type', 'FAMILY'],
+      ['Tax ID', '  AB-01  '],
+      ['DUNS number', '007'],
+      ['Phone', '000'],
+      ['Website', '—'],
+      ['Address', 'München, DE'],
+      ['Health & safety cert', 'H-1'],
+      ['Animal welfare cert', 'A-2'],
+      ['Fire & emergency cert', 'F-3'],
+      ['Members', '2'],
+      ['Rating', 'No ratings yet'],
+    ]);
+    expect(screen.getByRole('link', { name: 'Activity →' })).toHaveAttribute(
+      'href',
+      '/organizations/clinic%2F%CE%B2/activity?env=development'
+    );
+    expect(screen.getByRole('link', { name: 'Run pre-verification checks' })).toHaveAttribute(
+      'href',
+      '/organizations/clinic%2F%CE%B2?checks=1&env=development'
+    );
+    expect(screen.getByTestId('org-notes').closest('section')).toHaveTextContent('Internal notes');
+    expect(screen.getByTestId('row-actions').closest('header')).toHaveTextContent('Acme Vet');
+  });
+
+  it('does not request verification or read supporting data after a denied page request', async () => {
+    const { requireSuperAdmin } = jest.requireMock('@/app/config/backend') as {
+      requireSuperAdmin: jest.Mock;
+    };
+    const { corroborateBusiness } = await import('@/app/features/organizations/corroboration');
+    const failure = new Error('NEXT_REDIRECT');
+    requireSuperAdmin.mockRejectedValueOnce(failure);
+    const readId = jest.fn(() => ORG.id);
+    await expect(
+      OrganizationDetailPage({
+        params: Promise.resolve({
+          get id() {
+            return readId();
+          },
+        }),
+        searchParams: Promise.resolve({ checks: '1' }),
+      })
+    ).rejects.toBe(failure);
+    expect(requireSuperAdmin).toHaveBeenCalledWith('page');
+    expect(readId).not.toHaveBeenCalled();
+    expect(getOrganization).not.toHaveBeenCalled();
+    expect(corroborateBusiness).not.toHaveBeenCalled();
+    expect(getOrgNotes).not.toHaveBeenCalled();
+    expect(listOrganizationMembers).not.toHaveBeenCalled();
+  });
+
+  it('propagates unavailable notes while reading members on the same request', async () => {
+    const failure = new Error('Notes unavailable');
+    getOrgNotes.mockRejectedValueOnce(failure);
+    listOrganizationMembers.mockResolvedValueOnce([]);
+    await expect(renderPage()).rejects.toBe(failure);
+    expect(getOrgNotes).toHaveBeenCalledWith(ORG.id);
+    expect(listOrganizationMembers).toHaveBeenCalledWith(ORG.id, expect.any(Object));
+  });
 });

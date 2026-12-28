@@ -82,3 +82,78 @@ fn org_activity_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> 
         super::views::render(cx, create, element, props, key, children)
     })
 }
+
+type Element<'a> = Handle<'a, JsValue>;
+
+fn group<'a, const N: usize>(
+    cx: &mut FunctionContext<'a>,
+    fields: Handle<'a, JsObject>,
+    name: &str,
+) -> NeonResult<[Element<'a>; N]> {
+    let source = fields.get::<JsArray, _, _>(cx, name)?;
+    if source.len(cx) != N as u32 {
+        return cx.throw_type_error("Unexpected organization field count");
+    }
+    let mut group = [cx.undefined().upcast(); N];
+    for (index, value) in group.iter_mut().enumerate() {
+        *value = source.get_value(cx, index as u32)?;
+    }
+    Ok(group)
+}
+
+fn profile_fields<'a>(
+    cx: &mut FunctionContext<'a>,
+    fields: Handle<'a, JsObject>,
+) -> NeonResult<orgdetail::Profile<Element<'a>>> {
+    let verification = fields.get_value(cx, "verification")?;
+    let checks = if verification.is_a::<JsNull, _>(cx) {
+        orgdetail::Checks::Pending(fields.get::<JsString, _, _>(cx, "checksHref")?.value(cx))
+    } else {
+        let result = verification.downcast_or_throw::<JsObject, _>(cx)?;
+        orgdetail::Checks::Shown {
+            flag: result.get_value(cx, "flag")?,
+            panel: result.get_value(cx, "panel")?,
+        }
+    };
+    Ok(orgdetail::Profile {
+        activity_href: fields.get::<JsString, _, _>(cx, "activityHref")?.value(cx),
+        avatar: fields.get_value(cx, "avatar")?,
+        name: fields.get_value(cx, "name")?,
+        badge_class: fields.get::<JsString, _, _>(cx, "badgeClass")?.value(cx),
+        badge: fields.get_value(cx, "badge")?,
+        id: fields.get_value(cx, "id")?,
+        checks,
+        actions: fields.get_value(cx, "actions")?,
+        identity: group(cx, fields, "identity")?,
+        contact: group(cx, fields, "contact")?,
+        compliance: group(cx, fields, "compliance")?,
+        activity: group(cx, fields, "activity")?,
+        members: fields.get_value(cx, "members")?,
+        notes: fields.get_value(cx, "notes")?,
+    })
+}
+
+#[neon::export]
+fn org_profile_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    use neon::types::extract::TryIntoJs;
+    let create = cx.argument::<JsFunction>(0)?;
+    let link = cx.argument::<JsValue>(1)?;
+    let value = cx.argument::<JsValue>(2)?;
+    let href = cx.argument::<JsString>(3)?.value(cx);
+    let source = cx.argument::<JsValue>(4)?;
+    let profile = if source.is_a::<JsNull, _>(cx) {
+        None
+    } else {
+        let fields = source.downcast_or_throw::<JsObject, _>(cx)?;
+        Some(profile_fields(cx, fields)?)
+    };
+    orgdetail::profile(&href, profile, &mut |tag, props, key, children| {
+        let element = match tag {
+            "Text" => return Json(props).try_into_js(cx),
+            "Link" => link,
+            "Value" => value,
+            _ => cx.string(tag).upcast(),
+        };
+        super::views::render(cx, create, element, props, key, children)
+    })
+}

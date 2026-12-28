@@ -1963,6 +1963,29 @@ interface NativeApi {
     activityLimit: number;
   };
   orgTopActions(entries: [number, number][]): [number, number][];
+  orgProfilePage(
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    value: React.ComponentType<{ readonly children?: string }>,
+    backHref: string,
+    fields: {
+      activityHref: string;
+      checksHref: string;
+      avatar: React.ReactElement;
+      name: string;
+      badgeClass: string;
+      badge: string;
+      id: string;
+      verification: { flag: React.ReactElement; panel: React.ReactElement } | null;
+      actions: React.ReactElement;
+      identity: [string, string | undefined, string | undefined, string | undefined];
+      contact: [string | undefined, string | undefined, string];
+      compliance: [string | undefined, string | undefined, string | undefined];
+      activity: [string, string, string, string];
+      members: React.ReactElement;
+      notes: React.ReactElement;
+    } | null
+  ): React.ReactElement;
   orgActivityPage(
     create: typeof import('react').createElement,
     link: typeof import('next/link').default,
@@ -2579,6 +2602,7 @@ export const {
   orgDetailPlan,
   orgTopActions,
   orgActivityPage,
+  orgProfilePage,
   scheduledStart,
   scheduledBodyError,
   scheduledContainer,
