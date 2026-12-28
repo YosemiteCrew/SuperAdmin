@@ -1,6 +1,5 @@
-import { approvalOrder, businessWait } from '@/app/lib/native';
+import { approvalWait, pendingOrganizations } from '@/app/lib/native';
 
-import { filterOrganizations } from './filter';
 import type { SuperAdminOrganization } from './types';
 
 /**
@@ -9,11 +8,9 @@ import type { SuperAdminOrganization } from './types';
  * in without one, and a business stays hidden from pet parents until verified.
  */
 export function approvalQueue(organizations: SuperAdminOrganization[]): SuperAdminOrganization[] {
-  const pending = filterOrganizations(organizations, { state: 'pending' });
-  const order = approvalOrder(pending.map((org) => Date.parse(org.createdAt)));
-  return order.map((index) => pending[index]);
+  return pendingOrganizations(organizations, Date);
 }
 
 export function waitingLabel(createdAt: string, now: number): string {
-  return businessWait(Date.parse(createdAt), now);
+  return approvalWait(createdAt, now, Date);
 }

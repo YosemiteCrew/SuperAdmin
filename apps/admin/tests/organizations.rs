@@ -1,5 +1,6 @@
 use superadmin::organizations::{
-    Business, Counts, counts, matching, oldest_first, parse_filter, state, waiting_label,
+    Business, Counts, approval_queue, counts, matching, oldest_first, parse_filter, state,
+    waiting_label,
 };
 
 fn directory() -> [Business; 4] {
@@ -109,4 +110,29 @@ fn split_characters_can_match_either_unit_without_matching_the_replacement_symbo
     ] {
         assert_eq!(matching(&rows, "pending", &directory_key(&needle)), want);
     }
+}
+
+#[test]
+fn approval_dates_are_read_once_in_input_order_before_sorting() {
+    let dates = [f64::NAN, 0.0, 1.0, -1.0, 1.0, f64::NAN];
+    let mut seen = Vec::new();
+    let pending = [0, 1, 2, 3, 4, 5];
+    let queue = approval_queue(&pending, |entry| {
+        seen.push(entry);
+        Ok::<_, ()>(dates[entry])
+    })
+    .unwrap();
+    assert_eq!(seen, pending);
+    assert_eq!(queue, [3, 1, 2, 4, 0, 5]);
+}
+
+#[test]
+fn a_failed_date_read_stops_before_the_next_business() {
+    let mut seen = Vec::new();
+    let result = approval_queue(&["first", "missing", "last"], |id| {
+        seen.push(id);
+        if id == "missing" { Err(id) } else { Ok(4.0) }
+    });
+    assert_eq!(result, Err("missing"));
+    assert_eq!(seen, ["first", "missing"]);
 }

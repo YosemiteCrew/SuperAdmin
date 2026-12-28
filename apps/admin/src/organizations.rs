@@ -85,6 +85,21 @@ pub fn oldest_first(created: &[Option<i64>]) -> Vec<usize> {
     order
 }
 
+pub fn approval_queue<T: Copy, E>(
+    pending: &[T],
+    mut created: impl FnMut(T) -> Result<f64, E>,
+) -> Result<Vec<T>, E> {
+    let mut dates = Vec::with_capacity(pending.len());
+    for &entry in pending {
+        let instant = created(entry)?;
+        dates.push(instant.is_finite().then_some(instant as i64));
+    }
+    Ok(oldest_first(&dates)
+        .into_iter()
+        .map(|index| pending[index])
+        .collect())
+}
+
 pub fn waiting_label(created: f64, now: f64) -> String {
     if created.is_nan() {
         return "Waiting".into();

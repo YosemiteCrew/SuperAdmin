@@ -254,3 +254,43 @@ fn organization_table<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue>
         super::views::render(cx, create, element, props, key, children)
     })
 }
+
+#[neon::export]
+fn pending_organizations<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray> {
+    let rows = cx.argument::<JsArray>(0)?;
+    let date = cx.argument::<JsFunction>(1)?;
+    let values = businesses(cx, rows, None)?;
+    let indices = organizations::matching(&values, "pending", "");
+    let pending = indices
+        .into_iter()
+        .map(|index| rows.get_value(cx, index as u32))
+        .collect::<NeonResult<Vec<_>>>()?;
+    let ordered = organizations::approval_queue(&pending, |row| -> NeonResult<f64> {
+        let parse = date.get::<JsFunction, _, _>(cx, "parse")?;
+        let source = row
+            .downcast_or_throw::<JsObject, _>(cx)?
+            .get_value(cx, "createdAt")?;
+        Ok(parse
+            .call(cx, date, [source])?
+            .downcast_or_throw::<JsNumber, _>(cx)?
+            .value(cx))
+    })?;
+    let queue = JsArray::new(cx, ordered.len());
+    for (index, row) in ordered.into_iter().enumerate() {
+        queue.set(cx, index as u32, row)?;
+    }
+    Ok(queue)
+}
+
+#[neon::export]
+fn approval_wait<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsString> {
+    let value = cx.argument::<JsValue>(0)?;
+    let date = cx.argument::<JsFunction>(2)?;
+    let created = date
+        .get::<JsFunction, _, _>(cx, "parse")?
+        .call(cx, date, [value])?
+        .downcast_or_throw::<JsNumber, _>(cx)?
+        .value(cx);
+    let now = cx.argument::<JsNumber>(1)?.value(cx);
+    Ok(cx.string(organizations::waiting_label(created, now)))
+}

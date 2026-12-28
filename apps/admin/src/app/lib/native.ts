@@ -2184,6 +2184,11 @@ interface NativeApi {
   organizationCounts(organizations: SuperAdminOrganization[]): Record<OrgFilter, number>;
   matchingOrganizations(rows: Business[], state: OrgFilter, search: string): number[];
   countOrganizations(rows: Business[]): Record<OrgFilter, number>;
+  pendingOrganizations(
+    rows: SuperAdminOrganization[],
+    date: DateConstructor
+  ): SuperAdminOrganization[];
+  approvalWait(createdAt: string, now: number, date: DateConstructor): string;
   approvalOrder(created: number[]): number[];
   businessWait(created: number, now: number): string;
   filterAuditEvents(events: AuditEvent[], options: AuditFilterOptions): AuditEvent[];
@@ -2687,6 +2692,8 @@ export const {
   organizationCounts,
   matchingOrganizations,
   countOrganizations,
+  pendingOrganizations,
+  approvalWait,
   approvalOrder,
   businessWait,
   filterAuditEvents,
