@@ -165,6 +165,28 @@ fn legacy_slices_matches_but_reports_unfiltered_presence() {
 }
 
 #[test]
+fn consecutive_history_pages_cover_every_match_once() {
+    let mut store = Store {
+        valid: true,
+        legacy: (1..=77).rev().collect(),
+        ..Store::default()
+    };
+    for (number, expected) in [(1, 53..=77), (2, 28..=52), (3, 3..=27), (4, 1..=2)] {
+        let result = run(page(&mut store, f64::from(number)));
+        assert_eq!(
+            result.items,
+            expected.rev().collect::<Vec<_>>(),
+            "page {number}"
+        );
+        assert_eq!(result.page, f64::from(number));
+        assert_eq!((result.total_pages, result.total), (4.0, 77));
+        assert!(result.has_events && !result.unavailable);
+    }
+    assert_eq!(store.calls, [Count, Any, History].repeat(4));
+    assert!(store.windows.is_empty());
+}
+
+#[test]
 fn page_failures_are_unavailable_and_stop_immediately() {
     for calls in [
         vec![Count],

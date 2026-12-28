@@ -271,6 +271,28 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_host_option_keeps_the_address_from_the_url() {
+        for suffix in [
+            "host",
+            "host=",
+            "application_name=panel&host=&schema=superadmin",
+        ] {
+            let url = Url::parse(&format!("postgresql://Store%2EInvalid./db?{suffix}")).unwrap();
+            assert_eq!(destination(&url), Some(("store.invalid".into(), false)));
+            assert!(Database::open(url.as_str()).is_some());
+        }
+        for uri in [
+            "postgresql:///db?host=",
+            "postgresql://store.invalid/db?host=&host=other.invalid",
+            "postgresql://store.invalid/db?host=other.invalid&host=",
+        ] {
+            let url = Url::parse(uri).unwrap();
+            assert_eq!(destination(&url), None);
+            assert!(Database::open(uri).is_none());
+        }
+    }
+
+    #[test]
     fn host_selection_and_trust() {
         for (uri, expected, pin) in [
             (
