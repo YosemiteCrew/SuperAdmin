@@ -302,6 +302,7 @@ fn failed_tls_never_sends_startup_or_discloses_metadata() {
             Err(_) => panic!("missing TLS negotiation"),
         }
     };
+    peer.set_nonblocking(false).unwrap();
     peer.set_read_timeout(Some(LIMIT)).unwrap();
     let mut packet = [0u8; 8];
     peer.read_exact(&mut packet).unwrap();

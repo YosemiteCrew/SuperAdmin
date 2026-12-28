@@ -310,3 +310,28 @@ fn complete_results_are_needed_on_every_event() {
         }
     }
 }
+
+#[test]
+fn the_service_must_read_the_saved_revocations() {
+    let check = CI
+        .split_once("      - name: Check standalone HTTP service\n")
+        .unwrap()
+        .1
+        .split_once("\n      - name: ")
+        .unwrap()
+        .0;
+    let steps = lines(check);
+    let fail = position(&steps, "set -euo pipefail");
+    let test = position(
+        &steps,
+        r#"cargo test --locked -- --color never | tee "$RUNNER_TEMP/service-tests""#,
+    );
+    assert!(fail < test);
+    assert_eq!(
+        &steps[test + 1..],
+        [
+            "scenario=the_service_reads_only_revoked_ids_in_order_over_verified_tls",
+            r#"test "$(grep -Fxc "test $scenario ... ok" "$RUNNER_TEMP/service-tests")" = 1"#,
+        ]
+    );
+}

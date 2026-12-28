@@ -108,7 +108,9 @@ jobs:
           openssl version
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo test --locked
+          cargo test --locked -- --color never | tee "$RUNNER_TEMP/service-tests"
+          scenario=the_service_reads_only_revoked_ids_in_order_over_verified_tls
+          test "$(grep -Fxc "test $scenario ... ok" "$RUNNER_TEMP/service-tests")" = 1
 
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs
