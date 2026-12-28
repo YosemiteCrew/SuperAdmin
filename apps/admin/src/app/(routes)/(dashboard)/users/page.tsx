@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { createElement } from 'react';
 import supertokens from 'supertokens-node';
 import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 
@@ -11,7 +12,6 @@ import {
   DEFAULT_USER_TYPE_FILTER,
   USER_TYPE_FILTERS,
   USER_TYPE_META,
-  type UserTypeFilter,
   describeLoginMethods,
   parseUserTypeFilter,
   recipeIdsForUserType,
@@ -21,6 +21,7 @@ import {
   userAvatar,
   userDirectory,
   userDirectoryLinks,
+  userListPage,
   userRowDisplay,
 } from '@/app/lib/native';
 import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
@@ -39,34 +40,6 @@ type SearchParams = {
   cursor?: SearchParam;
   type?: SearchParam;
 };
-
-function UserTypeTabs({
-  active,
-  tabs,
-}: Readonly<{ active: UserTypeFilter; tabs: ReturnType<typeof userDirectoryLinks>['tabs'] }>) {
-  return (
-    <nav className="flex flex-wrap gap-2" aria-label="Filter users by sign-in method">
-      {USER_TYPE_FILTERS.map((key) => {
-        const isActive = key === active;
-        return (
-          <Link
-            key={key}
-            href={tabs[key]}
-            aria-current={isActive ? 'page' : undefined}
-            title={USER_TYPE_META[key].hint}
-            className={
-              isActive
-                ? 'inline-flex items-center gap-2 rounded-full border border-btn bg-btn px-3.5 py-1.5 text-sm font-medium text-btn-ink'
-                : 'inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm font-medium text-ink-2 transition-colors hover:bg-raised'
-            }
-          >
-            {USER_TYPE_META[key].label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
 
 export default async function UsersPage({
   searchParams,
@@ -132,87 +105,40 @@ export default async function UsersPage({
   );
 
   const links = userDirectoryLinks(trimmedSearch, cursorValue, typeFilter, nextPaginationToken);
-  return (
-    <div className="flex flex-col gap-[22px]">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-[3px]">
-          <h1
-            className="text-[26px] font-normal tracking-[-0.015em] text-[color:var(--ink)]"
-            style={{ fontFamily: 'var(--font-serif-display)' }}
-          >
-            Users
-          </h1>
-          <p className="text-[13.5px] text-[color:var(--ink-muted)]">
-            Manage everyone with access to your Yosemite Crew account.
-          </p>
-        </div>
-        <ExportUsersButton />
-      </header>
+  let contents: React.ReactElement | string;
+  if (users.length === 0) {
+    const noun = USER_TYPE_META[typeFilter].noun;
+    contents = directory.search ? `No ${noun} matched “${trimmedSearch}”.` : `No ${noun} yet.`;
+  } else {
+    contents = <UsersTable key={links.current} rows={userRows} />;
+  }
 
-      <UserTypeTabs active={typeFilter} tabs={links.tabs} />
-
-      <form action="/users" method="get" className="flex w-full max-w-xl items-center gap-[10px]">
-        {directory.keepType ? <input type="hidden" name="type" value={typeFilter} /> : null}
-        <input
-          type="search"
-          name="search"
-          defaultValue={trimmedSearch}
-          placeholder="Search by email"
-          className="h-10 w-full rounded-xl border border-[color:var(--hairline)] bg-[var(--field-bg)] px-4 text-[13.5px] text-[color:var(--ink)] outline-none transition-colors placeholder:text-[color:var(--ink-faint)] focus:border-[color:var(--blue)]"
-          aria-label="Search users by email"
-        />
-        <button
-          type="submit"
-          className="yc-primary-button inline-flex h-10 min-w-[6.5rem] items-center justify-center rounded-full bg-[var(--btn)] px-5 text-[13.5px] font-semibold text-[color:var(--btn-ink)]"
-        >
-          <span>Search</span>
-        </button>
-        {links.clear ? (
-          <Link
-            href={links.clear}
-            className="inline-flex h-10 min-w-[5.5rem] items-center justify-center rounded-full border border-[color:var(--divider)] px-5 text-[13px] font-semibold text-[color:var(--ink)] transition-colors hover:bg-[var(--surface-soft)]"
-          >
-            Clear
-          </Link>
-        ) : null}
-      </form>
-
-      {users.length === 0 ? (
-        <div className="rounded-[18px] border border-[color:var(--hairline)] bg-[var(--screen)] p-10 text-center text-[13.5px] text-[color:var(--ink-muted)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]">
-          {directory.search
-            ? `No ${USER_TYPE_META[typeFilter].noun} matched “${trimmedSearch}”.`
-            : `No ${USER_TYPE_META[typeFilter].noun} yet.`}
-        </div>
-      ) : (
-        <UsersTable key={links.current} rows={userRows} />
-      )}
-
-      <nav
-        className="flex items-center justify-between text-[12.5px] text-[color:var(--ink-muted)]"
-        aria-label="Pagination"
-      >
-        <span>
-          Showing {users.length} {users.length === 1 ? 'user' : 'users'}
-        </span>
-        <div className="flex items-center gap-[10px]">
-          {links.first ? (
-            <Link
-              href={links.first}
-              className="inline-flex h-8 items-center rounded-full border border-[color:var(--divider)] px-[14px] font-semibold text-[color:var(--ink)] transition-colors hover:bg-[var(--surface-soft)]"
-            >
-              ← First page
-            </Link>
-          ) : null}
-          {links.next ? (
-            <Link
-              href={links.next}
-              className="inline-flex h-8 items-center rounded-full bg-[var(--btn)] px-[14px] font-semibold text-[color:var(--btn-ink)] transition-opacity hover:opacity-90"
-            >
-              Next →
-            </Link>
-          ) : null}
-        </div>
-      </nav>
-    </div>
+  return userListPage(
+    createElement,
+    Link,
+    {
+      filter: typeFilter,
+      keepType: directory.keepType,
+      tabs: USER_TYPE_FILTERS.map((key) => ({
+        key,
+        href: links.tabs[key],
+        hint: USER_TYPE_META[key].hint,
+        label: USER_TYPE_META[key].label,
+      })),
+      clear: links.clear,
+      first: links.first,
+      next: links.next,
+      count: users.length,
+    },
+    <ExportUsersButton />,
+    <input
+      type="search"
+      name="search"
+      defaultValue={trimmedSearch}
+      placeholder="Search by email"
+      className="h-10 w-full rounded-xl border border-[color:var(--hairline)] bg-[var(--field-bg)] px-4 text-[13.5px] text-[color:var(--ink)] outline-none transition-colors placeholder:text-[color:var(--ink-faint)] focus:border-[color:var(--blue)]"
+      aria-label="Search users by email"
+    />,
+    contents
   );
 }

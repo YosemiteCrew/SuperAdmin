@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -143,4 +144,220 @@ pub fn links(search: &str, cursor: &str, filter: &str, next: &str) -> Links {
         next: (!next.is_empty()).then(|| href(search, next, active)),
         tabs,
     }
+}
+
+#[derive(Deserialize)]
+pub struct FilterTab {
+    pub key: String,
+    pub label: String,
+    pub hint: String,
+    pub href: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListOptions {
+    pub filter: String,
+    pub keep_type: bool,
+    pub tabs: Vec<FilterTab>,
+    pub clear: Option<String>,
+    pub first: Option<String>,
+    pub next: Option<String>,
+    pub count: usize,
+}
+
+type Attributes = Vec<(&'static str, Value)>;
+type Draw<'a, T, E> = dyn FnMut(&'static str, Attributes, Vec<T>) -> Result<T, E> + 'a;
+
+fn heading<T, E>(export: T, draw: &mut Draw<'_, T, E>) -> Result<T, E> {
+    let title = draw(
+        "h1",
+        vec![
+            (
+                "className",
+                json!("text-[26px] font-normal tracking-[-0.015em] text-[color:var(--ink)]"),
+            ),
+            ("style", json!({"fontFamily":"var(--font-serif-display)"})),
+            ("children", json!("Users")),
+        ],
+        vec![],
+    )?;
+    let description = draw(
+        "p",
+        vec![
+            (
+                "className",
+                json!("text-[13.5px] text-[color:var(--ink-muted)]"),
+            ),
+            (
+                "children",
+                json!("Manage everyone with access to your Yosemite Crew account."),
+            ),
+        ],
+        vec![],
+    )?;
+    let copy = draw(
+        "div",
+        vec![("className", json!("flex flex-col gap-[3px]"))],
+        vec![title, description],
+    )?;
+    draw(
+        "header",
+        vec![(
+            "className",
+            json!("flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"),
+        )],
+        vec![copy, export],
+    )
+}
+
+fn filter_tabs<T, E>(options: &ListOptions, draw: &mut Draw<'_, T, E>) -> Result<T, E> {
+    let mut links = Vec::with_capacity(options.tabs.len());
+    for tab in &options.tabs {
+        let mut properties = vec![("key", json!(tab.key)), ("href", json!(tab.href))];
+        let class = if tab.key == options.filter {
+            properties.push(("aria-current", json!("page")));
+            "inline-flex items-center gap-2 rounded-full border border-btn bg-btn px-3.5 py-1.5 text-sm font-medium text-btn-ink"
+        } else {
+            "inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm font-medium text-ink-2 transition-colors hover:bg-raised"
+        };
+        properties.extend([
+            ("title", json!(tab.hint)),
+            ("className", json!(class)),
+            ("children", json!(tab.label)),
+        ]);
+        links.push(draw("Link", properties, vec![])?);
+    }
+    draw(
+        "nav",
+        vec![
+            ("className", json!("flex flex-wrap gap-2")),
+            ("aria-label", json!("Filter users by sign-in method")),
+        ],
+        links,
+    )
+}
+
+fn search_form<T, E>(options: &ListOptions, search: T, draw: &mut Draw<'_, T, E>) -> Result<T, E> {
+    let mut fields = Vec::new();
+    if options.keep_type {
+        fields.push(draw(
+            "input",
+            vec![
+                ("type", json!("hidden")),
+                ("name", json!("type")),
+                ("value", json!(options.filter)),
+            ],
+            vec![],
+        )?);
+    }
+    fields.push(search);
+    let label = draw("span", vec![("children", json!("Search"))], vec![])?;
+    fields.push(draw("button",vec![
+        ("type",json!("submit")),
+        ("className",json!("yc-primary-button inline-flex h-10 min-w-[6.5rem] items-center justify-center rounded-full bg-[var(--btn)] px-5 text-[13.5px] font-semibold text-[color:var(--btn-ink)]")),
+    ],vec![label])?);
+    if let Some(clear) = &options.clear {
+        fields.push(draw("Link",vec![
+            ("href",json!(clear)),
+            ("className",json!("inline-flex h-10 min-w-[5.5rem] items-center justify-center rounded-full border border-[color:var(--divider)] px-5 text-[13px] font-semibold text-[color:var(--ink)] transition-colors hover:bg-[var(--surface-soft)]")),
+            ("children",json!("Clear")),
+        ],vec![])?);
+    }
+    draw(
+        "form",
+        vec![
+            ("action", json!("/users")),
+            ("method", json!("get")),
+            (
+                "className",
+                json!("flex w-full max-w-xl items-center gap-[10px]"),
+            ),
+        ],
+        fields,
+    )
+}
+
+fn pagination<T, E>(options: &ListOptions, draw: &mut Draw<'_, T, E>) -> Result<T, E> {
+    let unit = if options.count == 1 { "user" } else { "users" };
+    let count = draw(
+        "span",
+        vec![("children", json!(["Showing ", options.count, " ", unit]))],
+        vec![],
+    )?;
+    let mut links = Vec::new();
+    for (href, label, class) in [
+        (
+            &options.first,
+            "← First page",
+            "inline-flex h-8 items-center rounded-full border border-[color:var(--divider)] px-[14px] font-semibold text-[color:var(--ink)] transition-colors hover:bg-[var(--surface-soft)]",
+        ),
+        (
+            &options.next,
+            "Next →",
+            "inline-flex h-8 items-center rounded-full bg-[var(--btn)] px-[14px] font-semibold text-[color:var(--btn-ink)] transition-opacity hover:opacity-90",
+        ),
+    ] {
+        if let Some(target) = href {
+            links.push(draw(
+                "Link",
+                vec![
+                    ("href", json!(target)),
+                    ("className", json!(class)),
+                    ("children", json!(label)),
+                ],
+                vec![],
+            )?);
+        }
+    }
+    let buttons = draw(
+        "div",
+        vec![("className", json!("flex items-center gap-[10px]"))],
+        links,
+    )?;
+    draw(
+        "nav",
+        vec![
+            (
+                "className",
+                json!(
+                    "flex items-center justify-between text-[12.5px] text-[color:var(--ink-muted)]"
+                ),
+            ),
+            ("aria-label", json!("Pagination")),
+        ],
+        vec![count, buttons],
+    )
+}
+
+pub fn list_page<T, E>(
+    options: ListOptions,
+    export: T,
+    search: T,
+    contents: T,
+    mut draw: impl FnMut(&'static str, Attributes, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let header = heading(export, &mut draw)?;
+    let tabs = filter_tabs(&options, &mut draw)?;
+    let form = search_form(&options, search, &mut draw)?;
+    let body = if options.count == 0 {
+        draw(
+            "div",
+            vec![(
+                "className",
+                json!(
+                    "rounded-[18px] border border-[color:var(--hairline)] bg-[var(--screen)] p-10 text-center text-[13.5px] text-[color:var(--ink-muted)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]"
+                ),
+            )],
+            vec![contents],
+        )?
+    } else {
+        contents
+    };
+    let pager = pagination(&options, &mut draw)?;
+    draw(
+        "div",
+        vec![("className", json!("flex flex-col gap-[22px]"))],
+        vec![header, tabs, form, body, pager],
+    )
 }

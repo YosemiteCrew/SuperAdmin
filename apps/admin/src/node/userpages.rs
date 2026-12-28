@@ -1,6 +1,6 @@
 use crate::userpages;
 use neon::prelude::*;
-use neon::types::extract::Json;
+use neon::types::extract::{Json, TryFromJs};
 
 #[neon::export]
 fn user_directory(search: bool, cursor: bool, filtered: bool) -> Json<userpages::Directory> {
@@ -33,4 +33,37 @@ fn user_directory_links(cx: &mut FunctionContext) -> NeonResult<Json<userpages::
     let filter = parameter(cx, 2)?;
     let next = parameter(cx, 3)?;
     Ok(Json(userpages::links(&search, &cursor, &filter, &next)))
+}
+
+struct Attributes(Vec<(&'static str, serde_json::Value)>);
+
+impl serde::Serialize for Attributes {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(key, value)| (*key, value)))
+    }
+}
+
+#[neon::export]
+fn user_list_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let create = cx.argument::<JsFunction>(0)?;
+    let link = cx.argument::<JsValue>(1)?;
+    let raw = cx.argument::<JsValue>(2)?;
+    let Json(options) = Json::<userpages::ListOptions>::from_js(cx, raw)?;
+    let export = cx.argument::<JsValue>(3)?;
+    let search = cx.argument::<JsValue>(4)?;
+    let contents = cx.argument::<JsValue>(5)?;
+    userpages::list_page(
+        options,
+        export,
+        search,
+        contents,
+        |tag, properties, children| {
+            let element = if tag == "Link" {
+                link
+            } else {
+                cx.string(tag).upcast()
+            };
+            super::views::render(cx, create, element, Attributes(properties), None, children)
+        },
+    )
 }

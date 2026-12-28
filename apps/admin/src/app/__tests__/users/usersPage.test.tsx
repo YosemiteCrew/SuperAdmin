@@ -72,6 +72,53 @@ beforeEach(() => {
 });
 
 describe('UsersPage', () => {
+  it('renders the directory heading and keeps the sign-in filter on search', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [user(['passwordless'])],
+      nextPaginationToken: 'next',
+    });
+    await renderPage({ search: ' member ', cursor: 'old', type: 'mobile' });
+    expect(screen.getByRole('heading', { name: 'Users', level: 1 })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+    const tabs = within(screen.getByRole('navigation', { name: 'Filter users by sign-in method' }));
+    expect(tabs.getAllByRole('link').map((link) => link.getAttribute('aria-current'))).toEqual([
+      null,
+      'page',
+      null,
+    ]);
+    expect(tabs.getByRole('link', { name: 'Mobile app users' })).toHaveAttribute(
+      'title',
+      'Signs in with a one-time code or a social provider'
+    );
+    const search = screen.getByRole('searchbox', { name: 'Search users by email' });
+    expect(search).toHaveValue('member');
+    const form = search.closest('form');
+    expect(form).toHaveAttribute('action', '/users');
+    expect(form).toHaveAttribute('method', 'get');
+    expect(form?.elements.namedItem('type')).toHaveValue('mobile');
+    expect(screen.getByRole('button', { name: 'Search' })).toHaveAttribute('type', 'submit');
+    const pager = within(screen.getByRole('navigation', { name: 'Pagination' }));
+    expect(pager.getByText('Showing 1 user')).toBeVisible();
+    expect(pager.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      '← First page',
+      'Next →',
+    ]);
+    expect(screen.getByRole('table')).toBeVisible();
+  });
+
+  it('keeps an empty unfiltered directory searchable without page destinations', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({ users: [], nextPaginationToken: undefined });
+    await renderPage();
+    expect(screen.getByText('No users yet.')).toBeVisible();
+    const search = screen.getByRole('searchbox');
+    expect(search.closest('form')?.elements.namedItem('type')).toBeNull();
+    expect(screen.getByRole('link', { name: 'All' })).toHaveAttribute('aria-current', 'page');
+    const pager = within(screen.getByRole('navigation', { name: 'Pagination' }));
+    expect(pager.getByText('Showing 0 users')).toBeVisible();
+    expect(pager.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
   /**
    * The column joined raw SuperTokens recipe ids, so the directory read
    * `emailpassword` for every business account. The page is where the mapping

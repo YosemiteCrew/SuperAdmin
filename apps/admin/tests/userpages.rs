@@ -1,4 +1,7 @@
-use superadmin::userpages::{Account, detail, directory, links, row};
+use serde_json::{Value, json};
+use superadmin::userpages::{
+    Account, FilterTab, ListOptions, detail, directory, links, list_page, row,
+};
 
 #[test]
 fn links_drop_only_the_fields_that_change() {
@@ -139,4 +142,142 @@ fn missing_values_omit_their_links_and_unrecognized_filters_return_to_all() {
     assert_eq!(paged.first.as_deref(), Some("/users"));
     assert_eq!(paged.clear, None);
     assert_eq!(links("x", "", "all", "").clear.as_deref(), Some("/users"));
+}
+
+fn directory_options() -> ListOptions {
+    ListOptions {
+        filter: "mobile".to_owned(),
+        keep_type: true,
+        tabs: vec![
+            FilterTab {
+                key: "all".to_owned(),
+                label: "All".to_owned(),
+                hint: "Everyone".to_owned(),
+                href: "/users".to_owned(),
+            },
+            FilterTab {
+                key: "mobile".to_owned(),
+                label: "Mobile".to_owned(),
+                hint: "App users".to_owned(),
+                href: "/users?type=mobile".to_owned(),
+            },
+        ],
+        clear: Some("/clear".to_owned()),
+        first: Some("/first".to_owned()),
+        next: Some("/next".to_owned()),
+        count: 1,
+    }
+}
+
+fn display(options: ListOptions) -> Value {
+    list_page(
+        options,
+        json!("export"),
+        json!("search"),
+        json!("contents"),
+        |tag, attributes, children| {
+            let props: serde_json::Map<_, _> = attributes
+                .into_iter()
+                .map(|(key, value)| (key.to_string(), value))
+                .collect();
+            Ok::<_, std::convert::Infallible>(
+                json!({"tag":tag, "props":props, "children":children}),
+            )
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn filtered_page_keeps_the_current_tab_and_both_page_directions() {
+    let root = display(directory_options());
+    let blocks = &root["children"];
+    let header = &blocks[0]["children"];
+    assert_eq!(header[0]["children"][0]["props"]["children"], "Users");
+    assert_eq!(header[1], "export");
+    let tabs = &blocks[1]["children"];
+    assert!(tabs[0]["props"].get("aria-current").is_none());
+    assert_eq!(tabs[1]["props"]["aria-current"], "page");
+    assert_eq!(tabs[1]["props"]["key"], "mobile");
+    assert_eq!(tabs[1]["props"]["href"], "/users?type=mobile");
+    assert_eq!(tabs[1]["props"]["title"], "App users");
+    assert_eq!(tabs[1]["props"]["children"], "Mobile");
+    let form = &blocks[2];
+    assert_eq!(form["props"]["action"], "/users");
+    assert_eq!(form["props"]["method"], "get");
+    let fields = &form["children"];
+    assert_eq!(
+        fields[0]["props"],
+        json!({"type":"hidden","name":"type","value":"mobile"})
+    );
+    assert_eq!(fields[1], "search");
+    assert_eq!(fields[2]["props"]["type"], "submit");
+    assert_eq!(fields[3]["props"]["href"], "/clear");
+    assert_eq!(blocks[3], "contents");
+    let pager = &blocks[4]["children"];
+    assert_eq!(
+        pager[0]["props"]["children"],
+        json!(["Showing ", 1, " ", "user"])
+    );
+    let buttons = &pager[1]["children"];
+    assert_eq!(buttons[0]["props"]["href"], "/first");
+    assert_eq!(buttons[1]["props"]["href"], "/next");
+}
+
+#[test]
+fn an_empty_directory_has_no_obsolete_filters_or_page_destinations() {
+    let root = display(ListOptions {
+        filter: "all".to_owned(),
+        keep_type: false,
+        count: 0,
+        clear: None,
+        first: None,
+        next: None,
+        ..directory_options()
+    });
+    let blocks = &root["children"];
+    assert_eq!(blocks[1]["children"][0]["props"]["aria-current"], "page");
+    let fields = blocks[2]["children"].as_array().unwrap();
+    assert_eq!(fields.len(), 2);
+    assert_eq!(fields[0], "search");
+    assert_eq!(blocks[3]["tag"], "div");
+    assert_eq!(blocks[3]["children"], json!(["contents"]));
+    let pager = &blocks[4]["children"];
+    assert_eq!(
+        pager[0]["props"]["children"],
+        json!(["Showing ", 0, " ", "users"])
+    );
+    assert_eq!(pager[1]["children"], json!([]));
+}
+
+#[test]
+fn list_rendering_stops_at_each_failed_element() {
+    for count in [0, 2] {
+        let render = |fail_at| {
+            let mut visits = 0;
+            let result = list_page(
+                ListOptions {
+                    count,
+                    ..directory_options()
+                },
+                (),
+                (),
+                (),
+                |_, _, _| {
+                    visits += 1;
+                    if visits == fail_at {
+                        Err(visits)
+                    } else {
+                        Ok(())
+                    }
+                },
+            );
+            (result, visits)
+        };
+        let steps = if count == 0 { 19 } else { 18 };
+        assert_eq!(render(0), (Ok(()), steps));
+        for position in 1..=steps {
+            assert_eq!(render(position), (Err(position), position));
+        }
+    }
 }

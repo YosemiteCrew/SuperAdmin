@@ -2048,6 +2048,22 @@ interface NativeApi {
     clear: UserDirectoryQueryFields | null;
     next: UserDirectoryQueryFields;
   };
+  userListPage(
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    options: {
+      filter: UserTypeFilter;
+      keepType: boolean;
+      tabs: { key: UserTypeFilter; href: string; hint: string; label: string }[];
+      clear: string | null;
+      first: string | null;
+      next: string | null;
+      count: number;
+    },
+    exportButton: React.ReactElement,
+    search: React.ReactElement,
+    contents: React.ReactElement | string
+  ): React.ReactElement;
   userDirectoryLinks(
     search: string,
     cursor: string | undefined,
@@ -2676,6 +2692,7 @@ export const {
   requestSignals,
   requestLink,
   userDirectory,
+  userListPage,
   userDirectoryLinks,
   userRowDisplay,
   userDetailDisplay,
