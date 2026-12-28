@@ -9,13 +9,13 @@ use axum::{
     routing::any,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use chrono::{DateTime, SecondsFormat, Utc};
 pub use database::Database;
 pub use revocations::Revocations;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::{sync::Arc, time::SystemTime};
 use subtle::ConstantTimeEq;
+use superadmin::deadlines::{epoch_millis, iso_timestamp};
 use superadmin::health::public_health;
 use uuid::Uuid;
 
@@ -123,10 +123,10 @@ struct Service<P, C> {
     settings: Settings,
     probe: P,
     clock: C,
-    start: i64,
+    start: Option<i64>,
 }
 
-impl<P: Probe + Revocations, C: Fn() -> DateTime<Utc>> Service<P, C> {
+impl<P: Probe + Revocations, C: Fn() -> SystemTime> Service<P, C> {
     async fn handle(&self, uri: axum::http::Uri, method: Method, headers: &HeaderMap) -> Response {
         if method != Method::GET {
             if let Some(response) = self.settings.refusal(headers) {
@@ -151,13 +151,14 @@ impl<P: Probe + Revocations, C: Fn() -> DateTime<Utc>> Service<P, C> {
         }
         let up = self.probe.ready().await;
         let s = &self.settings;
-        let health = public_health(
-            up,
-            s.contact,
-            s.consent,
-            self.start as f64,
-            (self.clock)().timestamp_millis() as f64,
-        );
+        let (Some(start), Some(now), Some(timestamp)) = (
+            self.start,
+            epoch_millis((self.clock)()),
+            epoch_millis((self.clock)()).and_then(iso_timestamp),
+        ) else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        let health = public_health(up, s.contact, s.consent, start as f64, now as f64);
         let body = Payload {
             status: health.status,
             database: health.database,
@@ -170,7 +171,7 @@ impl<P: Probe + Revocations, C: Fn() -> DateTime<Utc>> Service<P, C> {
                 consent: health.consent,
             },
             uptime: health.uptime as i64,
-            timestamp: (self.clock)().to_rfc3339_opts(SecondsFormat::Millis, true),
+            timestamp,
             env: &s.environment,
             build_sha: s.build.as_deref(),
         };
@@ -183,12 +184,12 @@ impl<P: Probe + Revocations, C: Fn() -> DateTime<Utc>> Service<P, C> {
     }
 }
 
-pub fn router<P: Probe + Revocations, C: Fn() -> DateTime<Utc> + Send + Sync + 'static>(
+pub fn router<P: Probe + Revocations, C: Fn() -> SystemTime + Send + Sync + 'static>(
     settings: Settings,
     probe: P,
     clock: C,
 ) -> Router {
-    let start = clock().timestamp_millis();
+    let start = epoch_millis(clock());
     let service = Arc::new(Service {
         settings,
         probe,

@@ -1,5 +1,6 @@
 use superadmin::deadlines::{
-    compute_due_at_ms, latest_received_day, partition_data_requests, time_clip, utc_label,
+    compute_due_at_ms, epoch_millis, iso_timestamp, latest_received_day, partition_data_requests,
+    time_clip, utc_label,
 };
 
 const DAY: f64 = 86_400_000.0;
@@ -212,4 +213,79 @@ fn the_received_date_limit_rejects_an_invalid_next_day() {
     ] {
         assert_eq!(latest_received_day(time), None);
     }
+}
+
+#[test]
+fn utc_millisecond_rollover() {
+    for (ms, expected) in [
+        (-1, "1969-12-31T23:59:59.999Z"),
+        (0, "1970-01-01T00:00:00.000Z"),
+        (1, "1970-01-01T00:00:00.001Z"),
+        (951_827_696_789, "2000-02-29T12:34:56.789Z"),
+    ] {
+        assert_eq!(iso_timestamp(ms).as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn utc_year_width_and_sign() {
+    for (ms, expected) in [
+        (-62_198_755_200_000, "-000001-01-01T00:00:00.000Z"),
+        (-62_167_219_200_000, "0000-01-01T00:00:00.000Z"),
+        (-59_042_995_200_000, "0099-01-01T00:00:00.000Z"),
+        (253_402_300_799_999, "9999-12-31T23:59:59.999Z"),
+        (253_402_300_800_000, "+010000-01-01T00:00:00.000Z"),
+    ] {
+        assert_eq!(iso_timestamp(ms).as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn utc_clip_limits() {
+    let max = LIMIT as i64;
+    assert_eq!(
+        iso_timestamp(-max).as_deref(),
+        Some("-271821-04-20T00:00:00.000Z")
+    );
+    assert_eq!(
+        iso_timestamp(max).as_deref(),
+        Some("+275760-09-13T00:00:00.000Z")
+    );
+    for ms in [i64::MIN, -max - 1, max + 1, i64::MAX] {
+        assert_eq!(iso_timestamp(ms), None);
+    }
+}
+
+#[test]
+fn wall_clock_readings_keep_the_utc_millisecond_containing_the_instant() {
+    use std::time::{Duration, UNIX_EPOCH};
+    for (nanos, before, after) in [
+        (0, 0, 0),
+        (1, -1, 0),
+        (999_999, -1, 0),
+        (1_000_000, -1, 1),
+        (1_000_001, -2, 1),
+        (1_000_999_999, -1001, 1000),
+    ] {
+        let span = Duration::from_nanos(nanos);
+        assert_eq!(epoch_millis(UNIX_EPOCH - span), Some(before));
+        assert_eq!(epoch_millis(UNIX_EPOCH + span), Some(after));
+    }
+}
+
+#[test]
+fn the_clock_observes_both_edges_of_the_supported_calendar() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let boundary = Duration::from_millis(LIMIT as u64);
+    let tick = Duration::from_nanos(1);
+    let first = UNIX_EPOCH - boundary;
+    let last = UNIX_EPOCH + boundary;
+    assert_eq!(epoch_millis(first - tick), None);
+    assert_eq!(epoch_millis(first), Some(-(LIMIT as i64)));
+    assert_eq!(epoch_millis(last), Some(LIMIT as i64));
+    assert_eq!(
+        epoch_millis(last + Duration::from_millis(1) - tick),
+        Some(LIMIT as i64)
+    );
+    assert_eq!(epoch_millis(last + Duration::from_millis(1)), None);
 }

@@ -8,7 +8,6 @@ publish = false
 superadmin = { path = "..", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 base64 = "0.22"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 deadpool-postgres = "0.14"
 native-tls = "0.2"
 openssl = "=0.10.83"

@@ -3,7 +3,7 @@ use openssl::{pkey::PKey, rsa::Rsa, symm::Cipher};
 use std::{
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpStream},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use tokio::net::TcpListener;
 
@@ -25,7 +25,7 @@ async fn serve(value: &str, kid: Option<&str>, gate: Option<&str>) -> SocketAddr
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
-        axum::serve(listener, router(settings, NoDatabase, chrono::Utc::now))
+        axum::serve(listener, router(settings, NoDatabase, SystemTime::now))
             .await
             .unwrap()
     });

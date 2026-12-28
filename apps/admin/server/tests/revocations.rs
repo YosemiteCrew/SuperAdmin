@@ -6,7 +6,7 @@ use std::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use tokio::net::TcpListener;
 
@@ -38,7 +38,7 @@ async fn launch(result: Option<Vec<String>>) -> (SocketAddr, Arc<AtomicUsize>) {
     };
     let settings = Settings::new("production".into(), None, false, false, None);
     tokio::spawn(async move {
-        axum::serve(listener, router(settings, store, chrono::Utc::now))
+        axum::serve(listener, router(settings, store, SystemTime::now))
             .await
             .unwrap();
     });

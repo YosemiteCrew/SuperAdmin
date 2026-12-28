@@ -1,6 +1,5 @@
 use admin_server::{Database, Probe, Settings, router};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use chrono::DateTime;
 use std::{
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
@@ -9,7 +8,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use uuid::Uuid;
 
@@ -41,10 +40,27 @@ struct Panel {
 
 impl Panel {
     async fn launch(mode: &str, gate: Option<&str>, online: bool) -> Self {
+        let initialized = AtomicBool::new(false);
+        Self::with_clock(mode, gate, online, move || {
+            let elapsed = if initialized.swap(true, Ordering::Relaxed) {
+                3050
+            } else {
+                51
+            };
+            UNIX_EPOCH + Duration::from_millis(elapsed)
+        })
+        .await
+    }
+
+    async fn with_clock(
+        mode: &str,
+        gate: Option<&str>,
+        online: bool,
+        clock: impl Fn() -> SystemTime + Send + Sync + 'static,
+    ) -> Self {
         let socket = tokio::net::TcpListener::bind(LOCAL).await.unwrap();
         let address = socket.local_addr().unwrap();
         let hits = Arc::new(AtomicUsize::default());
-        let initialized = AtomicBool::new(false);
         let app = router(
             Settings::new(
                 mode.to_owned(),
@@ -57,14 +73,7 @@ impl Panel {
                 available: online,
                 calls: hits.clone(),
             },
-            move || {
-                let elapsed = if initialized.swap(true, Ordering::Relaxed) {
-                    3050
-                } else {
-                    51
-                };
-                DateTime::from_timestamp_millis(elapsed).unwrap()
-            },
+            clock,
         );
         tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
         Self { address, hits }
@@ -72,6 +81,46 @@ impl Panel {
 
     fn request(&self, method: &str, values: &[&str]) -> Reply {
         exchange(self.address, method, values)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn uptime_and_timestamp_use_separate_clock_readings() {
+    let readings = [
+        UNIX_EPOCH - Duration::from_nanos(1_000_001),
+        UNIX_EPOCH + Duration::from_millis(998),
+        UNIX_EPOCH - Duration::from_millis(1),
+    ];
+    let next = AtomicUsize::new(0);
+    let panel = Panel::with_clock("production", None, true, move || {
+        readings[next.fetch_add(1, Ordering::Relaxed)]
+    })
+    .await;
+    let reply = panel.request("GET", &[]);
+    assert_eq!(reply.status, 200);
+    assert_eq!(panel.hits.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        reply.payload,
+        r#"{"status":"ok","database":"up","intake":{"contact":"unconfigured","consent":"configured"},"uptime":1,"timestamp":"1969-12-31T23:59:59.999Z","env":"production","buildSha":"revision"}"#
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_out_of_range_reading_never_returns_a_misleading_time() {
+    for index in 0..3 {
+        let next = AtomicUsize::new(0);
+        let panel = Panel::with_clock("production", None, true, move || {
+            if next.fetch_add(1, Ordering::Relaxed) == index {
+                UNIX_EPOCH + Duration::from_millis(8_640_000_000_000_001)
+            } else {
+                UNIX_EPOCH
+            }
+        })
+        .await;
+        let reply = panel.request("GET", &[]);
+        assert_eq!(reply.status, 500);
+        assert!(reply.payload.is_empty());
+        assert_eq!(reply.field("x-content-type-options"), "nosniff");
     }
 }
 

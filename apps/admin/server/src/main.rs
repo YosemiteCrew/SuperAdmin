@@ -1,6 +1,5 @@
 use admin_server::{Database, Settings, router};
-use chrono::Utc;
-use std::{env, net::Ipv4Addr};
+use std::{env, net::Ipv4Addr, time::SystemTime};
 use tokio::net::TcpListener;
 
 #[tokio::main(worker_threads = 2)]
@@ -36,7 +35,7 @@ async fn main() -> Result<(), &'static str> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .await
         .map_err(|_| "Listener unavailable")?;
-    axum::serve(listener, router(settings, database, Utc::now))
+    axum::serve(listener, router(settings, database, SystemTime::now))
         .await
         .map_err(|_| "Service unavailable")
 }

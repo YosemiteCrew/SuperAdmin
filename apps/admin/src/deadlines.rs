@@ -45,6 +45,34 @@ pub fn time_clip(timestamp: f64) -> Option<i64> {
         .then_some(timestamp as i64)
 }
 
+pub fn epoch_millis(time: std::time::SystemTime) -> Option<i64> {
+    let ms = match time.duration_since(std::time::UNIX_EPOCH) {
+        Ok(span) => i64::try_from(span.as_millis()).ok()?,
+        Err(before) => -i64::try_from(before.duration().as_nanos().div_ceil(1_000_000)).ok()?,
+    };
+    (-LIMIT..=LIMIT).contains(&ms).then_some(ms)
+}
+
+pub fn iso_timestamp(ms: i64) -> Option<String> {
+    if !(-LIMIT..=LIMIT).contains(&ms) {
+        return None;
+    }
+    let (year, month, day) = calendar_date(ms);
+    let year = if (0..=9999).contains(&year) {
+        format!("{year:04}")
+    } else {
+        format!("{year:+07}")
+    };
+    let time = ms.rem_euclid(DAY);
+    let hours = time / 3_600_000;
+    let minutes = time / 60_000 % 60;
+    let seconds = time / 1000 % 60;
+    let millis = time % 1000;
+    Some(format!(
+        "{year}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{seconds:02}.{millis:03}Z"
+    ))
+}
+
 pub fn utc_label(timestamp: f64, seconds: bool) -> String {
     if !(-(LIMIT as f64)..=LIMIT as f64).contains(&timestamp) {
         return "Invalid Date".into();
