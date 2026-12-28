@@ -162,3 +162,46 @@ describe('AuditTable identifiers', () => {
     expect(container.textContent ?? '').not.toMatch(/\b[a-z]+_[a-z_]+\b/);
   });
 });
+
+it('keeps time, actor, action and target in the matching columns', () => {
+  const { container } = render(<AuditTable events={EVENTS} />);
+  expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
+    'When',
+    'Actor',
+    'Action',
+    'Target',
+  ]);
+  const rows = container.querySelectorAll('tbody tr');
+  expect(rows).toHaveLength(2);
+  for (const [index, record] of EVENTS.entries()) {
+    const cells = rows[index].querySelectorAll('td');
+    expect(cells).toHaveLength(4);
+    expect(cells[0].querySelector('time')).toHaveAttribute(
+      'datetime',
+      new Date(record.at).toISOString()
+    );
+    expect(cells[1].textContent).toBe(record.actorEmail);
+    expect(cells[2].querySelector('.sr-only')?.textContent).toBe(
+      index === 0 ? 'High risk: ' : 'Info: '
+    );
+    expect(cells[2].querySelectorAll('[aria-hidden=true]')).toHaveLength(index === 0 ? 2 : 1);
+    expect(cells[3]).toHaveTextContent(record.targetLabel ?? record.targetId);
+  }
+});
+
+it('finishes reading the row before using the event identifier', () => {
+  const reads: string[] = [];
+  const record = {
+    ...EVENTS[0],
+    get targetType() {
+      reads.push('kind');
+      return EVENTS[0].targetType;
+    },
+    get id() {
+      reads.push('key');
+      return EVENTS[0].id;
+    },
+  };
+  render(<AuditTable events={[record]} />);
+  expect(reads).toEqual(['kind', 'key']);
+});

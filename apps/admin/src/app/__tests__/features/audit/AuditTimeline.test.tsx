@@ -110,3 +110,26 @@ describe('AuditTimeline severity', () => {
     expect(screen.getByText('Updated a data-subject request to In progress')).toBeInTheDocument();
   });
 });
+
+it('only reads the target when the timeline includes it', () => {
+  let reads = 0;
+  const tracked = {
+    ...EVENTS[0],
+    get targetLabel() {
+      reads++;
+      return 'Review <left> & right';
+    },
+  };
+  const { container, rerender } = render(<AuditTimeline events={[tracked]} />);
+  expect(reads).toBe(0);
+  expect(screen.getByRole('listitem')).toHaveTextContent('High risk: Deleted user');
+  expect(container.querySelector('time')).toHaveAttribute(
+    'datetime',
+    new Date(tracked.at).toISOString()
+  );
+  expect(screen.getByRole('listitem')).toHaveTextContent('by ' + tracked.actorEmail + ' ·');
+  rerender(<AuditTimeline events={[tracked]} showTarget />);
+  expect(reads).toBeGreaterThan(0);
+  expect(screen.getByRole('listitem')).toHaveTextContent('Deleted user Review <left> & right');
+  expect(container.querySelector('left')).toBeNull();
+});

@@ -125,7 +125,7 @@ pub enum Attribute<'a> {
 
 use Attribute::{Destination, Field, Flag, Parts, Text};
 
-type Attributes<'a> = &'a [(&'static str, Attribute<'a>)];
+pub type Attributes<'a> = &'a [(&'static str, Attribute<'a>)];
 
 const PAGE_LINK: &str = "inline-flex h-8 items-center gap-1.5 rounded-full border border-[color:var(--divider)] px-3.5 text-[12.5px] font-semibold text-[color:var(--ink)] transition-colors hover:bg-[var(--pill-raised)]";
 const INPUT: &str = "h-10 rounded-xl border border-[color:var(--hairline)] bg-[var(--field-bg)] px-4 text-[13px] text-[color:var(--ink)] outline-none transition-colors focus:border-[color:var(--blue)]";
@@ -447,5 +447,263 @@ pub fn history<T, E>(
         "div",
         &[("className", Text("flex flex-col gap-[22px]"))],
         children,
+    )
+}
+
+type Paint<'a, T, E> = dyn FnMut(&'static str, Attributes<'_>, Vec<T>) -> Result<T, E> + 'a;
+
+const CELL: &str = "px-5 py-3";
+
+pub fn entries<T, E>(
+    timeline: bool,
+    size: f64,
+    custom: bool,
+    draw: &mut Paint<'_, T, E>,
+) -> Result<T, E> {
+    if let Some(fallback) = empty(timeline, size) {
+        let class = if timeline {
+            "p-5 text-[13.5px] text-[color:var(--ink-faint)]"
+        } else {
+            "rounded-[18px] border border-dashed border-[color:var(--divider)] bg-[var(--screen)] p-10 text-center text-[13px] text-[color:var(--ink-muted)]"
+        };
+        let message = if custom {
+            Field("message")
+        } else {
+            Text(fallback)
+        };
+        return draw(
+            "div",
+            &[("className", Text(class)), ("children", message)],
+            vec![],
+        );
+    }
+    if timeline {
+        return draw(
+            "ul",
+            &[
+                ("className", Text("flex flex-col")),
+                ("children", Field("rows")),
+            ],
+            vec![],
+        );
+    }
+    let mut headings = Vec::new();
+    for label in ["When", "Actor", "Action", "Target"] {
+        headings.push(draw(
+            "th",
+            &[("className", Text(CELL)), ("children", Text(label))],
+            vec![],
+        )?);
+    }
+    let row = draw(
+        "tr",
+        &[(
+            "className",
+            Text(
+                "border-b border-[color:var(--hairline)] bg-[var(--screen-2)] text-left text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]",
+            ),
+        )],
+        headings,
+    )?;
+    let head = draw("thead", &[], vec![row])?;
+    let body = draw("tbody", &[("children", Field("rows"))], vec![])?;
+    let table = draw(
+        "table",
+        &[(
+            "className",
+            Text("min-w-[680px] border-collapse text-[13px]"),
+        )],
+        vec![head, body],
+    )?;
+    draw(
+        "section",
+        &[(
+            "className",
+            Text(
+                "overflow-x-auto rounded-[18px] border border-[color:var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]",
+            ),
+        )],
+        vec![table],
+    )
+}
+
+fn log_time<T, E>(draw: &mut Paint<'_, T, E>) -> Result<T, E> {
+    draw(
+        "time",
+        &[("dateTime", Field("iso")), ("children", Field("when"))],
+        vec![],
+    )
+}
+
+fn indicator<T, E>(draw: &mut Paint<'_, T, E>, timeline: bool, plan: &Row) -> Result<T, E> {
+    let color = match plan.severity {
+        Some("danger") => "bg-[var(--danger)]",
+        Some("warning") => "bg-[var(--warn)]",
+        Some("info") if timeline => "bg-[var(--ink-faint)]",
+        Some("info") => "bg-[var(--ink-faint2)]",
+        _ => "undefined",
+    };
+    let dot_class = format!(
+        "{}inline-block h-2 w-2 flex-none rounded-full {color}",
+        if timeline { "mt-1.5 " } else { "" }
+    );
+    draw(
+        "span",
+        &[("aria-hidden", Flag(true)), ("className", Text(&dot_class))],
+        vec![],
+    )
+}
+
+fn badge<T, E>(draw: &mut Paint<'_, T, E>, timeline: bool, danger: bool) -> Result<T, E> {
+    let style = if timeline {
+        "ml-2 inline-flex items-center rounded-full border px-[7px] py-[1.5px] text-[9.5px] font-bold uppercase tracking-[0.06em]"
+    } else {
+        "inline-flex flex-none items-center rounded-full border px-[9px] py-[2.5px] text-[10px] font-bold uppercase tracking-[0.06em]"
+    };
+    let tone = if danger {
+        "border-[color:var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]"
+    } else {
+        "border-[color:var(--warn-border)] bg-[var(--warn-bg)] text-[color:var(--warn-text)]"
+    };
+    let badge = format!("{style} {tone}");
+    draw(
+        "span",
+        &[
+            ("aria-hidden", Flag(true)),
+            ("className", Text(&badge)),
+            ("children", Field("severity")),
+        ],
+        vec![],
+    )
+}
+
+fn action_text<T, E>(draw: &mut Paint<'_, T, E>, timeline: bool, plan: Row) -> Result<T, E> {
+    let dot = indicator(draw, timeline, &plan)?;
+    let severity = draw("Text", &[("children", Field("severity"))], vec![])?;
+    let colon = draw("Text", &[("children", Text(": "))], vec![])?;
+    let word = draw(
+        "span",
+        &[("className", Text("sr-only"))],
+        vec![severity, colon],
+    )?;
+    let label = if plan.describe {
+        "description"
+    } else {
+        "label"
+    };
+    let action = draw("Text", &[("children", Field(label))], vec![])?;
+    let mut children = vec![word, action];
+    if plan.badge {
+        children.push(badge(draw, timeline, plan.severity == Some("danger"))?);
+    }
+    let class = if timeline {
+        "text-[13.5px] text-[color:var(--ink)]"
+    } else {
+        "inline-flex items-center gap-[9px] text-[color:var(--ink)]"
+    };
+    if timeline {
+        let phrase = draw("span", &[("className", Text(class))], children)?;
+        return timeline_entry(draw, dot, phrase);
+    }
+    children.insert(0, dot);
+    let phrase = draw("span", &[("className", Text(class))], children)?;
+    draw("td", &[("className", Text(CELL))], vec![phrase])
+}
+
+fn timeline_entry<T, E>(draw: &mut Paint<'_, T, E>, dot: T, phrase: T) -> Result<T, E> {
+    let by = draw("Text", &[("children", Text("by "))], vec![])?;
+    let email = draw("Text", &[("children", Field("actor"))], vec![])?;
+    let separator = draw("Text", &[("children", Text(" ·"))], vec![])?;
+    let space = draw("Text", &[("children", Text(" "))], vec![])?;
+    let time = log_time(draw)?;
+    let actor = draw(
+        "span",
+        &[(
+            "className",
+            Text("text-[11.5px] text-[color:var(--ink-faint)]"),
+        )],
+        vec![by, email, separator, space, time],
+    )?;
+    let details = draw(
+        "div",
+        &[("className", Text("flex flex-col gap-0.5"))],
+        vec![phrase, actor],
+    )?;
+    draw(
+        "li",
+        &[
+            ("key", Field("id")),
+            (
+                "className",
+                Text(
+                    "flex items-start gap-3 border-b border-[var(--hairline)] px-5 py-3 last:border-b-0",
+                ),
+            ),
+        ],
+        vec![dot, details],
+    )
+}
+pub fn entry<T, E>(
+    level: Option<&str>,
+    timeline: bool,
+    show_target: bool,
+    draw: &mut Paint<'_, T, E>,
+) -> Result<T, E> {
+    let plan = row(level, timeline, show_target);
+    if timeline {
+        return action_text(draw, true, plan);
+    }
+    let time = log_time(draw)?;
+    let when = draw(
+        "td",
+        &[(
+            "className",
+            Text("px-5 py-3 tabular-nums text-[color:var(--ink-muted)]"),
+        )],
+        vec![time],
+    )?;
+    let actor = draw(
+        "td",
+        &[
+            (
+                "className",
+                Text("px-5 py-3 font-medium text-[color:var(--ink)]"),
+            ),
+            ("children", Field("actor")),
+        ],
+        vec![],
+    )?;
+    let action = action_text(draw, false, plan)?;
+    let name = draw("span", &[("children", Field("target"))], vec![])?;
+    let kind = draw(
+        "span",
+        &[
+            (
+                "className",
+                Text(
+                    "ml-2 rounded-full bg-[var(--inset)] px-[9px] py-[2.5px] text-[10px] font-bold tracking-[0.06em] text-[color:var(--ink-faint)]",
+                ),
+            ),
+            ("children", Field("kind")),
+        ],
+        vec![],
+    )?;
+    let target = draw(
+        "td",
+        &[("className", Text("px-5 py-3 text-[color:var(--ink-muted)]"))],
+        vec![name, kind],
+    )?;
+    draw(
+        "tr",
+        &[
+            ("key", Field("id")),
+            (
+                "className",
+                Text(
+                    "border-b border-[color:var(--hairline)] transition-colors last:border-b-0 hover:bg-[var(--screen-2)]",
+                ),
+            ),
+        ],
+        vec![when, actor, action, target],
     )
 }

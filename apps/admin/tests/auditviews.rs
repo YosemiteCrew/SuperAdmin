@@ -1,5 +1,6 @@
 use superadmin::auditviews::{
-    Attribute, History, MISSING, REASONS, State, banner, empty, history, row, wording,
+    Attribute, History, MISSING, REASONS, State, banner, empty, entries, entry, history, row,
+    wording,
 };
 
 #[test]
@@ -287,5 +288,193 @@ fn empty_history_distinguishes_no_recorded_actions_from_no_match() {
         )
         .unwrap();
         assert_eq!(tables, 1);
+    }
+}
+
+#[test]
+fn empty_entries_honor_custom_messages_without_reading_rows() {
+    use Attribute::{Field, Text};
+    for (timeline, default) in [
+        (true, "No recorded activity yet."),
+        (false, "No activity matches these filters."),
+    ] {
+        for custom in [false, true] {
+            let expected = if custom {
+                Field("message")
+            } else {
+                Text(default)
+            };
+            let mut count = 0;
+            entries(
+                timeline,
+                0.0,
+                custom,
+                &mut |tag, attrs, children: Vec<()>| {
+                    count += 1;
+                    assert_eq!(tag, "div");
+                    assert!(children.is_empty());
+                    let Some(("children", value)) = attrs.last() else {
+                        panic!("missing message")
+                    };
+                    assert_eq!(value, &expected);
+                    Ok::<_, ()>(())
+                },
+            )
+            .unwrap();
+            assert_eq!(count, 1);
+        }
+    }
+}
+
+#[test]
+fn entries_keep_the_four_column_order_and_one_set_of_rows() {
+    use Attribute::{Field, Text};
+    for timeline in [true, false] {
+        let mut headers = vec![];
+        let mut bodies = vec![];
+        let parent = entries(
+            timeline,
+            1.0,
+            true,
+            &mut |tag, attrs, children: Vec<&'static str>| {
+                if tag == "th" {
+                    let ("children", Text(word)) = attrs[1] else {
+                        panic!("missing heading")
+                    };
+                    headers.push(word.to_owned());
+                }
+                if tag == "table" {
+                    assert_eq!(children, ["thead", "tbody"]);
+                }
+                if attrs.contains(&("children", Field("rows"))) {
+                    bodies.push(tag);
+                }
+                Ok::<_, ()>(tag)
+            },
+        )
+        .unwrap();
+        assert_eq!(parent, if timeline { "ul" } else { "section" });
+        assert_eq!(bodies, if timeline { ["ul"] } else { ["tbody"] });
+        if timeline {
+            assert!(headers.is_empty());
+        } else {
+            assert_eq!(headers, ["When", "Actor", "Action", "Target"]);
+        }
+    }
+}
+
+#[test]
+fn event_layouts_keep_read_order_and_decorate_only_visible_badges() {
+    use Attribute::{Field, Flag, Text};
+    for (level, ink, badge) in [
+        (None, "ink-faint", None),
+        (Some("info"), "ink-faint", None),
+        (Some("warning"), "--warn", Some("--warn-text")),
+        (Some("danger"), "--danger", Some("--danger-text")),
+        (Some("other"), "undefined", None),
+    ] {
+        for (timeline, show) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut fields = vec![];
+            let mut hidden = vec![];
+            let mut prefix = 0;
+            let outer = entry(
+                level,
+                timeline,
+                show,
+                &mut |tag, attrs, children: Vec<&'static str>| {
+                    if attrs.contains(&("className", Text("sr-only"))) {
+                        assert_eq!(children, ["Text", "Text"]);
+                        prefix += 1;
+                    }
+                    if tag == "tr" {
+                        assert_eq!(children, ["td"; 4]);
+                    }
+                    if tag == "li" {
+                        assert_eq!(children, ["span", "div"]);
+                    }
+                    for (name, value) in attrs {
+                        match (*name, value) {
+                            (_, Field(key)) => fields.push(*key),
+                            ("className", Text(class))
+                                if attrs.contains(&("aria-hidden", Flag(true))) =>
+                            {
+                                hidden.push(class.to_string())
+                            }
+                            _ => {}
+                        }
+                    }
+                    Ok::<_, ()>(tag)
+                },
+            )
+            .unwrap();
+            assert_eq!(outer, if timeline { "li" } else { "tr" });
+            assert_eq!(prefix, 1);
+            assert!(hidden[0].contains(ink));
+            assert_eq!(hidden[0].contains("mt-1.5"), timeline);
+            assert_eq!(
+                hidden[0].contains("ink-faint2"),
+                !timeline && ink == "ink-faint"
+            );
+            assert_eq!(hidden.len(), 1 + usize::from(badge.is_some()));
+            if let Some(color) = badge {
+                assert!(hidden[1].contains(color));
+            }
+            let mut expected = if timeline {
+                vec![]
+            } else {
+                vec!["iso", "when", "actor"]
+            };
+            expected.extend([
+                "severity",
+                if timeline && show {
+                    "description"
+                } else {
+                    "label"
+                },
+            ]);
+            if badge.is_some() {
+                expected.push("severity");
+            }
+            if timeline {
+                expected.extend(["actor", "iso", "when"]);
+            } else {
+                expected.extend(["target", "kind"]);
+            }
+            expected.push("id");
+            assert_eq!(fields, expected);
+        }
+    }
+}
+
+#[test]
+fn entry_and_container_errors_stop_all_later_reads() {
+    for timeline in [false, true] {
+        for container in [false, true] {
+            let attempt = |stop| {
+                let mut visits = 0;
+                let mut fail =
+                    |tag: &'static str, _: &[(&'static str, Attribute<'_>)], _: Vec<()>| {
+                        visits += 1;
+                        if visits == stop {
+                            Err((stop, tag))
+                        } else {
+                            Ok(())
+                        }
+                    };
+                let result = if container {
+                    entries(timeline, 10.0, false, &mut fail)
+                } else {
+                    entry(Some("danger"), timeline, true, &mut fail)
+                };
+                (visits, result)
+            };
+            let (size, done) = attempt(0);
+            assert!(done.is_ok() && size > 0);
+            for stop in 1..=size {
+                let (visits, status) = attempt(stop);
+                assert_eq!(visits, stop);
+                assert_eq!(status.unwrap_err().0, stop);
+            }
+        }
     }
 }

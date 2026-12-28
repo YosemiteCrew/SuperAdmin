@@ -618,6 +618,30 @@ interface NativeApi {
   memberUsesCode(isNull: boolean, isUndefined: boolean): boolean;
   memberJoinDate(invalid: boolean): { locale: string } | { fallback: string };
   organizationAvatarDimension(size: number, icon: boolean): number;
+  auditViewEntries(
+    timeline: boolean,
+    size: number,
+    custom: boolean,
+    create: typeof import('react').createElement,
+    fields: { message?: string; readonly rows: React.ReactElement[] }
+  ): React.ReactElement;
+  auditViewEntry(
+    severity: string | undefined,
+    timeline: boolean,
+    showTarget: boolean,
+    create: typeof import('react').createElement,
+    fields: {
+      id: string;
+      readonly iso: string;
+      readonly when: string;
+      readonly actor: string;
+      readonly severity: string;
+      readonly description: string;
+      readonly label: string;
+      readonly target: string;
+      readonly kind: string;
+    }
+  ): React.ReactElement;
   auditViewPage(
     state: {
       page: number;
@@ -2157,6 +2181,8 @@ export const {
   memberJoinDate,
   organizationAvatarDimension,
   auditViewPage,
+  auditViewEntries,
+  auditViewEntry,
   auditViewBanner,
   auditViewReasons,
   auditViewWording,

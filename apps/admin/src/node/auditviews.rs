@@ -36,19 +36,21 @@ fn audit_view_row(level: Option<String>, timeline: bool, show_target: bool) -> J
     Json(auditviews::row(level.as_deref(), timeline, show_target))
 }
 
-#[neon::export]
-fn audit_view_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+fn paint<'a, 'b>(
+    cx: &'b mut FunctionContext<'a>,
+    create: Handle<'a, JsFunction>,
+    fields: Handle<'a, JsObject>,
+    page: Option<(Handle<'a, JsObject>, Handle<'a, JsFunction>)>,
+) -> impl FnMut(
+    &'static str,
+    auditviews::Attributes<'_>,
+    Vec<Handle<'a, JsValue>>,
+) -> JsResult<'a, JsValue>
++ 'b {
     use auditviews::Attribute::*;
     use neon::types::extract::TryIntoJs;
-    let (Json(data), create, components, fields, href) = cx.args::<(
-        Json<auditviews::History>,
-        Handle<JsFunction>,
-        Handle<JsObject>,
-        Handle<JsObject>,
-        Handle<JsFunction>,
-    )>()?;
     let receiver = cx.undefined();
-    auditviews::history(data, |tag, attributes, children| {
+    move |tag, attributes, children| {
         let props = cx.empty_object();
         for &(name, ref attr) in attributes {
             let value = match attr {
@@ -56,8 +58,11 @@ fn audit_view_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
                 Flag(enabled) => cx.boolean(*enabled).upcast(),
                 Field(field) => fields.get_value(cx, *field)?,
                 Parts(values) => Json(values).try_into_js(cx)?.upcast(),
-                Destination(page) => {
-                    let number = cx.number(*page);
+                Destination(number) => {
+                    let Some((_, href)) = page else {
+                        return cx.throw_error("Unexpected page link");
+                    };
+                    let number = cx.number(*number);
                     href.call(cx, receiver, [number.upcast::<JsValue>()])?
                 }
             };
@@ -66,6 +71,9 @@ fn audit_view_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
         let component = match tag {
             "Text" => return props.get_value(cx, "children"),
             "Search" | "Calendar" | "Integrity" | "Export" | "Table" | "Link" => {
+                let Some((components, _)) = page else {
+                    return cx.throw_error("Unexpected page component");
+                };
                 components.get_value(cx, tag)?
             }
             _ => cx.string(tag).upcast(),
@@ -73,5 +81,41 @@ fn audit_view_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
         let mut args = vec![component, props.upcast()];
         args.extend(children);
         create.call(cx, receiver, args)
-    })
+    }
+}
+
+#[neon::export]
+fn audit_view_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let (Json(data), create, components, fields, href) = cx.args::<(
+        Json<auditviews::History>,
+        Handle<JsFunction>,
+        Handle<JsObject>,
+        Handle<JsObject>,
+        Handle<JsFunction>,
+    )>()?;
+    auditviews::history(data, paint(cx, create, fields, Some((components, href))))
+}
+
+#[neon::export]
+fn audit_view_entries<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let (timeline, size, custom, create, fields) =
+        cx.args::<(bool, f64, bool, Handle<JsFunction>, Handle<JsObject>)>()?;
+    auditviews::entries(timeline, size, custom, &mut paint(cx, create, fields, None))
+}
+
+#[neon::export]
+fn audit_view_entry<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let (level, timeline, show_target, create, fields) = cx.args::<(
+        Option<String>,
+        bool,
+        bool,
+        Handle<JsFunction>,
+        Handle<JsObject>,
+    )>()?;
+    auditviews::entry(
+        level.as_deref(),
+        timeline,
+        show_target,
+        &mut paint(cx, create, fields, None),
+    )
 }
