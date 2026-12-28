@@ -630,18 +630,7 @@ pub fn request_table<T, E>(
 }
 
 pub mod fields {
-    pub const TYPES: &[(&str, &str)] = &[
-        ("access", "Access"),
-        ("erasure", "Erasure"),
-        ("rectification", "Rectification"),
-        ("objection", "Objection"),
-    ];
-    pub const STATUSES: &[(&str, &str)] = &[
-        ("received", "Received"),
-        ("in_progress", "In progress"),
-        ("fulfilled", "Fulfilled"),
-        ("rejected", "Rejected"),
-    ];
+    pub use crate::caseload::{STATUSES, TYPES};
 
     #[derive(Copy, Clone)]
     pub enum RequestField {

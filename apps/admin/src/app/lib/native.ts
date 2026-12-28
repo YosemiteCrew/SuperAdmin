@@ -1227,17 +1227,11 @@ interface NativeApi {
   ): [LeadField, LeadField, LeadField, LeadField, LeadField, LeadField, LeadField];
   privacyConsent(event: { granted: boolean }): { className: string; children: string };
   prepareRequestCreation(
-    get: FormData['get'],
+    form: FormData,
     date: DateConstructor,
-    validate: (email: string) => boolean,
-    types: readonly RequestType[],
-    trim: (email: string) => string
+    validate: (email: string) => boolean
   ): RequestPlan<CreateDataRequestInput>;
-  prepareRequestUpdate(
-    get: FormData['get'],
-    actor: string,
-    statuses: readonly DataRequestStatus[]
-  ): RequestPlan<UpdateStatusInput>;
+  prepareRequestUpdate(form: FormData, actor: string): RequestPlan<UpdateStatusInput>;
   finishRequestWrite(
     operation: 'create' | 'update',
     written: boolean,

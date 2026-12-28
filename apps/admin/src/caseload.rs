@@ -8,6 +8,19 @@ pub enum Argument<T> {
 
 use Argument::{Null, Object, OpenStatuses, Value};
 
+pub const TYPES: &[(&str, &str)] = &[
+    ("access", "Access"),
+    ("erasure", "Erasure"),
+    ("rectification", "Rectification"),
+    ("objection", "Objection"),
+];
+pub const STATUSES: &[(&str, &str)] = &[
+    ("received", "Received"),
+    ("in_progress", "In progress"),
+    ("fulfilled", "Fulfilled"),
+    ("rejected", "Rejected"),
+];
+
 pub const OPEN: [&str; 2] = ["received", "in_progress"];
 
 pub fn create<T>(email: T, kind: T, notes: Option<T>, received: T, due: T) -> Argument<T> {

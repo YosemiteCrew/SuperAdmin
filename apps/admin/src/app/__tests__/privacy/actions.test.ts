@@ -78,6 +78,51 @@ describe('logDataRequestAction', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
+  it('uses the first value of each submitted field and keeps the selected request kind', async () => {
+    mockCreate.mockResolvedValue({ id: 'submitted' } as never);
+    const form = makeFormData({
+      subjectEmail: '\uFEFFfirst@example.test\u00A0',
+      type: 'objection',
+      notes: '  first note  ',
+      receivedOn: '2024-02-29',
+    });
+    for (const [key, value] of Object.entries({
+      subjectEmail: 'second@example.test',
+      type: 'access',
+      notes: 'later',
+      receivedOn: '2024-03-01',
+    }))
+      form.append(key, value);
+    const read = jest.spyOn(form, 'get');
+    await expect(logDataRequestAction(form)).resolves.toEqual({ ok: true });
+    expect(read.mock.calls).toEqual([['subjectEmail'], ['type'], ['notes'], ['receivedOn']]);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(mockCreate).toHaveBeenCalledWith({
+      subjectEmail: 'first@example.test',
+      type: 'objection',
+      notes: '  first note  ',
+      receivedAt: new Date('2024-02-29T00:00:00.000Z'),
+    });
+    expect(mockAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ targetId: 'submitted', targetLabel: 'objection' })
+    );
+  });
+
+  it('lists only the supported request kinds and rejects statuses in their place', async () => {
+    const form = makeFormData({
+      subjectEmail: 'subject@example.test',
+      type: 'received',
+      receivedOn: '2024-02-29',
+    });
+    await expect(logDataRequestAction(form)).resolves.toEqual({
+      ok: false,
+      error: 'type must be one of: access, erasure, rectification, objection',
+    });
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+    expect(mockRevalidate).not.toHaveBeenCalled();
+  });
+
   it('creates the request, audits it, and returns ok', async () => {
     mockCreate.mockResolvedValue({ id: 'dr_1', subjectEmail: 'a@b.com' } as never);
 
@@ -219,6 +264,42 @@ describe('updateDataRequestStatusAction', () => {
     );
     expect(result).toEqual({ ok: false, error: 'Unknown status' });
     expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it('reads the original version once and leaves both submitted statuses intact', async () => {
+    mockUpdate.mockResolvedValue({ ok: true });
+    const form = makeFormData({ id: 'pending', status: 'rejected', expectedStatus: 'in_progress' });
+    form.append('expectedStatus', 'fulfilled');
+    const read = jest.spyOn(form, 'get');
+    await expect(updateDataRequestStatusAction(form)).resolves.toEqual({ ok: true });
+    expect(read.mock.calls).toEqual([['id'], ['status'], ['expectedStatus']]);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledWith({
+      id: 'pending',
+      status: 'rejected',
+      expectedStatus: 'in_progress',
+      handledBy: 'admin_1',
+    });
+    expect(mockAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ targetId: 'pending', targetLabel: 'rejected' })
+    );
+  });
+
+  it('propagates a failed version read without writing, recording or refreshing', async () => {
+    const form = makeFormData({ id: 'pending', status: 'fulfilled', expectedStatus: 'received' });
+    const failure = new Error('version unavailable');
+    const read = jest
+      .spyOn(form, 'get')
+      .mockReturnValueOnce('pending')
+      .mockReturnValueOnce('fulfilled')
+      .mockImplementationOnce(() => {
+        throw failure;
+      });
+    await expect(updateDataRequestStatusAction(form)).rejects.toBe(failure);
+    expect(read.mock.calls).toEqual([['id'], ['status'], ['expectedStatus']]);
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+    expect(mockRevalidate).not.toHaveBeenCalled();
   });
 
   it('updates the status, audits it, and returns ok', async () => {

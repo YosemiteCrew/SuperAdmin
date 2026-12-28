@@ -38,7 +38,7 @@ fn next_utc_midnight_is_inclusive() {
 #[test]
 fn creation_prioritizes_email_then_type_then_date() {
     let types = ["access", "erasure", "rectification", "objection"].map(str::to_owned);
-    let check = |email, kind, date| validate_create(email, kind, &types, date);
+    let check = validate_create;
     assert_eq!(
         check(false, None, None),
         Err("A valid subject email is required".into())
@@ -59,7 +59,7 @@ fn creation_prioritizes_email_then_type_then_date() {
 #[test]
 fn update_requires_both_statuses_after_id() {
     let statuses = ["received", "in_progress", "fulfilled", "rejected"].map(str::to_owned);
-    let check = |id, status, expected| validate_update(id, status, expected, &statuses);
+    let check = validate_update;
     assert_eq!(check(false, None, None), Err("A request id is required"));
     for status in &statuses {
         assert_eq!(check(true, Some(status), None), Err("Unknown status"));

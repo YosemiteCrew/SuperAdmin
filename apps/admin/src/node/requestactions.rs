@@ -2,18 +2,10 @@ use crate::requestactions::{self as actions, Write};
 use neon::prelude::*;
 
 fn field<'a>(cx: &mut FunctionContext<'a>, key: &str) -> JsResult<'a, JsValue> {
-    let get = cx.argument::<JsFunction>(0)?;
-    let receiver = cx.undefined();
+    let form = cx.argument::<JsObject>(0)?;
+    let get = form.get::<JsFunction, _, _>(cx, "get")?;
     let name = cx.string(key);
-    get.call(cx, receiver, [name.upcast()])
-}
-
-fn choices(cx: &mut FunctionContext, index: usize) -> NeonResult<Vec<String>> {
-    cx.argument::<JsArray>(index)?
-        .to_vec(cx)?
-        .into_iter()
-        .map(|item| Ok(item.downcast_or_throw::<JsString, _>(cx)?.value(cx)))
-        .collect()
+    get.call(cx, form, [name.upcast()])
 }
 
 fn failure<'a>(cx: &mut FunctionContext<'a>, error: &str) -> JsResult<'a, JsObject> {
@@ -71,15 +63,15 @@ fn prepare_request_creation<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, Js
             .call(cx, receiver, [email])?
             .downcast_or_throw::<JsBoolean, _>(cx)?
             .value(cx);
-    let types = choices(cx, 3)?;
-    let date =
-        match actions::validate_create(valid, super::string(cx, kind).as_deref(), &types, received)
-        {
-            Ok(date) => date,
-            Err(message) => return failure(cx, &message),
-        };
-    let trim = cx.argument::<JsFunction>(4)?;
-    let address = trim.call(cx, receiver, [email])?;
+    let date = match actions::validate_create(valid, super::string(cx, kind).as_deref(), received) {
+        Ok(date) => date,
+        Err(message) => return failure(cx, &message),
+    };
+    let address = cx
+        .global::<JsFunction>("String")?
+        .get::<JsObject, _, _>(cx, "prototype")?
+        .get::<JsFunction, _, _>(cx, "trim")?
+        .call(cx, email, [])?;
     let input = cx.empty_object();
     input.set(cx, "subjectEmail", address)?;
     input.set(cx, "type", kind)?;
@@ -102,7 +94,6 @@ fn prepare_request_update<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsOb
     let status = field(cx, "status")?;
     let expected = field(cx, "expectedStatus")?;
     let actor = cx.argument::<JsValue>(1)?;
-    let statuses = choices(cx, 2)?;
     let has_id = id
         .downcast::<JsString, _>(cx)
         .is_ok_and(|id| id.size_utf16(cx) > 0);
@@ -110,7 +101,6 @@ fn prepare_request_update<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsOb
         has_id,
         super::string(cx, status).as_deref(),
         super::string(cx, expected).as_deref(),
-        &statuses,
     ) {
         return failure(cx, message);
     }

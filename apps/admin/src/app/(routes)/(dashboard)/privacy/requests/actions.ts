@@ -5,7 +5,6 @@ import { revalidatePath } from 'next/cache';
 import { requireSuperAdmin } from '@/app/config/backend';
 import { recordAuditEvent } from '@/app/features/audit/store';
 import { createDataRequest, updateDataRequestStatus } from '@/app/features/dataRequests/store';
-import { REQUEST_STATUSES, REQUEST_TYPES } from '@/app/features/dataRequests/types';
 import { isValidEmail } from '@/app/features/settings/email';
 import { finishRequestWrite, prepareRequestCreation, prepareRequestUpdate } from '@/app/lib/native';
 
@@ -13,13 +12,7 @@ export type ActionResult = { ok: true } | { ok: false; error: string };
 
 export async function logDataRequestAction(formData: FormData): Promise<ActionResult> {
   const { userId } = await requireSuperAdmin();
-  const plan = prepareRequestCreation(
-    (key) => formData.get(key),
-    Date,
-    isValidEmail,
-    REQUEST_TYPES,
-    (email) => email.trim()
-  );
+  const plan = prepareRequestCreation(formData, Date, isValidEmail);
   if (!plan.ok) return plan;
 
   const { type } = plan.input;
@@ -32,7 +25,7 @@ export async function logDataRequestAction(formData: FormData): Promise<ActionRe
 
 export async function updateDataRequestStatusAction(formData: FormData): Promise<ActionResult> {
   const { userId } = await requireSuperAdmin();
-  const plan = prepareRequestUpdate((key) => formData.get(key), userId, REQUEST_STATUSES);
+  const plan = prepareRequestUpdate(formData, userId);
   if (!plan.ok) return plan;
 
   const { id, status } = plan.input;
