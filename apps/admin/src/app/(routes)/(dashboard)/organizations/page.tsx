@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { createElement } from 'react';
 import { IoBusinessOutline, IoHourglassOutline } from 'react-icons/io5';
 
 import {
@@ -10,19 +11,11 @@ import {
 } from '@/app/config/apiEnvironment';
 import { requireSuperAdmin } from '@/app/config/backend';
 import { formatOrganizationDate } from '@/app/features/organizations/date';
-import {
-  type OrgFilter,
-  filterOrganizations,
-  organizationCounts,
-} from '@/app/features/organizations/filter';
+import { filterOrganizations, organizationCounts } from '@/app/features/organizations/filter';
 import { buildLoadErrorMessage, loadOrganizations } from '@/app/features/organizations/load';
 import type { SuperAdminOrganization } from '@/app/features/organizations/types';
 import { VERIFICATION_META, verificationState } from '@/app/features/organizations/verification';
-import {
-  organizationPageQuery,
-  organizationPageView,
-  type OrganizationNavigation,
-} from '@/app/lib/native';
+import { organizationPageQuery, organizationDirectory, organizationTable } from '@/app/lib/native';
 import type { SearchParam } from '@/app/lib/searchParams';
 
 import { EnvironmentTabs } from './EnvironmentTabs';
@@ -40,47 +33,6 @@ type SearchParams = {
   env?: SearchParam;
 };
 
-function FilterTabs({
-  tabs,
-  counts,
-}: Readonly<{
-  tabs: OrganizationNavigation['tabs'];
-  counts: Record<OrgFilter, number>;
-}>) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {tabs.map((tab) => {
-        const isActive = tab.active;
-        return (
-          <Link
-            key={tab.key}
-            href={`/organizations${tab.suffix}`}
-            aria-current={isActive ? 'page' : undefined}
-            className={
-              isActive
-                ? 'inline-flex h-9 items-center gap-[7px] rounded-full border border-[var(--btn)] bg-[var(--btn)] px-4 text-[13px] font-semibold text-[color:var(--btn-ink)]'
-                : 'inline-flex h-9 items-center gap-[7px] rounded-full border border-[var(--divider)] px-4 text-[13px] font-semibold text-[color:var(--ink-muted)] transition-colors hover:border-[var(--hairline-hover)] hover:bg-[var(--screen-2)]'
-            }
-          >
-            {tab.label}
-            {/* Weight, not opacity: see the same count on /approvals. This one
-                cleared AA at its dim (6.60 light, 4.93 dark on --btn), so the
-                change is about the construct rather than the arithmetic — an
-                alpha on the ink is a colour no scan in themeContrast can read,
-                and it is only survivable here because the pill ground happens
-                to be the highest-contrast one in the theme. */}
-            <span
-              className={`tabular-nums font-normal ${isActive ? 'text-[color:var(--btn-ink)]' : 'text-[color:var(--ink-faint)]'}`}
-            >
-              {counts[tab.key]}
-            </span>
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
-
 function VerificationBadge({ org }: Readonly<{ org: SuperAdminOrganization }>) {
   const meta = VERIFICATION_META[verificationState(org)];
   return (
@@ -89,33 +41,6 @@ function VerificationBadge({ org }: Readonly<{ org: SuperAdminOrganization }>) {
     >
       {meta.label}
     </span>
-  );
-}
-
-/**
- * `display` sets the headline in the serif face for short, editorial empty
- * copy. Long operational notes (a backend that can't be reached) read better as
- * body copy, so they opt out.
- */
-function EmptyState({ message, display = true }: Readonly<{ message: string; display?: boolean }>) {
-  return (
-    <div className="flex flex-col items-center gap-[10px] rounded-[18px] border border-dashed border-[var(--divider)] bg-[var(--screen)] px-10 py-[38px] text-center">
-      <span className="flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-[var(--nav-active-bg)] text-[color:var(--nav-active)]">
-        <IoBusinessOutline size={23} aria-hidden />
-      </span>
-      {display ? (
-        <span
-          className="text-[18px] tracking-[-0.01em] text-[color:var(--ink)]"
-          style={{ fontFamily: 'var(--font-serif-display)', fontWeight: 400 }}
-        >
-          {message}
-        </span>
-      ) : (
-        <span className="max-w-[520px] text-[13px] leading-[1.6] text-balance text-[color:var(--ink-muted)]">
-          {message}
-        </span>
-      )}
-    </div>
   );
 }
 
@@ -128,107 +53,32 @@ function OrganizationsTable({
   suffix: string;
   environment: ApiEnvironment;
 }>) {
-  return (
-    <section className="overflow-x-auto rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]">
-      <table className="min-w-[760px] border-collapse text-[13.5px]">
-        <thead>
-          <tr className="border-b border-[var(--hairline)] bg-[var(--screen-2)] text-left text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]">
-            <th className="px-5 py-3">Name</th>
-            <th className="px-5 py-3">Type</th>
-            <th className="px-5 py-3">Status</th>
-            <th className="px-5 py-3 text-right">Members</th>
-            <th className="px-5 py-3">Created</th>
-            <th className="px-5 py-3 text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((org) => (
-            <tr
-              key={org.id}
-              className="border-b border-[var(--hairline)] transition-colors last:border-b-0 hover:bg-[var(--screen-2)]/60"
-            >
-              <td className="px-5 py-4">
-                <span className="flex min-w-0 items-center gap-3">
-                  <OrganizationAvatar type={org.type} />
-                  <Link
-                    href={`/organizations/${org.id}${suffix}`}
-                    className="min-w-0 truncate font-bold text-[color:var(--ink)] hover:underline"
-                  >
-                    {org.name}
-                  </Link>
-                </span>
-              </td>
-              <td className="px-5 py-4 capitalize text-[color:var(--ink-muted)]">
-                {org.type.toLowerCase()}
-              </td>
-              <td className="px-5 py-4">
-                <VerificationBadge org={org} />
-              </td>
-              <td className="px-5 py-4 text-right tabular-nums text-[color:var(--ink-muted)]">
-                {org.memberCount}
-              </td>
-              <td className="px-5 py-4 text-[color:var(--ink-muted)]">
-                {formatOrganizationDate(org.createdAt)}
-              </td>
-              <td className="px-5 py-4">
-                <OrganizationRowActions
-                  organizationId={org.id}
-                  name={org.name}
-                  state={verificationState(org)}
-                  environment={environment}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  );
-}
-
-/** The awaiting-verification notice. Extracted from the page body for the same
- *  reason as RequestCard on the CRM page: the page keeps its cognitive
- *  complexity within the Sonar limit, and each piece reads on its own. */
-function PendingBanner({ pending, label }: Readonly<{ pending: number; label: string }>) {
-  return (
-    <div className="flex items-center gap-3 rounded-[14px] border border-[var(--warn-border)] bg-[var(--warn-bg)] px-[18px] py-3 text-[13.5px] text-[color:var(--warn-text)]">
-      <IoHourglassOutline size={17} className="flex-none" aria-hidden />
-      <span>
-        <span className="font-bold">
-          {pending} {label} awaiting verification
-        </span>
-        {/* Full opacity for the same reason as AuditIntegrityBanner: --warn-text
-            on --warn-bg is 4.87, and 80% takes it to 3.44. */}
-        <span>— verify to make them visible to pet parents.</span>
-      </span>
-    </div>
-  );
-}
-
-/** The name search. The hidden inputs carry the current filter, demo and
- *  environment through the GET so searching does not silently reset them. */
-function SearchForm({
-  navigation,
-  searchTerm,
-}: Readonly<{
-  navigation: OrganizationNavigation;
-  searchTerm: string;
-}>) {
-  const { activeFilter, demo, environment, keepStatus, keepEnvironment } = navigation;
-  return (
-    <form action="/organizations" method="get" className="flex items-center gap-2">
-      {keepStatus ? <input type="hidden" name="status" value={activeFilter} /> : null}
-      {demo ? <input type="hidden" name="demo" value="1" /> : null}
-      {keepEnvironment ? <input type="hidden" name="env" value={environment} /> : null}
-      <input
-        type="search"
-        name="search"
-        defaultValue={searchTerm}
-        placeholder="Search by name"
-        aria-label="Search organizations by name"
-        className="h-[38px] w-full rounded-xl border border-[var(--hairline)] bg-[var(--field-bg)] px-4 text-[13px] text-[color:var(--ink)] outline-none transition-colors placeholder:text-[color:var(--ink-faint)] focus:border-[var(--blue)] sm:w-[260px]"
-      />
-    </form>
+  return organizationTable(
+    createElement,
+    rows.map((org) => ({
+      avatar: <OrganizationAvatar type={org.type} />,
+      link: (
+        <Link
+          href={`/organizations/${org.id}${suffix}`}
+          className="min-w-0 truncate font-bold text-[color:var(--ink)] hover:underline"
+        >
+          {org.name}
+        </Link>
+      ),
+      kind: org.type.toLowerCase(),
+      badge: <VerificationBadge org={org} />,
+      members: org.memberCount,
+      created: formatOrganizationDate(org.createdAt),
+      actions: (
+        <OrganizationRowActions
+          organizationId={org.id}
+          name={org.name}
+          state={verificationState(org)}
+          environment={environment}
+        />
+      ),
+      key: org.id,
+    }))
   );
 }
 
@@ -251,59 +101,34 @@ export default async function OrganizationsPage({
 
   const counts = organizationCounts(organizations);
   const filtered = filterOrganizations(organizations, { state: activeFilter, search: searchTerm });
-  const view = organizationPageView(Boolean(loadError), organizations, counts, filtered);
-  const emptyMessage = view.failed
-    ? buildLoadErrorMessage(apiBaseUrl(environment), environment, loadErrorDetail)
-    : view.emptyMessage;
 
-  return (
-    <div className="flex flex-col gap-[22px]">
-      <header className="flex flex-col gap-[3px]">
-        <h1
-          className="flex items-baseline gap-3 text-[26px] tracking-[-0.015em] text-[color:var(--ink)]"
-          style={{ fontFamily: 'var(--font-serif-display)', fontWeight: 400 }}
-        >
-          Organizations
-          {view.countLabel === null ? null : (
-            <span className="text-[16px] italic text-[color:var(--ink-faint)]">
-              {organizations.length} {view.countLabel}
-            </span>
-          )}
-        </h1>
-        <p className="text-[13.5px] text-[color:var(--ink-muted)]">
-          Review and verify pet businesses before they become visible to pet parents.
-        </p>
-      </header>
-
-      {/* Sits above the empty/error branch on purpose: when one backend fails to
-          load, switching to the other is exactly what the reviewer needs next. */}
+  return organizationDirectory(createElement, Link, {
+    navigation,
+    counts,
+    matches: filtered.length,
+    error: loadError
+      ? buildLoadErrorMessage(apiBaseUrl(environment), environment, loadErrorDetail)
+      : null,
+    environments: (
       <EnvironmentTabs
         active={environment}
         hrefFor={(key) => `/organizations${navigation.environments[key]}`}
       />
-
-      {view.banner ? <PendingBanner pending={counts.pending} label={view.banner} /> : null}
-
-      {view.countLabel === null ? (
-        <EmptyState message={emptyMessage} display={!view.failed} />
-      ) : (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <FilterTabs tabs={navigation.tabs} counts={counts} />
-            <SearchForm navigation={navigation} searchTerm={searchTerm} />
-          </div>
-
-          {view.noMatch ? (
-            <EmptyState message={view.noMatch} />
-          ) : (
-            <OrganizationsTable
-              rows={filtered}
-              suffix={navigation.rowSuffix}
-              environment={environment}
-            />
-          )}
-        </div>
-      )}
-    </div>
-  );
+    ),
+    business: <IoBusinessOutline size={23} aria-hidden />,
+    hourglass: <IoHourglassOutline size={17} className="flex-none" aria-hidden />,
+    search: (
+      <input
+        type="search"
+        name="search"
+        defaultValue={searchTerm}
+        placeholder="Search by name"
+        aria-label="Search organizations by name"
+        className="h-[38px] w-full rounded-xl border border-[var(--hairline)] bg-[var(--field-bg)] px-4 text-[13px] text-[color:var(--ink)] outline-none transition-colors placeholder:text-[color:var(--ink-faint)] focus:border-[var(--blue)] sm:w-[260px]"
+      />
+    ),
+    table: (
+      <OrganizationsTable rows={filtered} suffix={navigation.rowSuffix} environment={environment} />
+    ),
+  });
 }

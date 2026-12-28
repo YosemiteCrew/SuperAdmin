@@ -2127,6 +2127,34 @@ interface NativeApi {
         targetType: 'organization';
         detail: string;
       };
+  organizationDirectory(
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    fields: {
+      navigation: OrganizationNavigation;
+      counts: Record<OrgFilter, number>;
+      matches: number;
+      error: string | null;
+      environments: React.ReactElement;
+      business: React.ReactElement;
+      hourglass: React.ReactElement;
+      search: React.ReactElement;
+      table: React.ReactElement;
+    }
+  ): React.ReactElement;
+  organizationTable(
+    create: typeof import('react').createElement,
+    rows: {
+      key: string;
+      avatar: React.ReactElement;
+      link: React.ReactElement;
+      kind: string;
+      badge: React.ReactElement;
+      members: number;
+      created: string;
+      actions: React.ReactElement;
+    }[]
+  ): React.ReactElement;
   organizationPageQuery(
     status: unknown,
     search: unknown,
@@ -2649,6 +2677,8 @@ export const {
   organizationId,
   organizationStatusPlan,
   prepareOrganizationNote,
+  organizationDirectory,
+  organizationTable,
   organizationPageQuery,
   organizationPageView,
   organizationFilter,

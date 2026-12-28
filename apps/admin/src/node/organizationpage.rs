@@ -164,3 +164,93 @@ fn filter_organizations<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArra
     }
     Ok(matches)
 }
+
+fn directory_tabs<'a>(
+    cx: &mut FunctionContext<'a>,
+    nav: Handle<'a, JsObject>,
+    counts: Handle<'a, JsObject>,
+) -> NeonResult<Vec<organizationpage::DirectoryTab<Handle<'a, JsValue>>>> {
+    let source = nav.get::<JsArray, _, _>(cx, "tabs")?;
+    (0..source.len(cx))
+        .map(|index| {
+            let tab = source.get::<JsObject, _, _>(cx, index)?;
+            let key = tab.get::<JsString, _, _>(cx, "key")?.value(cx);
+            Ok(organizationpage::DirectoryTab {
+                count: counts.get_value(cx, key.as_str())?,
+                active: tab.get::<JsBoolean, _, _>(cx, "active")?.value(cx),
+                suffix: tab.get::<JsString, _, _>(cx, "suffix")?.value(cx),
+                label: tab.get_value(cx, "label")?,
+                key,
+            })
+        })
+        .collect()
+}
+
+fn retained_filter(
+    cx: &mut FunctionContext,
+    nav: Handle<'_, JsObject>,
+    enabled: &str,
+    field: &str,
+) -> NeonResult<Option<String>> {
+    if !nav.get::<JsBoolean, _, _>(cx, enabled)?.value(cx) {
+        return Ok(None);
+    }
+    Ok(Some(nav.get::<JsString, _, _>(cx, field)?.value(cx)))
+}
+
+#[neon::export]
+fn organization_directory<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let create = cx.argument::<JsFunction>(0)?;
+    let link = cx.argument::<JsValue>(1)?;
+    let fields = cx.argument::<JsObject>(2)?;
+    let nav = fields.get::<JsObject, _, _>(cx, "navigation")?;
+    let counts = fields.get::<JsObject, _, _>(cx, "counts")?;
+    let error = fields.get_value(cx, "error")?;
+    let page = organizationpage::Directory {
+        total: counts.get::<JsNumber, _, _>(cx, "all")?.value(cx) as usize,
+        pending: counts.get::<JsNumber, _, _>(cx, "pending")?.value(cx) as usize,
+        matches: fields.get::<JsNumber, _, _>(cx, "matches")?.value(cx) as usize,
+        error: (!error.is_a::<JsNull, _>(cx)).then_some(error),
+        environments: fields.get_value(cx, "environments")?,
+        hourglass: fields.get_value(cx, "hourglass")?,
+        business: fields.get_value(cx, "business")?,
+        tabs: directory_tabs(cx, nav, counts)?,
+        status: retained_filter(cx, nav, "keepStatus", "activeFilter")?,
+        demo: nav.get::<JsBoolean, _, _>(cx, "demo")?.value(cx),
+        environment: retained_filter(cx, nav, "keepEnvironment", "environment")?,
+        search: fields.get_value(cx, "search")?,
+        table: fields.get_value(cx, "table")?,
+    };
+    organizationpage::directory(page, |tag, props, children| {
+        let element = match tag {
+            "Text" => return Json(props).try_into_js(cx),
+            "Link" => link,
+            _ => cx.string(tag).upcast(),
+        };
+        super::views::render(cx, create, element, props, None, children)
+    })
+}
+
+#[neon::export]
+fn organization_table<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let create = cx.argument::<JsFunction>(0)?;
+    let rows = cx.argument::<JsArray>(1)?;
+    let mut list = Vec::new();
+    for index in 0..rows.len(cx) {
+        let row = rows.get::<JsObject, _, _>(cx, index)?;
+        list.push(organizationpage::BusinessLine {
+            key: row.get_value(cx, "key")?,
+            avatar: row.get_value(cx, "avatar")?,
+            link: row.get_value(cx, "link")?,
+            kind: row.get_value(cx, "kind")?,
+            badge: row.get_value(cx, "badge")?,
+            members: row.get_value(cx, "members")?,
+            created: row.get_value(cx, "created")?,
+            actions: row.get_value(cx, "actions")?,
+        });
+    }
+    organizationpage::table(list, |tag, props, key, children| {
+        let element = cx.string(tag).upcast();
+        super::views::render(cx, create, element, props, key, children)
+    })
+}
