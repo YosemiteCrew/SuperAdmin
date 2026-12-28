@@ -1,9 +1,9 @@
 use serde_json::{Value, json};
 use std::{
     env, fs,
-    io::Write,
+    io::{Seek, Write},
     path::PathBuf,
-    process::{self, Command, Output, Stdio},
+    process::{self, Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
@@ -28,20 +28,19 @@ fn check(names: &[&str], files: Vec<Value>) -> Output {
         write!(list, "{}\0", root().join(name).display()).unwrap();
     }
     drop(list);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    let report_path = path.with_extension("json");
+    let mut report = fs::File::create_new(&report_path).unwrap();
+    serde_json::to_writer(&mut report, &json!({"data":[{"files":files}]})).unwrap();
+    report.rewind().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .current_dir(root())
         .arg("service-report")
         .arg(&path)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let report = json!({"data":[{"files":files}]});
-    serde_json::to_writer(child.stdin.take().unwrap(), &report).unwrap();
-    let output = child.wait_with_output().unwrap();
+        .stdin(report)
+        .output();
+    fs::remove_file(report_path).unwrap();
     fs::remove_file(path).unwrap();
-    output
+    output.unwrap()
 }
 
 fn rejected(names: &[&str], files: Vec<Value>) -> String {
@@ -112,4 +111,10 @@ fn counts_and_reported_percentages_must_each_be_valid() {
         let error = rejected(&[LIB], vec![bad]);
         assert!(error.contains(r#""src/lib.rs" regions"#), "{error}");
     }
+}
+
+#[test]
+fn rejects_duplicate_inputs_before_reading_large_reports() {
+    let report = vec![file(LIB); 4096];
+    assert!(rejected(&[LIB, LIB], report).contains("Invalid source inventory"));
 }
