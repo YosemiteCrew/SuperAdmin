@@ -663,87 +663,182 @@ fn row_deadline<'a>(
     }))
 }
 
+struct RequestList<'a> {
+    create: Handle<'a, JsFunction>,
+    concat: Handle<'a, JsFunction>,
+    link: Val<'a>,
+    log: Val<'a>,
+    status: Val<'a>,
+}
+
+impl<'a> RequestList<'a> {
+    fn element(
+        &self,
+        cx: &mut FunctionContext<'a>,
+        component: Val<'a>,
+        props: &[Prop<Val<'a>>],
+        children: Vec<Val<'a>>,
+    ) -> JsResult<'a, JsValue> {
+        let attributes = cx.empty_object();
+        for &prop in props {
+            let (key, value) = match prop {
+                Prop::Bound(key, value) => (key, value),
+                Prop::Text(key, value) => (key, cx.string(value).upcast()),
+                Prop::Required => ("required", cx.boolean(true).upcast()),
+            };
+            attributes.set(cx, key, value)?;
+        }
+        let receiver = cx.undefined();
+        let mut args = vec![component, attributes.upcast()];
+        args.extend(children);
+        self.create.call(cx, receiver, args)
+    }
+
+    fn key(
+        &self,
+        cx: &mut FunctionContext<'a>,
+        id: Val<'a>,
+        kind: Val<'a>,
+    ) -> JsResult<'a, JsValue> {
+        let start = cx.string("");
+        let colon = cx.string(":").upcast();
+        self.concat.call(cx, start, [id, colon, kind])
+    }
+
+    fn log_form(
+        &self,
+        cx: &mut FunctionContext<'a>,
+        prefill: Val<'a>,
+        latest: Val<'a>,
+    ) -> JsResult<'a, JsValue> {
+        let read = |cx: &mut FunctionContext<'a>, name: &str| -> JsResult<'a, JsValue> {
+            if prefill.is_a::<JsNull, _>(cx) || prefill.is_a::<JsUndefined, _>(cx) {
+                return Ok(cx.undefined().upcast());
+            }
+            prefill
+                .downcast_or_throw::<JsObject, _>(cx)?
+                .get_value(cx, name)
+        };
+        let email = read(cx, "subjectEmail")?;
+        let kind = read(cx, "type")?;
+        let children = fields::intake(email, kind, latest, &mut |tag, props, children| {
+            let target = cx.string(tag).upcast();
+            self.element(cx, target, props, children)
+        })?;
+        let part = |cx: &mut FunctionContext<'a>, name| {
+            let value = read(cx, name)?;
+            NeonResult::Ok(
+                if value.is_a::<JsNull, _>(cx) || value.is_a::<JsUndefined, _>(cx) {
+                    cx.string("").upcast()
+                } else {
+                    value
+                },
+            )
+        };
+        let filled = read(cx, "subjectEmail")?;
+        let filled = truthy(cx, filled)?;
+        let subject = part(cx, "subjectEmail")?;
+        let kind = part(cx, "type")?;
+        let key = self.key(cx, subject, kind)?;
+        let props = [
+            Prop::Bound("key", key),
+            Prop::Bound("prefilled", cx.boolean(filled).upcast()),
+        ];
+        self.element(cx, self.log, &props, children.into())
+    }
+
+    fn update(
+        &self,
+        cx: &mut FunctionContext<'a>,
+        row: Handle<'a, JsObject>,
+    ) -> JsResult<'a, JsValue> {
+        let id = row.get_value(cx, "id")?;
+        let status = row.get_value(cx, "status")?;
+        let prefix = cx.string("status-");
+        let select_id = self.concat.call(cx, prefix, [id])?;
+        let label = [
+            cx.string("Status for ").upcast(),
+            row.get_value(cx, "subjectEmail")?,
+        ];
+        let children =
+            fields::update(id, status, select_id, label, &mut |tag, props, children| {
+                let target = cx.string(tag).upcast();
+                self.element(cx, target, props, children)
+            })?;
+        let id = row.get_value(cx, "id")?;
+        let status = row.get_value(cx, "status")?;
+        let key = self.key(cx, id, status)?;
+        self.element(cx, self.status, &[Prop::Bound("key", key)], children.into())
+    }
+
+    fn row(
+        &self,
+        cx: &mut FunctionContext<'a>,
+        row: Handle<'a, JsObject>,
+    ) -> NeonResult<(privacypages::RequestRow<Val<'a>>, Val<'a>)> {
+        let id = row.get_value(cx, "id")?;
+        let route = cx.string("/privacy/requests/");
+        let target = row.get_value(cx, "id")?;
+        let href = self.concat.call(cx, route, [target])?;
+        let email = row.get_value(cx, "subjectEmail")?;
+        let props = [
+            Prop::Bound("href", href),
+            Prop::Text("className", "hover:underline"),
+        ];
+        let subject = self.element(cx, self.link, &props, vec![email])?;
+        let kind = row.get_value(cx, "type")?;
+        let received = row.get_value(cx, "received")?;
+        let deadline = row.get_value(cx, "deadline")?;
+        let status = row.get::<JsString, _, _>(cx, "status")?.value(cx);
+        let raw = row.get::<JsString, _, _>(cx, "status")?.value(cx);
+        let label = match RequestField::Status.label(&raw) {
+            Some(text) => cx.string(text).upcast(),
+            None => cx.undefined().upcast(),
+        };
+        let control = self.update(cx, row)?;
+        Ok((
+            privacypages::RequestRow {
+                id,
+                subject,
+                kind,
+                received,
+                deadline: None,
+                status,
+                label,
+                control,
+            },
+            deadline,
+        ))
+    }
+}
+
 #[neon::export]
 fn privacy_request_table<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
-    let form = cx.argument::<JsValue>(0)?;
-    let source = cx.argument::<JsArray>(1)?;
-    let create = cx.argument::<JsFunction>(2)?;
+    let source = cx.argument::<JsArray>(0)?;
+    let latest = cx.argument::<JsString>(1)?.upcast();
+    let prefill = cx.argument::<JsValue>(2)?;
+    let components = cx.argument::<JsObject>(3)?;
+    let table = RequestList {
+        create: components.get(cx, "createElement")?,
+        concat: string_concat(cx)?,
+        link: components.get_value(cx, "Link")?,
+        log: components.get_value(cx, "LogForm")?,
+        status: components.get_value(cx, "StatusControl")?,
+    };
+    let form = table.log_form(cx, prefill, latest)?;
     let mut rows = Vec::new();
+    let mut deadlines = Vec::new();
     for index in 0..source.len(cx) {
-        let row = source.get::<JsObject, _, _>(cx, index)?;
-        let deadline = row.get_value(cx, "deadline")?;
-        rows.push(privacypages::RequestRow {
-            id: row.get_value(cx, "id")?,
-            subject: row.get_value(cx, "subject")?,
-            kind: row.get_value(cx, "type")?,
-            received: row.get_value(cx, "received")?,
-            deadline: row_deadline(cx, deadline)?,
-            status: row.get::<JsString, _, _>(cx, "status")?.value(cx),
-            label: row.get_value(cx, "label")?,
-            control: row.get_value(cx, "control")?,
-        });
+        let source_row = source.get::<JsObject, _, _>(cx, index)?;
+        let (row, deadline) = table.row(cx, source_row)?;
+        rows.push(row);
+        deadlines.push(deadline);
+    }
+    // Prepare every row before reading the day counts for the badges.
+    for (row, deadline) in rows.iter_mut().zip(deadlines) {
+        row.deadline = row_deadline(cx, deadline)?;
     }
     privacypages::request_table(form, rows, |tag, props, key, children| {
-        draw_history(cx, create, tag, props, key, children)
+        draw_history(cx, table.create, tag, props, key, children)
     })
-}
-
-fn form_element<'a>(
-    cx: &mut FunctionContext<'a>,
-    create: Handle<'a, JsFunction>,
-    tag: &str,
-    props: &[Prop<Val<'a>>],
-    children: Vec<Val<'a>>,
-) -> JsResult<'a, JsValue> {
-    let attributes = cx.empty_object();
-    for &prop in props {
-        let (key, value) = match prop {
-            Prop::Bound(key, value) => (key, value),
-            Prop::Text(key, value) => (key, cx.string(value).upcast()),
-            Prop::Required => ("required", cx.boolean(true).upcast()),
-        };
-        attributes.set(cx, key, value)?;
-    }
-    let receiver = cx.undefined();
-    let mut args: Vec<Val<'a>> = vec![cx.string(tag).upcast(), attributes.upcast()];
-    args.extend(children);
-    create.call(cx, receiver, args)
-}
-
-fn field_set<'a>(cx: &mut FunctionContext<'a>, fields: [Val<'a>; 4]) -> JsResult<'a, JsArray> {
-    let result = JsArray::new(cx, fields.len());
-    for (index, field) in fields.into_iter().enumerate() {
-        result.set(cx, index as u32, field)?;
-    }
-    Ok(result)
-}
-
-#[neon::export]
-fn privacy_log_fields<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray> {
-    let email = cx.argument::<JsValue>(0)?;
-    let kind = cx.argument::<JsValue>(1)?;
-    let latest = cx.argument::<JsString>(2)?.upcast();
-    let create = cx.argument::<JsFunction>(3)?;
-    let values = fields::intake(email, kind, latest, &mut |tag, props, children| {
-        form_element(cx, create, tag, props, children)
-    })?;
-    field_set(cx, values)
-}
-
-#[neon::export]
-fn privacy_update_fields<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray> {
-    let request = cx.argument::<JsObject>(0)?;
-    let create = cx.argument::<JsFunction>(1)?;
-    let id = request.get_value(cx, "id")?;
-    let status = request.get_value(cx, "status")?;
-    let prefix = cx.string("status-");
-    let select_id = string_concat(cx)?.call(cx, prefix, [id])?;
-    let label = [
-        cx.string("Status for ").upcast(),
-        request.get_value(cx, "subjectEmail")?,
-    ];
-    let values = fields::update(id, status, select_id, label, &mut |tag, props, children| {
-        form_element(cx, create, tag, props, children)
-    })?;
-    field_set(cx, values)
 }

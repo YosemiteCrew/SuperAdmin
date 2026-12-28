@@ -137,13 +137,6 @@ type InvitationRow = NewInvitation & {
   revokedBy: string | null;
   revokedAt: Date | null;
 };
-type RequestFields = readonly [
-  React.ReactElement,
-  React.ReactElement,
-  React.ReactElement,
-  React.ReactElement,
-];
-
 type InvitationOrder = [{ createdAt: 'desc' }, { id: 'desc' }];
 type PendingInvitation = { usedAt: null; revokedAt: null; expiresAt: { gt: Date } };
 
@@ -1152,24 +1145,16 @@ interface NativeApi {
   ): { request: T; email: string };
   privacyCanErase(type: string): boolean;
   privacyRequestRow(request: DataRequest, now: number): RequestRow;
-  privacyLogFields(
-    email: string | undefined,
-    kind: RequestType | undefined,
-    maxReceivedOn: string,
-    create: typeof import('react').createElement
-  ): RequestFields;
-  privacyUpdateFields(
-    request: Pick<RequestRow, 'id' | 'status' | 'subjectEmail'>,
-    create: typeof import('react').createElement
-  ): RequestFields;
   privacyRequestTable(
-    form: React.ReactElement,
-    rows: readonly (Pick<RequestRow, 'id' | 'type' | 'received' | 'deadline' | 'status'> & {
-      subject: React.ReactElement;
-      label: string;
-      control: React.ReactElement;
-    })[],
-    create: typeof import('react').createElement
+    rows: readonly RequestRow[],
+    maxReceivedOn: string,
+    prefill: DataRequestPrefill | undefined,
+    components: {
+      createElement: typeof import('react').createElement;
+      Link: typeof import('next/link').default;
+      LogForm: typeof import('@/app/(routes)/(dashboard)/privacy/requests/RequestControls').LogForm;
+      StatusControl: typeof import('@/app/(routes)/(dashboard)/privacy/requests/RequestControls').StatusControl;
+    }
   ): React.ReactElement;
   privacyReceivedLimit(nowMs: number): string;
   privacyDeadline(status: DataRequestStatus, now: number, dueAt: Date): RequestDeadline;
@@ -2197,8 +2182,6 @@ export const {
   privacySubject,
   privacyCanErase,
   privacyRequestRow,
-  privacyLogFields,
-  privacyUpdateFields,
   privacyRequestTable,
   privacyReceivedLimit,
   privacyDeadline,

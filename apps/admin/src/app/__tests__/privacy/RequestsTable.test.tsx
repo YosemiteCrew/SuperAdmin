@@ -11,6 +11,10 @@ jest.mock('@/app/(routes)/(dashboard)/privacy/requests/actions', () => ({
   updateDataRequestStatusAction: jest.fn(),
 }));
 
+import {
+  RequestList,
+  type RequestRow,
+} from '@/app/(routes)/(dashboard)/privacy/requests/RequestList';
 import { RequestsTable } from '@/app/(routes)/(dashboard)/privacy/requests/RequestsTable';
 import {
   logDataRequestAction,
@@ -101,6 +105,35 @@ describe('RequestsTable', () => {
     expect(seen).toEqual(['status', 'id', 'subjectEmail', 'type', 'receivedAt', 'dueAt']);
     expect(readTime).not.toHaveBeenCalled();
     expect(list.props.requests[0]).toMatchObject({ status: 'rejected', deadline: null });
+  });
+
+  it('finishes reading the queue before calculating badges and recovers after an error', () => {
+    const row: RequestRow = RequestsTable({ requests: [makeRequest()], nowMs: NOW_MS }).props
+      .requests[0];
+    const readDays = jest.fn(() => 3);
+    const first: RequestRow = {
+      ...row,
+      deadline: {
+        get days() {
+          return readDays();
+        },
+        tone: 'soon',
+      },
+    };
+    const failure = new Error('Second request unavailable');
+    const second = {
+      ...row,
+      get id(): string {
+        throw failure;
+      },
+    };
+    const maxReceivedOn = '2026-07-05';
+    expect(() => RequestList({ requests: [first, second], maxReceivedOn })).toThrow(failure);
+    expect(readDays).not.toHaveBeenCalled();
+
+    render(RequestList({ requests: [first], maxReceivedOn }));
+    expect(readDays).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Due in 3 days')).toBeInTheDocument();
   });
 
   it('stops at a failed calendar display and recovers for the next subject', () => {
@@ -490,6 +523,49 @@ describe('RequestsTable', () => {
     });
   });
 
+  it('keeps links, badges and unsaved controls distinct for requests from the same address', () => {
+    const subjectEmail = 'same@example.test';
+    const first = makeRequest({ id: 'row:α', subjectEmail, status: 'received' });
+    const second = makeRequest({ id: 'row:β', subjectEmail, status: 'in_progress' });
+    const list = (requests: DataRequest[]) => <RequestsTable requests={requests} nowMs={NOW_MS} />;
+    const { rerender } = render(list([first, second]));
+    const links = () => screen.getAllByRole('link', { name: subjectEmail });
+    const selects = () => screen.getAllByLabelText<HTMLSelectElement>(`Status for ${subjectEmail}`);
+    expect(links().map((link) => link.getAttribute('href'))).toEqual([
+      '/privacy/requests/row:α',
+      '/privacy/requests/row:β',
+    ]);
+    const [left, right] = selects();
+    fireEvent.change(left, { target: { value: 'fulfilled' } });
+    fireEvent.change(right, { target: { value: 'rejected' } });
+    rerender(list([{ ...second, status: 'fulfilled' }, first]));
+    const [changed, pending] = selects();
+    expect(changed).not.toBe(right);
+    expect(changed).toHaveValue('fulfilled');
+    expect(pending).toBe(left);
+    expect(pending).toHaveValue('fulfilled');
+    const [renewedLink, originalLink] = links();
+    expect(renewedLink).toHaveAttribute('href', '/privacy/requests/row:β');
+    expect(originalLink).toHaveAttribute('href', '/privacy/requests/row:α');
+    expect(renewedLink.closest('tr')?.querySelector('td:nth-child(5)')).toHaveTextContent(
+      'Fulfilled'
+    );
+    expect(originalLink.closest('tr')?.querySelector('td:nth-child(5)')).toHaveTextContent(
+      'Received'
+    );
+    expect(Object.fromEntries(new FormData(changed.form ?? undefined))).toEqual({
+      id: second.id,
+      expectedStatus: 'fulfilled',
+      status: 'fulfilled',
+    });
+    expect(Object.fromEntries(new FormData(pending.form ?? undefined))).toEqual({
+      id: first.id,
+      expectedStatus: 'received',
+      status: 'fulfilled',
+    });
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it('renders the current status badge for a row', () => {
     render(<RequestsTable requests={[makeRequest({ status: 'in_progress' })]} nowMs={NOW_MS} />);
     // "In progress" also appears as a <select> option, so match the badge span.
@@ -542,6 +618,20 @@ describe('RequestsTable prefill', () => {
     );
 
     expect(screen.getByLabelText(/Received on/i)).toHaveValue('');
+  });
+
+  it('checks for a prefill notice before resolving the next form identity', () => {
+    const addresses = ['first@example.test', '', 'next@example.test'];
+    const prefill = {
+      type: 'access' as const,
+      get subjectEmail() {
+        return addresses.shift() ?? '';
+      },
+    };
+    render(RequestList({ requests: [], prefill, maxReceivedOn: '2026-07-05' }));
+    expect(screen.getByLabelText('Subject email')).toHaveValue('first@example.test');
+    expect(screen.queryByText(/Filled in from a contact request/i)).not.toBeInTheDocument();
+    expect(addresses).toHaveLength(0);
   });
 
   it('says where the prefilled values came from', () => {
