@@ -1,10 +1,16 @@
+use crate::{Database, LicenseAccess, Settings};
 use axum::{
     Json,
-    http::header,
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
+use serde_json::{Value, json};
 use std::time::SystemTime;
+use superadmin::{
+    deadlines::epoch_millis,
+    directory::{self, Failure, Listing},
+};
 
 const ELIGIBLE: &str = r#"SELECT DISTINCT "orgId"
 FROM "superadmin"."APLicenseToken"
@@ -61,11 +67,212 @@ pub(crate) async fn read<E>(
     Ok(ClinicDirectory { clinics })
 }
 
+type Reply = Result<Response, DirectoryUnavailable>;
+
+fn failure(Failure(status, message): Failure) -> Reply {
+    let code = StatusCode::from_u16(status).map_err(|_| DirectoryUnavailable)?;
+    Ok((code, Json(json!({"error":message}))).into_response())
+}
+
+fn listing(body: &Value, domain: &str) -> Result<Option<Listing>, Failure> {
+    match body.get("listed").and_then(Value::as_bool) {
+        Some(false) => return Ok(None),
+        None => return Err(directory::INVALID_LISTED),
+        Some(true) => {}
+    }
+    let field = |key: &str| {
+        body[key]
+            .as_str()
+            .unwrap_or_default()
+            .encode_utf16()
+            .collect()
+    };
+    let expected = domain.to_lowercase();
+    directory::listing(
+        &mut (),
+        field("orgName"),
+        field("handle"),
+        field("actorUri"),
+        |_, units| {
+            Ok::<_, Failure>(String::from_utf16(units).is_ok_and(|s| s.to_lowercase() == expected))
+        },
+        |_, units| {
+            let parsed = String::from_utf16(units)
+                .ok()
+                .and_then(|s| url::Url::parse(&s).ok());
+            Ok(parsed.map(|url| {
+                (
+                    format!("{}:", url.scheme()),
+                    url.host_str().unwrap_or_default().encode_utf16().collect(),
+                )
+            }))
+        },
+    )?
+    .map(Some)
+}
+
+impl Settings {
+    pub async fn read_clinics(
+        &self,
+        db: &Database,
+        authorization: Option<&str>,
+        clock: impl Fn() -> SystemTime,
+    ) -> Reply {
+        let now = epoch_millis(clock()).ok_or(DirectoryUnavailable)?;
+        match self
+            .authenticate_license(db, authorization, now)
+            .await
+            .map_err(|_| DirectoryUnavailable)?
+        {
+            LicenseAccess::Denied { status, error } => failure(Failure(status, error)),
+            LicenseAccess::Active { .. } => Ok(db.clinic_directory(clock()).await?.into_response()),
+        }
+    }
+
+    pub async fn update_clinic(
+        &self,
+        db: &Database,
+        authorization: Option<&str>,
+        now_ms: i64,
+        read: impl AsyncFnOnce() -> Option<Value>,
+        create_id: impl FnOnce() -> String,
+    ) -> Reply {
+        let (org, domain) = match self
+            .authenticate_license(db, authorization, now_ms)
+            .await
+            .map_err(|_| DirectoryUnavailable)?
+        {
+            LicenseAccess::Denied { status, error } => return failure(Failure(status, error)),
+            LicenseAccess::Active {
+                org_id,
+                instance_domain,
+            } => (org_id, instance_domain),
+        };
+        let Some(body) = read().await else {
+            return failure(directory::INVALID_JSON);
+        };
+        if body.is_null() {
+            return Err(DirectoryUnavailable);
+        }
+        let result = match listing(&body, &domain) {
+            Err(error) => return failure(error),
+            Ok(None) => db.hide_clinic(&org).await?,
+            Ok(Some(entry)) => db.publish_clinic(&org, &domain, entry, create_id).await?,
+        };
+        Ok(result.into_response())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::{body::to_bytes, http::StatusCode};
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[tokio::test]
+    async fn denied_requests_do_not_read_the_directory_or_consume_the_body() {
+        let db = Database::closed_pool();
+        let settings = Settings::new("test".into(), None, false, false, None);
+        let reads = std::cell::Cell::new(0);
+        let response = settings
+            .read_clinics(&db, None, || {
+                reads.set(reads.get() + 1);
+                UNIX_EPOCH
+            })
+            .await
+            .unwrap();
+        assert_eq!(reads.get(), 1);
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(!response.headers().contains_key(header::CACHE_CONTROL));
+        let body = to_bytes(response.into_body(), 256).await.unwrap();
+        assert_eq!(&body[..], br#"{"error":"AP signing not configured"}"#);
+
+        let settings = settings.with_signing_key("invalid", None);
+        let consumed = std::cell::Cell::new(false);
+        let response = settings
+            .update_clinic(
+                &db,
+                Some("Bearer a.b.c"),
+                0,
+                async || {
+                    consumed.set(true);
+                    None
+                },
+                || panic!("unexpected identifier"),
+            )
+            .await
+            .unwrap();
+        assert!(!consumed.get());
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let body = to_bytes(response.into_body(), 256).await.unwrap();
+        assert_eq!(&body[..], br#"{"error":"Unauthorized"}"#);
+    }
+
+    #[test]
+    fn only_a_boolean_decides_whether_to_list() {
+        for body in [
+            json!({"listed":1}),
+            json!({"listed":"false"}),
+            json!([]),
+            json!({}),
+        ] {
+            assert_eq!(
+                listing(&body, "clinic.invalid"),
+                Err(directory::INVALID_LISTED)
+            );
+        }
+        assert_eq!(
+            listing(&json!({"listed":false,"actorUri":false}), "clinic.invalid"),
+            Ok(None)
+        );
+        assert_eq!(
+            listing(&json!({"listed":true,"orgName":42}), "clinic.invalid"),
+            Err(Failure(400, "`orgName` is required to list"))
+        );
+    }
+
+    #[test]
+    fn listing_checks_both_domains_and_retains_the_original_cleaned_fields() {
+        let mut body = json!({
+            "listed":true,
+            "orgName":"\u{feff} 東京 \n🐾  ",
+            "handle":" @North@CLINIC.invalid ",
+            "actorUri":" HTTPS://Clinic.invalid:443/北?x=1 "
+        });
+        let domain = "Clinic.INVALID";
+        let result = listing(&body, domain).unwrap().unwrap();
+        assert_eq!(String::from_utf16(&result.name).unwrap(), "東京 🐾");
+        assert_eq!(
+            String::from_utf16(&result.handle).unwrap(),
+            "@North@CLINIC.invalid"
+        );
+        assert_eq!(
+            String::from_utf16(&result.uri).unwrap(),
+            "HTTPS://Clinic.invalid:443/北?x=1"
+        );
+        for (uri, expected) in [
+            ("nonsense", Failure(400, "`actorUri` is not a valid URL")),
+            (
+                "http://clinic.invalid/",
+                Failure(400, "`actorUri` must be https"),
+            ),
+            (
+                "https://other.invalid/",
+                Failure(403, "`actorUri` must be hosted on this instance domain"),
+            ),
+        ] {
+            body["actorUri"] = json!(uri);
+            assert_eq!(listing(&body, domain), Err(expected));
+        }
+        body["handle"] = json!("@North@other.invalid");
+        assert_eq!(
+            listing(&body, domain),
+            Err(Failure(
+                403,
+                "`handle` must name an account on this instance domain"
+            ))
+        );
+    }
 
     fn clinic(name: &str) -> Clinic {
         Clinic {

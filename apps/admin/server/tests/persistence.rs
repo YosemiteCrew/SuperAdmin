@@ -826,12 +826,110 @@ async fn public_entries(db: &Database) {
     );
 }
 
+async fn directory_reply(response: axum::response::Response, status: u16) -> serde_json::Value {
+    assert_eq!(response.status().as_u16(), status);
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+async fn licensed_directory(db: &Database) {
+    use serde_json::json;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let now = 946_684_800_000;
+    let mut row = sample_license("fixture-2", now);
+    row.org_id = "north";
+    row.instance_domain = "clinic.invalid";
+    row.expires_at = now + 1_000;
+    let (settings, value) = signed_sample(row);
+    let header = Some(value.as_str());
+    let unused = || panic!("unexpected identifier");
+    let invalid = settings
+        .update_clinic(db, header, now, async || None, unused)
+        .await
+        .unwrap();
+    assert_eq!(
+        directory_reply(invalid, 400).await,
+        json!({"error":"Invalid JSON body"})
+    );
+    assert!(
+        settings
+            .update_clinic(db, header, now, async || Some(json!(null)), unused)
+            .await
+            .is_err()
+    );
+    let invalid = settings
+        .update_clinic(db, header, now, async || Some(json!({"listed":1})), unused)
+        .await
+        .unwrap();
+    assert_eq!(
+        directory_reply(invalid, 400).await,
+        json!({"error":"`listed` must be a boolean"})
+    );
+
+    let show = json!({"listed":true,"actorUri":"https://clinic.invalid/north","orgName":" North 🎉 ","handle":"@north@clinic.invalid"});
+    let updated = settings
+        .update_clinic(db, header, now, async || Some(show), || "new-north".into())
+        .await
+        .unwrap();
+    assert_eq!(directory_reply(updated, 200).await, json!({"listed":true}));
+    let clock = std::cell::Cell::new(0);
+    let result = settings
+        .read_clinics(db, header, || {
+            let elapsed = clock.get();
+            clock.set(elapsed + 1);
+            UNIX_EPOCH + Duration::from_millis(now as u64 + elapsed)
+        })
+        .await
+        .unwrap();
+    assert_eq!(clock.get(), 2);
+    assert_eq!(result.headers()["cache-control"], "private, max-age=60");
+    assert_eq!(
+        directory_reply(result, 200).await,
+        json!({"clinics":[{
+            "orgName":"North 🎉","handle":"@north@clinic.invalid","instanceHost":"clinic.invalid","actorUri":"https://clinic.invalid/north"
+        }]})
+    );
+    let hidden = settings
+        .update_clinic(
+            db,
+            header,
+            now,
+            async || Some(json!({"listed":false})),
+            unused,
+        )
+        .await
+        .unwrap();
+    assert_eq!(directory_reply(hidden, 200).await, json!({"listed":false}));
+    assert_eq!(directory_at(db, 1).await, json!({"clinics":[]}));
+
+    let expired = settings
+        .update_clinic(
+            db,
+            header,
+            now + 1_000,
+            async || panic!("expired request consumed"),
+            unused,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        directory_reply(expired, 401).await,
+        json!({"error":"Unauthorized"})
+    );
+}
+
 #[test]
 fn persisted_directory_observes_eligibility_ownership_and_visibility() {
     in_cluster(
         "persisted_directory_observes_eligibility_ownership_and_visibility",
         Setup::Directory,
-        public_entries,
+        async |db| {
+            public_entries(db).await;
+            licensed_directory(db).await;
+        },
     );
 }
 
@@ -1127,7 +1225,7 @@ async fn saved_licenses(db: &Database) {
     );
 }
 
-fn signed_sample() -> (admin_server::Settings, String) {
+fn signed_sample(row: admin_server::licenses::Issued<'_>) -> (admin_server::Settings, String) {
     use admin_server::Settings;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use openssl::{hash::MessageDigest, pkey::PKey, rsa::Rsa, sign::Signer};
@@ -1137,7 +1235,6 @@ fn signed_sample() -> (admin_server::Settings, String) {
     let pem = String::from_utf8(key.public_key_to_pem().unwrap()).unwrap();
     let settings = Settings::new("test".into(), None, false, false, None)
         .with_signing_key(&pem, Some("edition"));
-    let row = sample_license("fixture-recent", 2_000);
     let header = json!({"kid":row.key_id,"alg":"RS256","typ":"JWT"});
     let claims = json!({
         "iss":"yosemitecrew.com","aud":"activitypub","exp":row.expires_at / 1_000,
@@ -1226,7 +1323,7 @@ fn the_license_register_keeps_only_the_first_revocation() {
             use admin_server::LicenseAccess;
             saved_licenses(db).await;
             compare_license_records(db).await;
-            let (settings, value) = signed_sample();
+            let (settings, value) = signed_sample(sample_license("fixture-recent", 2_000));
             assert_eq!(
                 settings.authenticate_license(db, Some(&value), 3_999).await,
                 Ok(LicenseAccess::Active {
