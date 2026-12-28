@@ -356,3 +356,135 @@ pub fn growth<T, E>(
         vec![header, totals, rates, panels],
     )
 }
+
+pub fn signup<T, E>(
+    seed: &[u16],
+    mut draw: impl FnMut(&'static str, Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let (background, color) = match tone(seed) {
+        0 => ("var(--avatar-green-bg)", "var(--avatar-green-ink)"),
+        1 => ("var(--avatar-violet-bg)", "var(--avatar-violet-ink)"),
+        _ => ("var(--avatar-amber-bg)", "var(--avatar-amber-ink)"),
+    };
+    let avatar = draw(
+        "Avatar",
+        json!({
+            "aria-hidden":true,
+            "className":"flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full text-[10.5px] font-bold",
+            "style":{"background":background,"color":color}
+        }),
+        vec![],
+    )?;
+    let link = draw(
+        "Account",
+        json!({"className":"truncate font-semibold text-[color:var(--ink)] hover:underline"}),
+        vec![],
+    )?;
+    let identity = draw(
+        "span",
+        json!({"className":"flex min-w-0 items-center gap-2.5"}),
+        vec![avatar, link],
+    )?;
+    let mut cells = vec![draw(
+        "td",
+        json!({"className":"px-[18px] py-3"}),
+        vec![identity],
+    )?];
+    for field in ["Methods", "Joined"] {
+        let value = draw(field, json!({}), vec![])?;
+        cells.push(draw(
+            "td",
+            json!({"className":"px-[18px] py-3 text-[color:var(--ink-muted)]"}),
+            vec![value],
+        )?);
+    }
+    draw(
+        "tr",
+        json!({"className":"border-b border-[var(--hairline)] last:border-b-0 hover:bg-[var(--screen-2)]"}),
+        cells,
+    )
+}
+
+fn signup_table<T, E>(
+    rows: T,
+    draw: &mut impl FnMut(&'static str, Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let mut columns = Vec::with_capacity(3);
+    for label in ["Email", "Login method", "Joined"] {
+        columns.push(draw(
+            "th",
+            json!({"className":"px-[18px] py-2.5 font-bold","children":label}),
+            vec![],
+        )?);
+    }
+    let row = draw(
+        "tr",
+        json!({"className":"border-b border-[var(--hairline)] bg-[var(--screen-2)] text-left text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]"}),
+        columns,
+    )?;
+    let head = draw("thead", json!({}), vec![row])?;
+    let body = draw("tbody", json!({}), vec![rows])?;
+    let table = draw(
+        "table",
+        json!({"className":"w-full min-w-[560px] border-collapse text-[13.5px]"}),
+        vec![head, body],
+    )?;
+    draw("div", json!({"className":"overflow-x-auto"}), vec![table])
+}
+
+fn panel<T, E>(
+    label: &str,
+    href: &str,
+    action: &str,
+    body: T,
+    draw: &mut impl FnMut(&'static str, Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let title = draw(
+        "h2",
+        json!({"className":"text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]","children":label}),
+        vec![],
+    )?;
+    let link = draw(
+        "Link",
+        json!({"href":href,"className":"text-[12.5px] font-semibold text-[color:var(--blue-text)] hover:underline","children":action}),
+        vec![],
+    )?;
+    let header = draw(
+        "div",
+        json!({"className":"flex items-center justify-between border-b border-[var(--hairline)] bg-[var(--screen-2)] px-[18px] py-3"}),
+        vec![title, link],
+    )?;
+    draw(
+        "section",
+        json!({"className":format!("{CARD} overflow-hidden")}),
+        vec![header, body],
+    )
+}
+
+pub fn recent<T, E>(
+    rows: Option<T>,
+    timeline: T,
+    mut draw: impl FnMut(&'static str, Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let body = match rows {
+        Some(entries) => signup_table(entries, &mut draw)?,
+        None => draw(
+            "div",
+            json!({"className":"p-5 text-sm text-[color:var(--ink-faint)]","children":"No signups yet."}),
+            vec![],
+        )?,
+    };
+    let people = panel("Recent signups", "/users", "View all →", body, &mut draw)?;
+    let activity = panel(
+        "Recent admin activity",
+        "/audit",
+        "Audit log →",
+        timeline,
+        &mut draw,
+    )?;
+    draw(
+        "div",
+        json!({"className":"grid grid-cols-1 gap-4 sm:grid-cols-[1.35fr_1fr] sm:items-start"}),
+        vec![people, activity],
+    )
+}

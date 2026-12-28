@@ -105,3 +105,34 @@ fn analytics_overview<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue>
         super::views::render(cx, create, component, props, None, children)
     })
 }
+
+#[neon::export]
+fn dashboard_signup<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let id = cx.argument::<JsString>(0)?.to_utf16(cx);
+    let create = cx.argument::<JsFunction>(1)?;
+    dashboard::signup(&id, |tag, props, children| {
+        let component = cx.string(tag).upcast();
+        super::views::render(cx, create, component, props, None, children)
+    })
+}
+
+#[neon::export]
+fn dashboard_panels<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let rows = cx.argument::<JsValue>(0)?;
+    let rows = if rows.is_a::<JsNull, _>(cx) {
+        None
+    } else {
+        Some(rows.downcast_or_throw::<JsArray, _>(cx)?.upcast())
+    };
+    let timeline = cx.argument::<JsValue>(1)?;
+    let create = cx.argument::<JsFunction>(2)?;
+    let link = cx.argument::<JsValue>(3)?;
+    dashboard::recent(rows, timeline, |tag, props, children| {
+        let component = if tag == "Link" {
+            link
+        } else {
+            cx.string(tag).upcast()
+        };
+        super::views::render(cx, create, component, props, None, children)
+    })
+}

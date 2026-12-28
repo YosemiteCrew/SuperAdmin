@@ -1003,6 +1003,20 @@ interface NativeApi {
   ): CloudUsersStats;
   statisticsSuccess(): ResponseInit;
   statisticsUnavailable(): [{ error: 'unavailable' }, ResponseInit];
+  dashboardSignup(
+    id: string,
+    draw: (
+      tag: 'Avatar' | 'Account' | 'Methods' | 'Joined' | 'td' | 'span' | 'tr',
+      props: { className?: string; style?: React.CSSProperties; 'aria-hidden'?: boolean },
+      ...children: React.ReactNode[]
+    ) => React.ReactNode
+  ): React.ReactElement;
+  dashboardPanels(
+    rows: React.ReactElement[] | null,
+    timeline: React.ReactElement,
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default
+  ): React.ReactElement;
   dashboardOverview(
     data: {
       total: string;
@@ -2213,6 +2227,8 @@ export const {
   dashboardLatest,
   dashboardMethods,
   dashboardOverview,
+  dashboardPanels,
+  dashboardSignup,
   dashboardRelative,
   dashboardSampleHint,
   dashboardSignups,

@@ -303,3 +303,97 @@ fn a_failed_element_stops_the_summary_at_that_position() {
         }
     }
 }
+
+#[test]
+fn signup_rows_keep_their_avatar_and_columns_in_order() {
+    for (id, shade) in [('c', "green"), ('a', "violet"), ('b', "amber")] {
+        let row = signup(&[id as u16], element).unwrap();
+        assert_eq!(row["tag"], "tr");
+        let cells = &row["rows"];
+        let name = &cells[0]["rows"][0];
+        let badge = &name["rows"][0];
+        assert_eq!(name["tag"], "span");
+        assert_eq!(badge["tag"], "Avatar");
+        assert_eq!(badge["props"]["aria-hidden"], true);
+        assert_eq!(
+            badge["props"]["style"],
+            json!({
+                "background":format!("var(--avatar-{shade}-bg)"),
+                "color":format!("var(--avatar-{shade}-ink)")
+            })
+        );
+        assert_eq!(name["rows"][1]["tag"], "Account");
+        assert_eq!(cells[1]["rows"][0]["tag"], "Methods");
+        assert_eq!(cells[2]["rows"][0]["tag"], "Joined");
+        assert_eq!(cells.as_array().unwrap().len(), 3);
+    }
+}
+
+#[test]
+fn activity_remains_available_with_or_without_new_signups() {
+    for records in [None, Some(json!(["first", "second"]))] {
+        let page = recent(records.clone(), json!("timeline"), element).unwrap();
+        let sections = &page["rows"];
+        for (i, title, path, action) in [
+            (0usize, "Recent signups", "/users", "View all →"),
+            (1, "Recent admin activity", "/audit", "Audit log →"),
+        ] {
+            assert_eq!(sections[i]["tag"], "section");
+            let header = &sections[i]["rows"][0]["rows"];
+            assert_eq!(header[0]["tag"], "h2");
+            assert_eq!(header[0]["props"]["children"], title);
+            assert_eq!(header[1]["tag"], "Link");
+            assert_eq!(header[1]["props"]["href"], path);
+            assert_eq!(header[1]["props"]["children"], action);
+        }
+        assert_eq!(sections[1]["rows"][1], "timeline");
+        let content = &sections[0]["rows"][1];
+        if let Some(users) = records {
+            assert_eq!(content["props"]["className"], "overflow-x-auto");
+            let table = &content["rows"][0];
+            assert_eq!(table["tag"], "table");
+            let header = &table["rows"][0];
+            assert_eq!(header["tag"], "thead");
+            let labels = header["rows"][0]["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|th| {
+                    assert_eq!(th["tag"], "th");
+                    th["props"]["children"].as_str().unwrap()
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(labels, ["Email", "Login method", "Joined"]);
+            let body = &table["rows"][1];
+            assert_eq!(body["tag"], "tbody");
+            assert_eq!(body["rows"], json!([users]));
+        } else {
+            assert_eq!(content["props"]["children"], "No signups yet.");
+            assert_eq!(content["rows"], json!([]));
+        }
+    }
+}
+
+#[test]
+fn a_failed_recent_item_stops_its_panel() {
+    for (view, size) in [("row", 9), ("empty", 10), ("table", 17)] {
+        for target in 1..=size + 1 {
+            let mut visits = 0;
+            let draw = |_: &str, _: Value, _: Vec<()>| {
+                visits += 1;
+                if visits == target {
+                    Err(visits)
+                } else {
+                    Ok(())
+                }
+            };
+            let result = match view {
+                "row" => signup(&[], draw),
+                "empty" => recent(None, (), draw),
+                _ => recent(Some(()), (), draw),
+            };
+            assert_eq!(visits, target.min(size));
+            assert_eq!(result, if target > size { Ok(()) } else { Err(target) });
+        }
+    }
+}
