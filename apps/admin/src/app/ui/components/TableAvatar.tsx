@@ -18,8 +18,8 @@ export function TableAvatar({
 }: Readonly<{ avatar: Avatar; kind: keyof typeof size }>) {
   const initials =
     kind === 'admin'
-      ? units.map((unit) => String.fromCharCode(unit).toUpperCase()).join('')
-      : String.fromCharCode(...units).toUpperCase();
+      ? units.map((unit) => String.fromCodePoint(unit).toUpperCase()).join('')
+      : String.fromCodePoint(...units).toUpperCase();
   return (
     <span aria-hidden className={`${size[kind]} ${PALETTE[tone]}`}>
       {initials}
