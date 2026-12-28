@@ -1957,6 +1957,24 @@ interface NativeApi {
   manualFinish(trimmedLength: number | null): ScheduledError | null;
   manualConnection(usable: boolean): ScheduledError | null;
   manualValidation(failure: ParseFailure): ScheduledError;
+  settingsPage(
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    signOut: () => Promise<void>,
+    system: ReadonlyArray<{ label: string; value: string }>,
+    content: {
+      email: string;
+      profile: React.ReactElement;
+      changeEmail: React.ReactElement;
+      theme: React.ReactElement;
+      device: string;
+      sessions: React.ReactElement;
+      count: number;
+      label: string;
+      bootstrap: string;
+      timeline: React.ReactElement;
+    }
+  ): React.ReactElement;
   settingsSessionIndices(present: boolean[]): number[];
   settingsDeviceLabel(verified: number | null): string;
   settingsAdminLabel(count: number): string;
@@ -2706,6 +2724,7 @@ export const {
   manualFinish,
   manualConnection,
   manualValidation,
+  settingsPage,
   settingsSessionIndices,
   settingsDeviceLabel,
   settingsAdminLabel,

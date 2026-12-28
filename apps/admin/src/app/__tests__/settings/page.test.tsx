@@ -1,5 +1,7 @@
 import { render, screen } from '@testing-library/react';
+import { Children, isValidElement } from 'react';
 
+import { signOutEverywhereAction } from '@/app/(routes)/(dashboard)/settings/actions';
 import SettingsPage from '@/app/(routes)/(dashboard)/settings/page';
 import { adminHolderIds, settingsSessionIndices } from '@/app/lib/native';
 
@@ -195,4 +197,56 @@ it('propagates a failed activity read instead of presenting it as empty history'
   const error = new Error('History failed');
   activity.mockRejectedValueOnce(error);
   await expect(SettingsPage()).rejects.toBe(error);
+});
+
+it('pairs each settings heading with its forms and destinations', async () => {
+  profile.mockReturnValueOnce(<span>Profile editor</span>);
+  email.mockReturnValueOnce(<span>Email editor</span>);
+  timeline.mockReturnValueOnce(<span>Activity list</span>);
+  sessions.mockReturnValueOnce(<span>Session list</span>);
+  render(await SettingsPage());
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+    'Profile',
+    'Appearance',
+    'Security',
+    'System',
+    'Access',
+    'Your recent activity',
+  ]);
+  const account = screen.getByRole('region', { name: 'Profile' });
+  const description = screen.getByRole('heading', { name: 'Appearance' }).parentElement;
+  expect(description).toHaveClass('flex-1', 'max-w-max');
+  expect(description?.parentElement).toHaveClass('flex-wrap');
+  expect(account).toContainElement(screen.getByText('Profile editor'));
+  expect(account).toContainElement(screen.getByText('Email editor'));
+  expect(account).toHaveTextContent('Signed in as first@example.test');
+  const security = screen.getByRole('region', { name: 'Security' });
+  expect(security).toContainElement(screen.getByRole('link', { name: 'Manage device' }));
+  expect(screen.getByRole('link', { name: 'Manage device' })).toHaveAttribute(
+    'href',
+    '/auth/mfa/totp'
+  );
+  const signOut = screen.getByRole('button', { name: 'Sign out everywhere' });
+  expect(signOut).toHaveAttribute('type', 'submit');
+  expect(security).toContainElement(signOut.closest('form'));
+  expect(screen.getByText('Session list')).toBeVisible();
+  expect(screen.getByRole('region', { name: 'Access' })).toContainElement(
+    screen.getByRole('link', { name: 'Manage' })
+  );
+  expect(screen.getByText('Activity list').closest('section')).toContainElement(
+    screen.getByRole('link', { name: /View all/ })
+  );
+  expect(screen.getByRole('link', { name: /View all/ })).toHaveAttribute('href', '/audit');
+});
+
+it('keeps the session action attached to its own form without calling it during rendering', async () => {
+  const forms: unknown[] = [];
+  const collect = (node: React.ReactNode) => {
+    if (!isValidElement<{ action?: unknown; children?: React.ReactNode }>(node)) return;
+    if (node.type === 'form') forms.push(node.props.action);
+    Children.forEach(node.props.children, collect);
+  };
+  collect(await SettingsPage());
+  expect(forms).toEqual([signOutEverywhereAction]);
+  expect(signOutEverywhereAction).not.toHaveBeenCalled();
 });
