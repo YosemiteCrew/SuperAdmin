@@ -142,6 +142,35 @@ impl Database {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_closed_pool_does_not_confirm_a_delivery_or_show_an_empty_history() {
+        let db = Database::closed_pool();
+        let mut delivery = Delivery {
+            subject: "News".into(),
+            preview: "Preview".into(),
+            audience: Audience::Admins,
+            sent_count: 2,
+            failed_count: 1,
+            sent_at: 0,
+            sent_by: "sender".into(),
+            sent_by_email: "sender@example.invalid".into(),
+        };
+        assert!(matches!(
+            db.stored_campaigns().await,
+            Err(HistoryError::Unavailable)
+        ));
+        assert!(matches!(
+            db.record_campaign(&delivery).await,
+            Err(HistoryError::Unavailable)
+        ));
+
+        delivery.sent_at = i64::MAX;
+        assert!(matches!(
+            db.record_campaign(&delivery).await,
+            Err(HistoryError::InvalidDate)
+        ));
+    }
+
     #[test]
     fn stored_audiences_keep_their_meaning() {
         for (audience, wire) in [(Audience::All, "all"), (Audience::Admins, "admins")] {

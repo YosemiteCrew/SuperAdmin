@@ -192,6 +192,24 @@ mod tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
 
+    #[tokio::test]
+    async fn a_closed_pool_keeps_unconfirmed_changes_distinct_from_a_missing_license() {
+        let db = Database::closed_pool();
+        assert_eq!(db.licenses().await, Err(Error::Unavailable));
+        assert!(matches!(
+            db.save_license(&issue()).await,
+            Err(Error::Unconfirmed)
+        ));
+        assert!(matches!(
+            db.revoke_license("sample", "operator", 0).await,
+            Err(Error::Unconfirmed)
+        ));
+        assert!(matches!(
+            db.revoke_license("sample", "operator", i64::MAX).await,
+            Err(Error::Invalid)
+        ));
+    }
+
     fn issue() -> Issued<'static> {
         Issued {
             id: "sample",

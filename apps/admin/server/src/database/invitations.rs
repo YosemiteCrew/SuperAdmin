@@ -298,6 +298,26 @@ mod tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
 
+    #[tokio::test]
+    async fn a_closed_pool_does_not_turn_invitation_failures_into_rejected_actions() {
+        let db = Database::closed_pool();
+        let store = Store(&db);
+        assert!(matches!(store.recent().await, Err(Unavailable)));
+        assert!(matches!(store.find("missing").await, Err(Unavailable)));
+        assert!(matches!(
+            store
+                .create("new@example.invalid", "author", "author@example.invalid")
+                .await,
+            Err(Unavailable)
+        ));
+        assert_eq!(
+            store.claim("missing", "guest", "new@example.invalid").await,
+            Err(Unavailable)
+        );
+        assert_eq!(store.release("missing", "guest").await, Err(Unavailable));
+        assert_eq!(store.revoke("missing", "author").await, Err(Unavailable));
+    }
+
     #[test]
     fn new_invites_expire_after_one_day_at_millisecond_precision() {
         let start = 1_786_499_099_123;

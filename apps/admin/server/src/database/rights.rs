@@ -301,6 +301,23 @@ impl Database {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_closed_pool_never_reports_an_empty_queue_or_a_saved_request() {
+        let db = Database::closed_pool();
+        assert!(matches!(db.data_requests().await, Err(Unavailable)));
+        assert!(matches!(db.data_request("record").await, Err(Unavailable)));
+        assert!(matches!(db.data_request_counts(0).await, Err(Unavailable)));
+        assert!(matches!(
+            db.create_data_request("record", submission(0, None)).await,
+            Err(Unavailable)
+        ));
+        assert_eq!(
+            db.update_data_request_status("record", "received", "fulfilled", "operator", 0)
+                .await,
+            Err(Unavailable)
+        );
+    }
+
     #[test]
     fn only_a_fulfillment_records_a_completion_time() {
         let values = ["received", "in_progress", "fulfilled", "rejected"];

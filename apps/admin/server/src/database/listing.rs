@@ -191,6 +191,24 @@ mod tests {
     use super::*;
     use axum::body::to_bytes;
 
+    #[tokio::test]
+    async fn a_closed_pool_does_not_hide_directory_failures() {
+        let db = Database::closed_pool();
+        assert!(matches!(
+            db.clinic_directory(SystemTime::UNIX_EPOCH).await,
+            Err(DirectoryUnavailable)
+        ));
+        assert!(matches!(
+            db.hide_clinic("org_test").await,
+            Err(DirectoryUnavailable)
+        ));
+        assert!(matches!(
+            db.publish_clinic("org_test", "example.invalid", listing(), String::new)
+                .await,
+            Err(DirectoryUnavailable)
+        ));
+    }
+
     const URI: &str = "https://PIMS.example.com:8443/ap/Caf%C3%A9?x=1&x=2";
     const INDEX: &str = "APDirectoryListing_actorUri_key";
 

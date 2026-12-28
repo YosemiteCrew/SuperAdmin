@@ -253,6 +253,15 @@ impl crate::Revocations for Database {
 mod tests {
     use super::*;
 
+    impl Database {
+        pub(super) fn closed_pool() -> Self {
+            let db = Self::open("postgresql://localhost/unused").unwrap();
+            db.0.close();
+            assert!(db.0.is_closed());
+            db
+        }
+    }
+
     #[tokio::test]
     async fn health_still_requires_exactly_one_row() {
         for count in [0, 1, 2] {

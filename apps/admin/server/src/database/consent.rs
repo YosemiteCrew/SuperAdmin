@@ -307,6 +307,19 @@ mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;
 
+    #[tokio::test]
+    async fn a_closed_pool_keeps_a_failed_search_distinct_from_an_empty_register() {
+        let db = Database::closed_pool();
+        assert!(matches!(
+            db.consent_register(Some("subject"), None).await,
+            Err(Unavailable)
+        ));
+        assert!(matches!(
+            db.consent_detail("subject").await,
+            Err(Unavailable)
+        ));
+    }
+
     fn row(id: usize) -> Subject {
         Subject {
             id: id.to_string(),

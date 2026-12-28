@@ -202,6 +202,20 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[tokio::test]
+    async fn a_closed_pool_distinguishes_unavailable_notes_from_unconfirmed_writes() {
+        let db = Database::closed_pool();
+        let notes = Notes {
+            db: &db,
+            org: "north",
+        };
+        assert!(matches!(notes.recent().await, Err(Unavailable)));
+        assert_eq!(
+            notes.add("author", "a@example.invalid", "note").await,
+            Err(Unconfirmed)
+        );
+    }
+
     fn sample() -> Value {
         json!({"id":"x","actorId":"author","actorEmail":"author@example.invalid","content":"  原文  ","at":-1.8})
     }

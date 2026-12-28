@@ -269,6 +269,25 @@ mod tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
 
+    #[tokio::test]
+    async fn a_closed_pool_never_turns_a_failed_contact_read_into_a_missing_contact() {
+        let db = Database::closed_pool();
+        assert_eq!(db.contact_email("").await, Ok(None));
+        assert_eq!(db.contact_email("record").await, Err(Unavailable));
+        for cursor in [None, Some("record")] {
+            assert!(matches!(
+                db.contact_requests(Some(Status::New), cursor).await,
+                Err(Unavailable)
+            ));
+        }
+        assert!(matches!(db.contact_counts().await, Err(Unavailable)));
+        assert_eq!(
+            db.set_request_status("record", Status::New, Status::Closed, "operator")
+                .await,
+            Err(Unavailable)
+        );
+    }
+
     async fn observe_change(
         changed: usize,
         saved: Result<Option<String>, Unavailable>,
