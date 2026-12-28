@@ -1127,6 +1127,30 @@ async fn saved_licenses(db: &Database) {
     );
 }
 
+async fn compare_license_records(db: &Database) {
+    use superadmin::licenseaccess::Decision;
+    let active = sample_license("fixture-recent", 2_000);
+    let org = active.org_id;
+    let host = active.instance_domain;
+    let denied = Ok(Decision::Deny {
+        status: 401,
+        error: "Unauthorized",
+    });
+    let (active_record, absent) = tokio::join!(
+        db.compare_license_record(active.id, org, host),
+        db.compare_license_record("missing", org, host)
+    );
+    assert_eq!(active_record, Ok(Decision::Accept));
+    assert_eq!(absent, denied);
+    for (id, org, domain) in [
+        ("past", org, host),
+        (active.id, "First", host),
+        (active.id, org, "old.invalid"),
+    ] {
+        assert_eq!(db.compare_license_record(id, org, domain).await, denied);
+    }
+}
+
 async fn competing_license_changes(db: &Database) {
     use admin_server::licenses::Error;
     assert_eq!(
@@ -1175,7 +1199,17 @@ fn the_license_register_keeps_only_the_first_revocation() {
         Setup::Licenses,
         async |db| {
             saved_licenses(db).await;
+            compare_license_records(db).await;
             competing_license_changes(db).await;
+            let changed = sample_license("fixture-recent", 2_000);
+            assert_eq!(
+                db.compare_license_record(changed.id, changed.org_id, changed.instance_domain)
+                    .await,
+                Ok(superadmin::licenseaccess::Decision::Deny {
+                    status: 401,
+                    error: "Unauthorized"
+                })
+            );
         },
     );
 }

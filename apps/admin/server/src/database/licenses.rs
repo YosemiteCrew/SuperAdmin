@@ -2,6 +2,7 @@ use super::Database;
 use super::time::{milliseconds, timestamp};
 use std::time::SystemTime;
 use superadmin::ap::Counts;
+use superadmin::licenseaccess::{Check, Decision, authorize};
 use superadmin::licenseactions::{Completion, revocation, validate};
 use tokio_postgres::Row;
 
@@ -9,6 +10,11 @@ const LIST: &str = r#"
     SELECT "id", "orgId", "instanceDomain", "tier", "issuedAt", "expiresAt", "revokedAt"
       FROM "superadmin"."APLicenseToken"
      ORDER BY "issuedAt" DESC"#;
+
+const BINDING: &str = r#"
+    SELECT "orgId", "instanceDomain", "revokedAt" IS NULL AS "unrevoked"
+      FROM "superadmin"."APLicenseToken"
+     WHERE "id" = $1"#;
 
 const ISSUE: &str = r#"
     INSERT INTO "superadmin"."APLicenseToken"
@@ -138,7 +144,62 @@ fn revoked(id: String, row: &Row) -> Option<Event> {
     ))
 }
 
+struct Binding<'a> {
+    org: &'a str,
+    domain: &'a str,
+    unrevoked: bool,
+}
+
+impl<'a> TryFrom<&'a Row> for Binding<'a> {
+    type Error = tokio_postgres::Error;
+
+    fn try_from(row: &'a Row) -> Result<Self, Self::Error> {
+        Ok(Self {
+            org: row.try_get("orgId")?,
+            domain: row.try_get("instanceDomain")?,
+            unrevoked: row.try_get("unrevoked")?,
+        })
+    }
+}
+
+fn compare_binding(
+    stored: Option<Binding<'_>>,
+    org: &str,
+    domain: &str,
+) -> Result<Decision, Error> {
+    authorize(stored.is_some(), |check| {
+        let binding = stored.as_ref().ok_or(Error::Invalid)?;
+        match check {
+            Check::Unrevoked => Ok(binding.unrevoked),
+            Check::Organization => Ok(!org.is_empty() && binding.org == org),
+            Check::Domain => Ok(!domain.is_empty() && binding.domain == domain),
+            _ => Err(Error::Invalid),
+        }
+    })
+}
+
 impl Database {
+    pub async fn compare_license_record(
+        &self,
+        id: &str,
+        org: &str,
+        domain: &str,
+    ) -> Result<Decision, Error> {
+        if id.is_empty() {
+            return Err(Error::Invalid);
+        }
+        let rows = self
+            .query_with(BINDING, &[&id])
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let stored = match rows.as_slice() {
+            [] => None,
+            [row] => Some(Binding::try_from(row).map_err(|_| Error::Unavailable)?),
+            _ => return Err(Error::Unavailable),
+        };
+        compare_binding(stored, org, domain)
+    }
+
     pub async fn licenses(&self) -> Result<Vec<License>, Error> {
         self.query(LIST)
             .await
@@ -216,6 +277,68 @@ mod tests {
             db.revoke_license("sample", "operator", i64::MAX).await,
             Err(Error::Invalid)
         ));
+    }
+
+    #[tokio::test]
+    async fn lookup_failure_is_distinct_from_a_missing_record() {
+        let db = Database::closed_pool();
+        assert_eq!(
+            db.compare_license_record("", "north", "example.invalid")
+                .await,
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            db.compare_license_record("one", "north", "example.invalid")
+                .await,
+            Err(Error::Unavailable)
+        );
+    }
+
+    #[test]
+    fn only_a_current_exact_record_matches() {
+        let org = "Café 北";
+        let domain = "example.invalid";
+        let denied = Ok(Decision::Deny {
+            status: 401,
+            error: "Unauthorized",
+        });
+        assert_eq!(compare_binding(None, org, domain), denied);
+        let saved = |unrevoked| {
+            Some(Binding {
+                org,
+                domain,
+                unrevoked,
+            })
+        };
+        assert_eq!(
+            compare_binding(saved(true), org, domain),
+            Ok(Decision::Accept)
+        );
+        assert_eq!(compare_binding(saved(false), org, domain), denied);
+        assert_eq!(
+            compare_binding(saved(true), "Cafe\u{301} 北", domain),
+            denied
+        );
+        assert_eq!(compare_binding(saved(true), org, "Example.invalid"), denied);
+        for (org, domain) in [("", domain), (org, "")] {
+            let empty = Binding {
+                org,
+                domain,
+                unrevoked: true,
+            };
+            assert_eq!(compare_binding(Some(empty), org, domain), denied);
+        }
+    }
+
+    #[test]
+    fn record_reads_are_bound_to_one_identifier() {
+        assert_eq!(
+            BINDING.split_whitespace().collect::<Vec<_>>().join(" "),
+            concat!(
+                r#"SELECT "orgId", "instanceDomain", "revokedAt" IS NULL AS "unrevoked" "#,
+                r#"FROM "superadmin"."APLicenseToken" WHERE "id" = $1"#,
+            )
+        );
     }
 
     fn issue() -> Issued<'static> {
