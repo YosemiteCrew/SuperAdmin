@@ -67,6 +67,43 @@ mod tests {
         }
     }
 
+    async fn observe_reads(
+        query: &str,
+        expected: &[&str],
+        contact: Result<Option<String>, Unavailable>,
+        now: Option<i64>,
+    ) -> Result<Register, Unavailable> {
+        let next = Cell::new(0);
+        let visit = |name: &str| {
+            let index = next.get();
+            assert_eq!(expected.get(index).copied(), Some(name), "unexpected read");
+            next.set(index + 1);
+        };
+        let page = read(
+            query,
+            async |id| {
+                visit(id);
+                contact
+            },
+            || {
+                visit("clock");
+                now
+            },
+            async || {
+                visit("list");
+                Ok(vec![])
+            },
+            async |instant| {
+                visit("counts");
+                assert_eq!(Some(instant), now);
+                Ok(counts())
+            },
+        )
+        .await;
+        assert_eq!(next.get(), expected.len());
+        page
+    }
+
     #[tokio::test]
     async fn repeated_or_invalid_contacts_never_supply_an_address() {
         for query in [
@@ -79,12 +116,11 @@ mod tests {
             "fromContact=gr%C3%BCn",
             "subjectEmail=sender%40example.invalid",
         ] {
-            let page = read(
+            let page = observe_reads(
                 &format!("type=rectification&{query}"),
-                async |_| panic!("unexpected lookup"),
-                || Some(0),
-                async || Ok(vec![]),
-                async |_| Ok(counts()),
+                &["clock", "list", "counts"],
+                Err(Unavailable),
+                Some(0),
             )
             .await
             .unwrap();
@@ -102,15 +138,11 @@ mod tests {
             "type=access&type=access",
             "type=erasure&ty%70e=access",
         ] {
-            let page = read(
+            let page = observe_reads(
                 &format!("fromContact=one%2Dtwo_3&{suffix}"),
-                async |id| {
-                    assert_eq!(id, "one-two_3");
-                    Ok(Some("sender@example.invalid".into()))
-                },
-                || Some(1),
-                async || Ok(vec![]),
-                async |_| Ok(counts()),
+                &["one-two_3", "clock", "list", "counts"],
+                Ok(Some("sender@example.invalid".into())),
+                Some(1),
             )
             .await
             .unwrap();
@@ -169,25 +201,17 @@ mod tests {
 
     #[tokio::test]
     async fn an_unavailable_clock_stops_before_both_queue_reads() {
-        let result = read(
-            "type=access",
-            async |_| panic!("unexpected lookup"),
-            || None,
-            async || panic!("unexpected list read"),
-            async |_| panic!("unexpected counts"),
-        )
-        .await;
+        let result = observe_reads("type=access", &["clock"], Err(Unavailable), None).await;
         assert!(result.is_err());
     }
 
     #[tokio::test]
     async fn failed_contact_read_stops_before_the_queue() {
-        let result = read(
+        let result = observe_reads(
             "fromContact=missing",
-            async |_| Err(Unavailable),
-            || panic!("unexpected clock read"),
-            async || panic!("unexpected list read"),
-            async |_| panic!("unexpected counts"),
+            &["missing"],
+            Err(Unavailable),
+            Some(1),
         )
         .await;
         assert!(result.is_err());
@@ -195,13 +219,27 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_read_does_not_wait_for_the_other_or_return_partial_results() {
-        for fail_list in [false, true] {
+        for (fail_list, delayed) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut lookups = 0;
+            let query = if delayed {
+                "fromContact=gone&type=access"
+            } else {
+                "type=access"
+            };
             let work = read(
-                "type=access",
-                async |_| panic!("unexpected lookup"),
+                query,
+                async |id| {
+                    assert!(delayed, "unexpected lookup");
+                    assert_eq!(id, "gone");
+                    lookups += 1;
+                    Ok(None)
+                },
                 || Some(0),
                 async || {
                     if fail_list {
+                        if delayed {
+                            tokio::task::yield_now().await;
+                        }
                         Err(Unavailable)
                     } else {
                         pending().await
@@ -211,6 +249,9 @@ mod tests {
                     if fail_list {
                         pending().await
                     } else {
+                        if delayed {
+                            tokio::task::yield_now().await;
+                        }
                         Err(Unavailable)
                     }
                 },
@@ -219,6 +260,7 @@ mod tests {
                 .await
                 .unwrap();
             assert!(result.is_err());
+            assert_eq!(lookups, usize::from(delayed));
         }
     }
 }

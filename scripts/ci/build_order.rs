@@ -433,3 +433,29 @@ fn the_service_must_exercise_every_storage_scenario() {
         ]
     );
 }
+
+#[test]
+fn service_coverage_reports_the_missing_lines_before_enforcing_all_thresholds() {
+    let workflow = include_str!("../../.github/workflows/sonar-cloud-analysis.yml");
+    let step = workflow
+        .split_once("      - name: Measure standalone HTTP service\n")
+        .unwrap()
+        .1
+        .split_once("\n      - name: ")
+        .unwrap()
+        .0;
+    let commands = lines(step);
+    let fail = position(&commands, "set -eo pipefail");
+    let tests = position(&commands, "cargo test --locked --lib --tests");
+    let summary = position(&commands, "cargo llvm-cov report --show-missing-lines");
+    let thresholds = position(
+        &commands,
+        r#"cargo llvm-cov report --fail-under-lines 95 --fail-under-functions 95 --fail-under-regions 95 \"#,
+    );
+    let output = position(&commands, "--lcov --output-path ../coverage/server.lcov");
+    assert!(fail < tests);
+    assert_eq!(
+        (summary, thresholds, output),
+        (tests + 1, tests + 2, tests + 3)
+    );
+}

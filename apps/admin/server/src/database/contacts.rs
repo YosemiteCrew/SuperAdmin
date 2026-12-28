@@ -269,9 +269,24 @@ mod tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
 
+    async fn observe_change(
+        changed: usize,
+        saved: Result<Option<String>, Unavailable>,
+    ) -> Result<Update, Unavailable> {
+        let mut reads = 0;
+        let result = outcome(changed, async || {
+            assert_eq!(changed, 0, "unexpected status lookup");
+            reads += 1;
+            saved
+        })
+        .await;
+        assert_eq!(reads, usize::from(changed == 0));
+        result
+    }
+
     #[tokio::test]
     async fn successful_changes_do_not_read_the_current_status() {
-        let result = outcome(1, async || panic!("unexpected status lookup")).await;
+        let result = observe_change(1, Ok(Some("new".into()))).await;
         assert_eq!(result, Ok(Update::Applied));
     }
 
@@ -298,14 +313,8 @@ mod tests {
 
     #[tokio::test]
     async fn failures_do_not_look_like_a_completed_change_or_a_deleted_request() {
-        assert_eq!(
-            outcome(0, async || Err(Unavailable)).await,
-            Err(Unavailable)
-        );
-        assert_eq!(
-            outcome(2, async || panic!("unexpected read")).await,
-            Err(Unavailable)
-        );
+        assert_eq!(observe_change(0, Err(Unavailable)).await, Err(Unavailable));
+        assert_eq!(observe_change(2, Err(Unavailable)).await, Err(Unavailable));
     }
 
     fn request(index: usize) -> Request {

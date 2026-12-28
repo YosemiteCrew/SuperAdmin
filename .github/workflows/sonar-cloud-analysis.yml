@@ -136,6 +136,7 @@ jobs:
           source "$RUNNER_TEMP/server-coverage-env"
           export LLVM_PROFILE_FILE="$PWD/target/server-%p%c.profraw"
           cargo test --locked --lib --tests
+          cargo llvm-cov report --show-missing-lines
           cargo llvm-cov report --fail-under-lines 95 --fail-under-functions 95 --fail-under-regions 95 \
             --lcov --output-path ../coverage/server.lcov
           find "$PWD/src" -name '*.rs' -print0 > "$RUNNER_TEMP/server-sources"

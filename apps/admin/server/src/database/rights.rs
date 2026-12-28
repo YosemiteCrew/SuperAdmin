@@ -320,12 +320,20 @@ mod tests {
 
     #[tokio::test]
     async fn only_a_stale_write_looks_up_the_current_status() {
-        assert_eq!(outcome(1, async || panic!()).await, Ok(Update::Applied));
-        assert_eq!(outcome(2, async || panic!()).await, Err(Unavailable));
-        assert_eq!(
-            outcome(0, async || Err(Unavailable)).await,
-            Err(Unavailable)
-        );
+        let check = async |count| {
+            let mut consulted = false;
+            let response = outcome(count, async || {
+                assert_eq!(count, 0, "unexpected status lookup");
+                consulted = true;
+                Err(Unavailable)
+            })
+            .await;
+            assert_eq!(consulted, count == 0);
+            response
+        };
+        assert_eq!(check(1).await, Ok(Update::Applied));
+        assert_eq!(check(2).await, Err(Unavailable));
+        assert_eq!(check(0).await, Err(Unavailable));
         for current in [None, Some("custom"), Some("received"), Some("fulfilled")] {
             let result = outcome(0, async || Ok(current.map(String::from))).await;
             let known = current.filter(|s| *s != "custom");

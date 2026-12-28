@@ -233,21 +233,36 @@ mod tests {
         }
     }
 
+    async fn attempt(
+        owner: Result<Option<String>, DirectoryUnavailable>,
+        write: Option<Outcome>,
+    ) -> Outcome {
+        let expected = write.is_some();
+        let mut attempted = false;
+        let result = publish(
+            "org_test",
+            listing(),
+            async |uri| {
+                assert_eq!(uri, URI);
+                owner
+            },
+            async |row| {
+                attempted = true;
+                assert_eq!(row.uri, URI);
+                write.expect("unexpected write")
+            },
+        )
+        .await;
+        assert_eq!(attempted, expected);
+        result
+    }
+
     #[tokio::test]
     async fn another_owner_and_a_competing_write_produce_the_same_conflict() {
-        let early = publish(
-            "org_test",
-            listing(),
-            async |_| Ok(Some("other".to_owned())),
-            async |_| panic!("unexpected write"),
-        )
-        .await
-        .unwrap();
-        let late = publish(
-            "org_test",
-            listing(),
-            async |_| Ok(None),
-            async |_| write_failure(&SqlState::UNIQUE_VIOLATION, Some(INDEX)),
+        let early = attempt(Ok(Some("other".to_owned())), None).await.unwrap();
+        let late = attempt(
+            Ok(None),
+            Some(write_failure(&SqlState::UNIQUE_VIOLATION, Some(INDEX))),
         )
         .await
         .unwrap();
@@ -263,21 +278,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_lookup_or_write_never_reports_success() {
-        let lookup = publish(
-            "org_test",
-            listing(),
-            async |_| Err(DirectoryUnavailable),
-            async |_| panic!("unexpected write"),
-        )
-        .await;
+        let lookup = attempt(Err(DirectoryUnavailable), None).await;
         assert!(lookup.is_err());
-        let write = publish(
-            "org_test",
-            listing(),
-            async |_| Ok(None),
-            async |_| Err(DirectoryUnavailable),
-        )
-        .await;
+        let write = attempt(Ok(None), Some(Err(DirectoryUnavailable))).await;
         assert!(write.is_err());
     }
 
