@@ -59,6 +59,27 @@ describe('OrgNotes', () => {
     expect(screen.getByText('Second')).toBeInTheDocument();
   });
 
+  it('keeps multiline text and authors with their own rows when the order changes', () => {
+    const first = makeNote({
+      id: 'one',
+      actorEmail: 'First author',
+      content: 'Line one\n<em>literal markup</em>',
+    });
+    const second = makeNote({ id: 'two', actorEmail: 'Other author', content: 'Second note' });
+    const { rerender } = render(<OrgNotes orgId="org-1" notes={[first, second]} />);
+    const initial = screen.getAllByRole('listitem');
+    expect(initial).toHaveLength(2);
+    expect(initial[0]).toHaveTextContent(first.actorEmail);
+    expect(initial[0].querySelector('p')?.textContent).toBe(first.content);
+    expect(initial[0].querySelector('em')).toBeNull();
+    expect(initial[1]).toHaveTextContent(second.actorEmail);
+    expect(initial[1]).toHaveTextContent(second.content);
+    rerender(<OrgNotes orgId="org-1" notes={[second, first]} />);
+    const reordered = screen.getAllByRole('listitem');
+    expect(reordered[0]).toBe(initial[1]);
+    expect(reordered[1]).toBe(initial[0]);
+  });
+
   it('renders the Add note submit button', () => {
     render(<OrgNotes orgId="org-1" notes={[]} />);
     expect(screen.getByRole('button', { name: /Add note/i })).toBeInTheDocument();

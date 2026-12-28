@@ -12,7 +12,7 @@ fn missing_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
         } else {
             cx.string(tag).upcast()
         };
-        render(cx, create, component, props, children)
+        render(cx, create, component, props, None, children)
     })
 }
 
@@ -21,9 +21,16 @@ fn render<'a>(
     create: Handle<'a, JsFunction>,
     component: Handle<'a, JsValue>,
     props: serde_json::Value,
+    key: Option<Handle<'a, JsValue>>,
     children: Vec<Handle<'a, JsValue>>,
 ) -> JsResult<'a, JsValue> {
-    let mut args = vec![component, Json(props).try_into_js(cx)?.upcast()];
+    let props = Json(props).try_into_js(cx)?;
+    if let Some(key) = key {
+        props
+            .downcast_or_throw::<JsObject, _>(cx)?
+            .set(cx, "key", key)?;
+    }
+    let mut args = vec![component, props.upcast()];
     args.extend(children);
     let receiver = cx.undefined();
     create.call(cx, receiver, args)
@@ -34,6 +41,33 @@ fn dashboard_loading<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> 
     let create = cx.argument::<JsFunction>(0)?;
     crate::views::dashboard_loading(|tag, props, children| {
         let component = cx.string(tag).upcast();
-        render(cx, create, component, props, children)
+        render(cx, create, component, props, None, children)
+    })
+}
+
+#[neon::export]
+fn note_history<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let source = cx.argument::<JsArray>(0)?;
+    let format_time = cx.argument::<JsFunction>(1)?;
+    let create = cx.argument::<JsFunction>(2)?;
+    let receiver = cx.undefined();
+    let mut notes = Vec::new();
+    for index in 0..source.len(cx) {
+        let row = source.get::<JsObject, _, _>(cx, index)?;
+        let id = row.get_value(cx, "id")?;
+        let author = row.get_value(cx, "actorEmail")?;
+        let at = row.get_value(cx, "at")?;
+        let time = format_time.call(cx, receiver, [at])?;
+        let content = row.get_value(cx, "content")?;
+        notes.push(crate::views::Note {
+            id,
+            author,
+            time,
+            content,
+        });
+    }
+    crate::views::note_history(notes, |tag, props, key, children| {
+        let component = cx.string(tag).upcast();
+        render(cx, create, component, props, key, children)
     })
 }

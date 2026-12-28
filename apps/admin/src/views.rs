@@ -99,3 +99,68 @@ pub fn dashboard_loading<T, E>(
         vec![header, grid, table],
     )
 }
+
+pub struct Note<T> {
+    pub id: T,
+    pub author: T,
+    pub time: T,
+    pub content: T,
+}
+
+pub fn note_history<T, E>(
+    notes: Vec<Note<T>>,
+    mut element: impl FnMut(&'static str, Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    if notes.is_empty() {
+        return element(
+            "p",
+            json!({
+                "className": "p-[18px] text-[13.5px] text-[color:var(--ink-muted)]",
+                "children": "No notes yet.",
+            }),
+            None,
+            vec![],
+        );
+    }
+
+    let mut items = Vec::with_capacity(notes.len());
+    for note in notes {
+        let author = element(
+            "span",
+            json!({"className": "text-[12px] font-semibold text-[color:var(--ink-muted)]"}),
+            None,
+            vec![note.author],
+        )?;
+        let time = element(
+            "span",
+            json!({"className": "text-[12px] text-[color:var(--ink-faint)]"}),
+            None,
+            vec![note.time],
+        )?;
+        let heading = element(
+            "div",
+            json!({"className": "mb-1 flex items-center justify-between gap-2"}),
+            None,
+            vec![author, time],
+        )?;
+        let content = element(
+            "p",
+            json!({"className": "whitespace-pre-wrap text-[13.5px] text-[color:var(--ink)]"}),
+            None,
+            vec![note.content],
+        )?;
+        items.push(element(
+            "li",
+            json!({"className": "px-[18px] py-3.5"}),
+            Some(note.id),
+            vec![heading, content],
+        )?);
+    }
+
+    element(
+        "ul",
+        json!({"className": "divide-y divide-[var(--hairline)]"}),
+        None,
+        items,
+    )
+}

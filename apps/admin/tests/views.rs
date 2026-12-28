@@ -105,3 +105,74 @@ fn loading_stops_on_the_first_failed_bar_card_row_or_container() {
         assert_eq!(visits, order[..order.len().min(fail_at + 1)]);
     }
 }
+
+fn history_row(id: &str) -> superadmin::views::Note<Value> {
+    superadmin::views::Note {
+        id: json!(id),
+        author: json!(format!("Author {id}")),
+        time: json!(format!("Time {id}")),
+        content: json!(format!("Body {id}")),
+    }
+}
+
+#[test]
+fn notes_are_keyed_by_id_and_preserve_the_supplied_order() {
+    let history = superadmin::views::note_history(
+        vec![history_row("b"), history_row("a")],
+        |tag, props, key, children: Vec<Value>| Ok::<_, ()>(json!([tag, props, key, children])),
+    )
+    .unwrap();
+    assert_eq!(history[0], "ul");
+    assert_eq!(history[3].as_array().unwrap().len(), 2);
+    for (index, id) in ["b", "a"].into_iter().enumerate() {
+        let row = &history[3][index];
+        assert_eq!(row[0], "li");
+        assert_eq!(row[2], id);
+        let heading = &row[3][0];
+        assert_eq!(heading[0], "div");
+        let labels = &heading[3];
+        assert_eq!(labels[0][0], "span");
+        assert_eq!(labels[0][3][0], format!("Author {id}"));
+        assert_eq!(labels[1][0], "span");
+        assert_eq!(labels[1][3][0], format!("Time {id}"));
+        let body = &row[3][1];
+        assert_eq!(body[0], "p");
+        assert_eq!(
+            body[1]["className"],
+            "whitespace-pre-wrap text-[13.5px] text-[color:var(--ink)]"
+        );
+        assert_eq!(body[3][0], format!("Body {id}"));
+    }
+}
+
+#[test]
+fn empty_note_history_is_a_message_without_a_list() {
+    let mut tags = vec![];
+    let message =
+        superadmin::views::note_history(vec![], |tag, props, key, children: Vec<Value>| {
+            tags.push(tag);
+            assert!(key.is_none());
+            assert!(children.is_empty());
+            Ok::<_, ()>(props)
+        })
+        .unwrap();
+    assert_eq!(tags, ["p"]);
+    assert_eq!(message["children"], "No notes yet.");
+}
+
+#[test]
+fn a_failed_note_element_stops_before_later_elements() {
+    for step in 1..=6 {
+        let mut calls = 0;
+        let result = superadmin::views::note_history(vec![history_row("first")], |_, _, _, _| {
+            calls += 1;
+            if calls == step {
+                Err(step)
+            } else {
+                Ok(Value::Null)
+            }
+        });
+        assert_eq!(result, Err(step));
+        assert_eq!(calls, step);
+    }
+}

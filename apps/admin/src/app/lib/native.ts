@@ -743,6 +743,11 @@ interface NativeApi {
   projectSubjectRequest(row: object): SubjectDataRequest;
   projectAccountAudit(asTarget: boolean, event: AuditEvent): SubjectAuditEntry;
   reduceActorsToRole(value: unknown, spread: (source: object) => object): unknown;
+  noteHistory(
+    notes: OrgNote[],
+    formatTime: (at: number) => string,
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   dashboardLoading(create: typeof import('react').createElement): React.ReactElement;
   missingPage(
     standalone: boolean,
@@ -1947,6 +1952,7 @@ export const {
   projectAccountAudit,
   reduceActorsToRole,
   dashboardLoading,
+  noteHistory,
   missingPage,
   campaignDraft,
   campaignDelivery,
