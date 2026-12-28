@@ -348,7 +348,7 @@ interface NativeApi {
     consent: boolean;
     start: number;
     now: number;
-    timestamp: string;
+    timestamp: Date;
     env: string | undefined;
     buildSha: string | undefined;
   }): {

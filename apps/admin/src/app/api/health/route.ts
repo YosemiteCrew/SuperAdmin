@@ -174,7 +174,7 @@ export async function GET() {
     ...intakeStatus(),
     start: startedAt,
     now: Date.now(),
-    timestamp: new Date().toISOString(),
+    timestamp: new Date(),
     env: process.env.NODE_ENV,
     buildSha: buildSha(),
   });

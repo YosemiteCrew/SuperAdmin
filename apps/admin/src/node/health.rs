@@ -1,5 +1,6 @@
-use crate::health;
+use crate::{deadlines, health};
 use neon::prelude::*;
+use neon::types::JsDate;
 
 fn intake<'a>(
     cx: &mut FunctionContext<'a>,
@@ -56,7 +57,10 @@ fn health_response<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
         }
         body.set(cx, "reason", safe)?;
     }
-    let timestamp = input.get::<JsString, _, _>(cx, "timestamp")?;
+    let reading = input.get::<JsDate, _, _>(cx, "timestamp")?.value(cx);
+    let Some(timestamp) = deadlines::time_clip(reading).and_then(deadlines::iso_timestamp) else {
+        return cx.throw_range_error("Invalid time value");
+    };
     let env = input.get_value(cx, "env")?;
     let build = input.get_value(cx, "buildSha")?;
     let env = super::string(cx, env);
@@ -64,7 +68,7 @@ fn health_response<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
     let (env, build) = health::build_info(env.as_deref(), build.as_deref());
     body.set(cx, "intake", configured)?;
     body.prop(cx, "uptime").set(health.uptime)?;
-    body.set(cx, "timestamp", timestamp)?;
+    body.prop(cx, "timestamp").set(timestamp)?;
     body.prop(cx, "env").set(env)?;
     let sha: Handle<JsValue> = match build {
         Some(label) => cx.string(label).upcast(),

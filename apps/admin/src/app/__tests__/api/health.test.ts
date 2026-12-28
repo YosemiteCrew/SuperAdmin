@@ -15,6 +15,7 @@ jest.mock('@/app/config/env.server', () => ({
 
 import { prisma } from '@superadmin/database';
 import { GET } from '@/app/api/health/route';
+import { healthResponse } from '@/app/lib/native';
 
 const mockQueryRaw = prisma.$queryRaw as unknown as jest.Mock;
 
@@ -52,6 +53,38 @@ describe('GET /api/health', () => {
       expect(json.uptime).toBeGreaterThanOrEqual(0);
       expect(typeof json.timestamp).toBe('string');
       expect(typeof json.env).toBe('string');
+    });
+
+    it('uses the response instant independently of the uptime reading', async () => {
+      jest.useFakeTimers({ now: -1 });
+      const now = jest.spyOn(Date, 'now').mockReturnValue(0);
+      try {
+        const response = await GET();
+        const body = (await response.json()) as HealthBody;
+        expect(body.timestamp).toBe('1969-12-31T23:59:59.999Z');
+      } finally {
+        now.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+
+    it('rejects invalid response dates and accepts the full calendar range', () => {
+      const respond = (timestamp: Date) =>
+        healthResponse({
+          reason: null,
+          contact: true,
+          consent: false,
+          start: 0,
+          now: 1000,
+          timestamp,
+          env: undefined,
+          buildSha: undefined,
+        });
+      expect(() => respond(new Date(Number.NaN))).toThrow('Invalid time value');
+      for (const ms of [-8640000000000000, -1, 0, 951782400123, 8640000000000000]) {
+        const date = new Date(ms);
+        expect(respond(date).body.timestamp).toBe(date.toISOString());
+      }
     });
 
     it('emits no-store cache header', async () => {
