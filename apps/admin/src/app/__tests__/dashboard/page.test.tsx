@@ -55,6 +55,25 @@ beforeEach(() => {
 });
 
 describe('DashboardPage', () => {
+  it('keeps the count and queue link together ahead of the activity panels', async () => {
+    const { default: Dashboard } = await import('@/app/(routes)/(dashboard)/dashboard/page');
+    render(await Dashboard());
+    const header = screen.getByRole('heading', { name: 'Dashboard', level: 1 }).closest('header')!;
+    expect(header).toHaveTextContent('Overview of activity in your Super Admin account.');
+    const summary = header.nextElementSibling!;
+    const link = screen.getByRole('link', { name: /Businesses awaiting approval/ });
+    expect(link).toHaveAttribute('href', '/approvals');
+    expect(link).toHaveClass('group');
+    expect(link).toHaveTextContent('Businesses awaiting approval2Review queue →');
+    expect(summary).toHaveClass('lg:grid-cols-4');
+    expect(summary.lastElementChild).toBe(link);
+    expect(summary.firstElementChild).toHaveTextContent('Total users42');
+    expect(summary.firstElementChild).toHaveClass('gap-2', 'py-5');
+    expect(screen.getByText('42')).toHaveClass('text-[32px]');
+    expect(screen.getByText('Review queue →')).toHaveClass('text-xs');
+    expect(summary.nextElementSibling).toContainElement(screen.getByTestId('audit-timeline'));
+  });
+
   it('counts the businesses waiting for approval on the production backend', async () => {
     const mod = await import('@/app/(routes)/(dashboard)/dashboard/page');
     render(await mod.default());

@@ -30,6 +30,44 @@ function makeUser(recipeId: string) {
 describe('AnalyticsPage sign-in methods', () => {
   beforeEach(() => jest.clearAllMocks());
 
+  it('keeps each ratio next to its own sample and below the signup windows', async () => {
+    const { getMFAStats } = await import('@/app/features/analytics');
+    jest.mocked(getMFAStats).mockResolvedValueOnce({ mfaEnabled: 3, total: 4, adoptionPct: 75 });
+    getUserCountMock.mockResolvedValue(704);
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: Array.from({ length: 500 }, (_, index) => ({
+        ...makeUser('emailpassword'),
+        id: String(index),
+        timeJoined: Date.now() - (index === 0 ? 0 : 12 * 86400000),
+      })),
+    });
+    render(await AnalyticsPage());
+    const heading = screen.getByRole('heading', { name: 'Analytics', level: 1 });
+    const totals = heading.closest('header')!.nextElementSibling!;
+    expect(totals).toHaveClass('sm:grid-cols-3');
+    expect(totals.children[1]).toHaveTextContent(
+      'New in last 7 days1Based on the 500 newest users'
+    );
+    expect(totals.children[2]).toHaveTextContent(
+      'New in last 30 days500Based on the 500 newest users'
+    );
+    const rates = totals.nextElementSibling!;
+    expect(rates).toHaveClass('sm:grid-cols-2');
+    expect(rates.firstElementChild).toHaveTextContent(
+      'Email verification rate100%500 of 500 email accountsBased on the 500 newest users'
+    );
+    expect(rates.lastElementChild).toHaveTextContent(
+      'MFA adoption rate75%3 of 4 sampled usersSample of 4 users, refreshed every 5 min'
+    );
+    expect(rates.lastElementChild).toHaveClass('gap-[7px]', 'py-[18px]');
+    expect(screen.getByText('75%')).toHaveClass('text-[30px]');
+    expect(screen.getByText('3 of 4 sampled users')).toHaveClass('text-[12.5px]', 'font-semibold');
+    expect(screen.getByText('Sample of 4 users, refreshed every 5 min')).toHaveClass(
+      'text-[11.5px]'
+    );
+    expect(rates.nextElementSibling).toContainElement(screen.getByRole('table'));
+  });
+
   it('shows an empty methods panel without inventing a peak day', async () => {
     getUserCountMock.mockResolvedValue(0);
     getUsersNewestFirstMock.mockResolvedValue({ users: [] });

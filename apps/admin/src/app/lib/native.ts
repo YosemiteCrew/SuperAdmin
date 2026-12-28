@@ -1003,6 +1003,30 @@ interface NativeApi {
   ): CloudUsersStats;
   statisticsSuccess(): ResponseInit;
   statisticsUnavailable(): [{ error: 'unavailable' }, ResponseInit];
+  dashboardOverview(
+    data: {
+      total: string;
+      signups: ReturnType<NativeApi['dashboardSignups']>;
+      sample: string | null;
+      latest: { value: string; hint: string | undefined };
+      approvals: ReturnType<NativeApi['dashboardApprovals']>;
+    },
+    panels: React.ReactElement,
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default
+  ): React.ReactElement;
+  analyticsOverview(
+    data: {
+      total: string;
+      week: string;
+      month: string;
+      sample: string | undefined;
+      verification: ReturnType<NativeApi['analyticsVerification']>;
+      mfa: ReturnType<NativeApi['analyticsMfa']>;
+    },
+    panels: React.ReactElement,
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   dashboardFetch(): {
     tenantId: string;
     limit: number;
@@ -1991,6 +2015,7 @@ export const {
   analyticsActivity,
   analyticsMethods,
   analyticsMfa,
+  analyticsOverview,
   analyticsQuery,
   analyticsTrend,
   analyticsVerification,
@@ -2187,6 +2212,7 @@ export const {
   dashboardInitials,
   dashboardLatest,
   dashboardMethods,
+  dashboardOverview,
   dashboardRelative,
   dashboardSampleHint,
   dashboardSignups,

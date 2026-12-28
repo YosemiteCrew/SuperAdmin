@@ -77,3 +77,31 @@ fn dashboard_methods(cx: &mut FunctionContext) -> NeonResult<Json<Vec<usize>>> {
     }
     Ok(Json(dashboard::methods(&ids)))
 }
+
+#[neon::export]
+fn dashboard_overview<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let (Json(data), panels, create, link) = cx.args::<(
+        Json<dashboard::Overview>,
+        Handle<JsValue>,
+        Handle<JsFunction>,
+        Handle<JsValue>,
+    )>()?;
+    dashboard::overview(data, panels, |tag, props, children| {
+        let component = if tag == "Link" {
+            link
+        } else {
+            cx.string(tag).upcast()
+        };
+        super::views::render(cx, create, component, props, None, children)
+    })
+}
+
+#[neon::export]
+fn analytics_overview<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let (Json(data), panels, create) =
+        cx.args::<(Json<dashboard::Growth>, Handle<JsValue>, Handle<JsFunction>)>()?;
+    dashboard::growth(data, panels, |tag, props, children| {
+        let component = cx.string(tag).upcast();
+        super::views::render(cx, create, component, props, None, children)
+    })
+}

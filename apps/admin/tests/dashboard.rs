@@ -132,3 +132,174 @@ fn methods_keep_first_index_of_each_exact_id() {
     assert_eq!(methods(&ids), [0, 1, 3, 4]);
     assert!(methods(&[]).is_empty());
 }
+
+use serde_json::{Value, json};
+
+fn element(tag: &str, props: Value, rows: Vec<Value>) -> Result<Value, &'static str> {
+    Ok(json!({"tag":tag, "props":props, "rows":rows}))
+}
+
+fn text(card: &Value) -> Vec<&str> {
+    card["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| {
+            assert_eq!(line["tag"], "p");
+            line["props"]["children"].as_str().unwrap()
+        })
+        .collect()
+}
+
+fn summary() -> Overview {
+    Overview {
+        total: "200".into(),
+        signups: signups(0., &[0.; 100], 100, 5),
+        sample: sample_hint(100),
+        latest: Reading {
+            value: "just now".into(),
+            sub: None,
+            hint: Some("Jan 1, 2026".into()),
+        },
+        approvals: Reading {
+            value: "3".into(),
+            sub: None,
+            hint: Some("Review queue →".into()),
+        },
+    }
+}
+
+#[test]
+fn signup_notes_and_the_approval_destination_stay_with_their_counts() {
+    let page = overview(summary(), json!("panels"), element).unwrap();
+    let rows = &page["rows"];
+    assert_eq!(rows[0]["tag"], "header");
+    assert_eq!(rows[0]["rows"][0]["props"]["children"], "Dashboard");
+    assert_eq!(
+        rows[0]["rows"][1]["props"]["children"],
+        "Overview of activity in your Super Admin account."
+    );
+    assert_eq!(
+        rows[1]["props"]["className"],
+        "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+    );
+    let cards = &rows[1]["rows"];
+    assert_eq!(text(&cards[0]), ["Total users", "200"]);
+    assert_eq!(
+        text(&cards[1]),
+        [
+            "New in last 7 days",
+            "100+",
+            "Sampled from the 100 newest users"
+        ]
+    );
+    assert_eq!(
+        text(&cards[2]),
+        ["Latest signup", "just now", "Jan 1, 2026"]
+    );
+    assert_eq!(cards[3]["tag"], "Link");
+    assert_eq!(
+        cards[3]["props"],
+        json!({"href":"/approvals","className":"group"})
+    );
+    assert_eq!(
+        text(&cards[3]["rows"][0]),
+        ["Businesses awaiting approval", "3", "Review queue →"]
+    );
+    assert_eq!(rows[2], "panels");
+}
+
+fn rates() -> Growth {
+    Growth {
+        total: "620".into(),
+        week: "7".into(),
+        month: "33".into(),
+        sample: Some("sample".into()),
+        verification: Reading {
+            value: "25%".into(),
+            sub: Some("2 of 8".into()),
+            hint: None,
+        },
+        mfa: Reading {
+            value: "50%".into(),
+            sub: Some("3 of 6".into()),
+            hint: Some("refreshed".into()),
+        },
+    }
+}
+
+#[test]
+fn growth_separates_the_activity_window_from_the_rate_denominators() {
+    let page = growth(rates(), json!("trend"), element).unwrap();
+    let rows = &page["rows"];
+    assert_eq!(rows[0]["rows"][0]["props"]["children"], "Analytics");
+    assert_eq!(
+        rows[0]["rows"][1]["props"]["children"],
+        "User growth, sign-in methods, and security posture."
+    );
+    assert_eq!(
+        rows[1]["props"]["className"],
+        "grid grid-cols-1 gap-4 sm:grid-cols-3"
+    );
+    assert_eq!(
+        rows[2]["props"]["className"],
+        "grid grid-cols-1 gap-4 sm:grid-cols-2"
+    );
+    let counts = &rows[1]["rows"];
+    assert_eq!(text(&counts[0]), ["Total users", "620"]);
+    assert_eq!(text(&counts[1]), ["New in last 7 days", "7", "sample"]);
+    assert_eq!(text(&counts[2]), ["New in last 30 days", "33", "sample"]);
+    let ratios = &rows[2]["rows"];
+    assert_eq!(
+        text(&ratios[0]),
+        ["Email verification rate", "25%", "2 of 8", "sample"]
+    );
+    assert_eq!(
+        text(&ratios[1]),
+        ["MFA adoption rate", "50%", "3 of 6", "refreshed"]
+    );
+    assert_eq!(rows[3], "trend");
+}
+
+#[test]
+fn empty_caveats_and_missing_ratios_do_not_leave_blank_lines() {
+    let mut data = rates();
+    data.sample = Some(String::new());
+    data.verification.sub = Some(String::new());
+    data.mfa.sub = None;
+    data.mfa.hint = None;
+    let page = growth(data, Value::Null, element).unwrap();
+    let ratios = &page["rows"][2]["rows"];
+    assert_eq!(text(&ratios[0]), ["Email verification rate", "25%"]);
+    assert_eq!(text(&ratios[1]), ["MFA adoption rate", "50%"]);
+}
+
+#[test]
+fn a_failed_element_stops_the_summary_at_that_position() {
+    for analytics in [true, false] {
+        let size = if analytics { 27 } else { 21 };
+        for fail_at in 1..=size + 1 {
+            let mut visits = 0;
+            let draw = |_: &str, _: Value, _: Vec<()>| {
+                visits += 1;
+                if visits == fail_at {
+                    Err(visits)
+                } else {
+                    Ok(())
+                }
+            };
+            let result = if analytics {
+                growth(rates(), (), draw)
+            } else {
+                overview(summary(), (), draw)
+            };
+            if fail_at <= size {
+                assert_eq!(result, Err(fail_at));
+                assert_eq!(visits, fail_at);
+            } else {
+                assert_eq!(result, Ok(()));
+                assert_eq!(visits, size);
+            }
+        }
+    }
+}
