@@ -112,6 +112,27 @@ jobs:
           scenario=the_service_reads_only_revoked_ids_in_order_over_verified_tls
           test "$(grep -Fxc "test $scenario ... ok" "$RUNNER_TEMP/service-tests")" = 1
 
+      - name: Confirm stored results
+        run: |
+          set -euo pipefail
+          required=(
+            persisted_invitation_changes
+            persisted_campaigns_preserve_both_sends_and_history_order
+            persisted_consent_uses_insertion_order_for_tied_decisions
+            persisted_contact_requests_keep_filters_and_order
+            the_database_probe_and_revocation_read_use_the_same_connection_settings
+            competing_contact_edits_report_the_winner_and_reject_stale_changes
+            persisted_notes_keep_the_newest_fifty_per_organization
+            persisted_directory_observes_eligibility_ownership_and_visibility
+            the_rights_register_counts_open_requests_before_the_chosen_instant
+            competing_rights_decisions_preserve_the_recorded_outcome
+            the_register_preserves_receipt_dates_and_rejects_duplicate_ids
+            the_register_resolves_the_selected_contact_before_counting_due_requests
+          )
+          for scenario in "${required[@]}"; do
+            test "$(grep -Fxc "test $scenario ... ok" "$RUNNER_TEMP/service-tests")" = 1
+          done
+
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs
 
@@ -220,7 +241,7 @@ jobs:
           set -euo pipefail
           scope=(Cargo.toml Cargo.lock 'src/*.rs' tests server)
           if [[ "$PART" == server ]]; then
-            scope=(server)
+            scope=(server ../../packages/database/prisma/migrations)
           fi
           changed=0
           git diff --quiet "$BASE_COMMIT"...HEAD -- "${scope[@]}" || changed=$?
@@ -233,7 +254,9 @@ jobs:
           options=(--no-shuffle --jobs 2 --jobserver-tasks 2 --cargo-arg=--locked)
           if [[ "$PART" == server ]]; then
             cd server
+            export ADMIN_TEST_MIGRATIONS="$PWD/../../../packages/database/prisma/migrations"
             options+=(--file 'src/*.rs')
+            options+=(--file 'src/database/*.rs')
           else
             options+=(--shard "$PART" --sharding round-robin
               --file src/lib.rs --file src/csv.rs --file src/access.rs

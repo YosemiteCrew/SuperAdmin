@@ -1,4 +1,5 @@
 mod database;
+mod directory;
 mod revocations;
 mod signing_key;
 use axum::{
@@ -9,7 +10,11 @@ use axum::{
     routing::any,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-pub use database::Database;
+pub use database::{
+    Database, ProbeFailure, campaigns, consent, contacts, invitations, listing::ListingResult,
+    notes, register::Register, rights,
+};
+pub use directory::{ClinicDirectory, DirectoryUnavailable};
 pub use revocations::Revocations;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -21,6 +26,15 @@ use uuid::Uuid;
 
 pub trait Probe: Send + Sync + 'static {
     fn ready(&self) -> impl Future<Output = bool> + Send;
+
+    fn check(&self) -> impl Future<Output = Result<(), ProbeFailure>> + Send {
+        async {
+            self.ready()
+                .await
+                .then_some(())
+                .ok_or(ProbeFailure::Connection)
+        }
+    }
 }
 
 pub struct Settings {
@@ -98,8 +112,24 @@ impl Settings {
 #[derive(Serialize)]
 struct Reason {
     name: &'static str,
-    code: &'static str,
+    code: Option<&'static str>,
 }
+
+impl From<ProbeFailure> for Reason {
+    fn from(error: ProbeFailure) -> Self {
+        match error {
+            ProbeFailure::Interrupted => Self {
+                name: "Error",
+                code: None,
+            },
+            ProbeFailure::Connection | ProbeFailure::Timeout | ProbeFailure::Query => Self {
+                name: "PrismaClientKnownRequestError",
+                code: Some("P2010"),
+            },
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Intake {
     contact: &'static str,
@@ -149,7 +179,7 @@ impl<P: Probe + Revocations, C: Fn() -> SystemTime> Service<P, C> {
         if uri.path() == revocations::PATH {
             return revocations::list(&self.probe).await;
         }
-        let up = self.probe.ready().await;
+        let probe = self.probe.check().await;
         let s = &self.settings;
         let (Some(start), Some(now), Some(timestamp)) = (
             self.start,
@@ -158,14 +188,17 @@ impl<P: Probe + Revocations, C: Fn() -> SystemTime> Service<P, C> {
         ) else {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         };
-        let health = public_health(up, s.contact, s.consent, start as f64, now as f64);
+        let health = public_health(
+            probe.is_ok(),
+            s.contact,
+            s.consent,
+            start as f64,
+            now as f64,
+        );
         let body = Payload {
             status: health.status,
             database: health.database,
-            reason: (!up).then_some(Reason {
-                name: "PrismaClientKnownRequestError",
-                code: "P2010",
-            }),
+            reason: probe.err().map(Reason::from),
             intake: Intake {
                 contact: health.contact,
                 consent: health.consent,

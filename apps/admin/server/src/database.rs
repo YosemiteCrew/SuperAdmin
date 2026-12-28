@@ -1,10 +1,23 @@
+pub mod campaigns;
+pub mod consent;
+pub mod contacts;
+pub mod invitations;
+pub(crate) mod listing;
+pub mod notes;
+pub mod register;
+pub mod rights;
+mod time;
+
 use crate::Probe;
+use crate::directory::{self, Clinic, ClinicDirectory, DirectoryUnavailable};
+
 use deadpool_postgres::{Manager, Pool};
 use native_tls::{Certificate, TlsConnector};
 use percent_encoding::percent_decode_str;
 use postgres_native_tls::MakeTlsConnector;
+use std::error::Error;
 use std::io::{self, Write};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio_postgres::{Config, config::SslMode};
 use url::Url;
 
@@ -116,27 +129,75 @@ impl Database {
     }
 }
 
-#[derive(Debug)]
-enum ProbeFailure {
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProbeFailure {
     Connection,
+    Interrupted,
     Query,
     Timeout,
 }
 
-fn report(result: Result<(), ProbeFailure>, mut log: impl Write) -> bool {
-    if let Err(stage) = result {
-        let _ = writeln!(log, "[health] database probe failed: {stage:?}");
-        return false;
+fn connection_failure(error: deadpool_postgres::PoolError) -> ProbeFailure {
+    if let deadpool_postgres::PoolError::Backend(driver) = error
+        && let Some(io) = driver.source().and_then(|e| e.downcast_ref::<io::Error>())
+        && io.kind() == io::ErrorKind::UnexpectedEof
+    {
+        return ProbeFailure::Interrupted;
     }
-    true
+    ProbeFailure::Connection
+}
+
+fn report(result: Result<(), ProbeFailure>, mut log: impl Write) -> Result<(), ProbeFailure> {
+    if let Err(error) = &result {
+        let stage = match error {
+            ProbeFailure::Interrupted => &ProbeFailure::Connection,
+            other => other,
+        };
+        let _ = writeln!(log, "[health] database probe failed: {stage:?}");
+    }
+    result
 }
 
 impl Database {
+    pub async fn clinic_directory(
+        &self,
+        observed_at: SystemTime,
+    ) -> Result<ClinicDirectory, DirectoryUnavailable> {
+        directory::read(
+            observed_at,
+            async |sql, at| {
+                self.query_with(sql, &[&at])
+                    .await?
+                    .iter()
+                    .map(|row| row.try_get("orgId").map_err(|_| ProbeFailure::Query))
+                    .collect::<Result<_, _>>()
+            },
+            async |sql, ids| {
+                self.query_with(sql, &[&ids])
+                    .await?
+                    .iter()
+                    .map(Clinic::try_from)
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| ProbeFailure::Query)
+            },
+        )
+        .await
+        .map_err(|_| DirectoryUnavailable)
+    }
+
     async fn query(&self, sql: &'static str) -> Result<Vec<tokio_postgres::Row>, ProbeFailure> {
+        self.query_with(sql, &[]).await
+    }
+
+    async fn query_with(
+        &self,
+        sql: &'static str,
+        params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    ) -> Result<Vec<tokio_postgres::Row>, ProbeFailure> {
         tokio::time::timeout(TIMEOUT, async {
-            let client = self.0.get().await.map_err(|_| ProbeFailure::Connection)?;
+            let client = self.0.get().await.map_err(connection_failure)?;
             client
-                .query(sql, &[])
+                .query(sql, params)
                 .await
                 .map_err(|_| ProbeFailure::Query)
         })
@@ -158,6 +219,10 @@ async fn check_health<R, F: Future<Output = Result<Vec<R>, ProbeFailure>>>(
 
 impl Probe for Database {
     async fn ready(&self) -> bool {
+        self.check().await.is_ok()
+    }
+
+    async fn check(&self) -> Result<(), ProbeFailure> {
         let result = check_health(|sql| self.query(sql)).await;
         report(result, io::stderr().lock())
     }
@@ -253,21 +318,25 @@ mod tests {
     #[test]
     fn reports_only_the_failed_stage_and_keeps_the_probe_result() {
         let mut log = Vec::new();
-        assert!(report(Ok(()), &mut log));
+        assert_eq!(report(Ok(()), &mut log), Ok(()));
         assert!(log.is_empty());
         for (error, stage) in [
             (ProbeFailure::Connection, "Connection"),
+            (ProbeFailure::Interrupted, "Connection"),
             (ProbeFailure::Query, "Query"),
             (ProbeFailure::Timeout, "Timeout"),
         ] {
-            assert!(!report(Err(error), &mut log));
+            assert!(report(Err(error), &mut log).is_err());
             assert_eq!(
                 log,
                 format!("[health] database probe failed: {stage}\n").as_bytes()
             );
             log.clear();
         }
-        assert!(!report(Err(ProbeFailure::Timeout), &mut [][..]));
+        assert_eq!(
+            report(Err(ProbeFailure::Timeout), &mut [][..]),
+            Err(ProbeFailure::Timeout)
+        );
     }
 
     #[test]

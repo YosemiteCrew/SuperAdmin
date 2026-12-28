@@ -335,3 +335,101 @@ fn the_service_must_read_the_saved_revocations() {
         ]
     );
 }
+
+#[test]
+fn server_tests_use_the_same_migrations_in_isolated_builds() {
+    let behavior = CI.split_once("\n  behavior:\n").unwrap().1;
+    let steps = lines(behavior.split_once("\n  ci:\n").unwrap().0);
+    let changed = position(
+        &steps,
+        r#"scope=(server ../../packages/database/prisma/migrations)"#,
+    );
+    let server = position(&steps, "cd server");
+    let migrations = position(
+        &steps,
+        r#"export ADMIN_TEST_MIGRATIONS="$PWD/../../../packages/database/prisma/migrations""#,
+    );
+    let check = unique(&steps, "server files", |line| {
+        line.starts_with("cargo mutants ")
+    });
+    let nested = position(&steps, "options+=(--file 'src/database/*.rs')");
+    assert!(changed < server && server < migrations && migrations < nested && nested < check);
+}
+
+#[test]
+fn nested_service_files_need_complete_results() {
+    let workflow = include_str!("../../.github/workflows/sonar-cloud-analysis.yml");
+    let (setup, report) = workflow
+        .split_once(r#"cargo llvm-cov report --json --summary-only | jq -se --rawfile sources "$RUNNER_TEMP/server-sources" '"#)
+        .unwrap();
+    assert!(
+        setup
+            .trim_end()
+            .ends_with(r#"find "$PWD/src" -name '*.rs' -print0 > "$RUNNER_TEMP/server-sources""#)
+    );
+    let filter = report.split_once('\'').unwrap().0;
+    let cases = r#"
+        def file($name):
+          {count: 20, covered: 19, percent: 95} as $metric |
+          {filename: $name, summary: {lines: $metric, functions: $metric, regions: $metric}};
+        def report($files): [{data: [{files: $files}]}];
+        "src/lib.rs\u0000src/database/time.rs\u0000" as $sources |
+        file("src/lib.rs") as $top |
+        file("src/database/time.rs") as $time |
+        [
+          report([$top, $time]),
+          report([$top]),
+          report([$time]),
+          report([$top, $time, $time]),
+          report([$top, ($time | .summary.lines.percent = 94.99)]),
+          report([$top, ($time | .summary.functions.percent = "95")]),
+          report([$top, ($time | .summary.lines.count = 0)]),
+          report([$top, ($time | .summary.lines = {count:0, covered:0, percent:100})]),
+          report([$top, ($time | .summary.lines = {count:20.5, covered:20, percent:97.56})]),
+          report([$top, ($time | .summary.lines = {count:100, covered:94, percent:100})]),
+          report([$top, ($time | .summary.lines.covered = 18)]),
+          report([$top, ($time | .summary.lines.covered = 21)]),
+          report([$top, ($time | .summary.lines.covered = 19.5)]),
+          report([$top, ($time | .summary.lines.percent = 101)]),
+          report([$top, ($time | del(.summary.regions))])
+        ] | map("#;
+    let script = format!("{cases}{filter}) | .[0] == true and all(.[1:][]; . == false)");
+    let result = std::process::Command::new("jq")
+        .env_clear()
+        .args(["-ne", &script])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "unexpected per-file results");
+}
+
+#[test]
+fn the_service_must_exercise_every_storage_scenario() {
+    let source = include_str!("../../apps/admin/server/tests/persistence.rs");
+    let mut expected = source
+        .split("#[test]\nfn ")
+        .skip(1)
+        .map(|case| case.split_once("()").unwrap().0)
+        .collect::<Vec<_>>();
+    expected.sort_unstable();
+    assert_eq!(expected.len(), 13);
+    let primary = "the_service_reads_only_revoked_ids_in_order_over_verified_tls";
+    let (earlier, check) = CI
+        .split_once("      - name: Confirm stored results\n")
+        .unwrap();
+    assert!(earlier.contains(&format!("scenario={primary}\n")));
+    let step = lines(check.split_once("\n      - name: ").unwrap().0);
+    assert_eq!(&step[..3], ["run: |", "set -euo pipefail", "required=("]);
+    let end = position(&step, ")");
+    let mut actual = step[3..end].to_vec();
+    actual.push(primary);
+    actual.sort_unstable();
+    assert_eq!(actual, expected);
+    assert_eq!(
+        &step[end + 1..],
+        [
+            r#"for scenario in "${required[@]}"; do"#,
+            r#"test "$(grep -Fxc "test $scenario ... ok" "$RUNNER_TEMP/service-tests")" = 1"#,
+            "done",
+        ]
+    );
+}

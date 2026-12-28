@@ -322,6 +322,18 @@ impl Drop for Running {
 
 #[test]
 fn failed_tls_never_sends_startup_or_discloses_metadata() {
+    failed_negotiation(
+        b"N",
+        r#"{"name":"PrismaClientKnownRequestError","code":"P2010"}"#,
+    );
+}
+
+#[test]
+fn interrupted_handshake_keeps_the_public_error_without_a_code() {
+    failed_negotiation(b"", r#"{"name":"Error","code":null}"#);
+}
+
+fn failed_negotiation(reply: &[u8], reason: &str) {
     let backend = TcpListener::bind(LOCAL).unwrap();
     let db = backend.local_addr().unwrap();
     let port = TcpListener::bind(LOCAL).unwrap().local_addr().unwrap();
@@ -356,12 +368,19 @@ fn failed_tls_never_sends_startup_or_discloses_metadata() {
     let mut packet = [0u8; 8];
     peer.read_exact(&mut packet).unwrap();
     assert_eq!(u64::from_be_bytes(packet), (8u64 << 32) | 80877103);
-    peer.write_all(b"N").unwrap();
+    peer.write_all(reply).unwrap();
+    peer.shutdown(std::net::Shutdown::Write).unwrap();
     assert_eq!(peer.read(&mut packet).unwrap(), 0);
     let result = request.join().unwrap();
     assert_eq!(result.status, 503);
     assert_eq!(result.field("cache-control"), "no-store, max-age=0");
-    assert!(result.payload.starts_with(r#"{"status":"degraded","database":"down","reason":{"name":"PrismaClientKnownRequestError","code":"P2010"},"intake":{"contact":"configured","consent":"unconfigured"},"uptime":"#));
+    let expected = [
+        r#"{"status":"degraded","database":"down","reason":"#,
+        reason,
+        r#","intake":{"contact":"configured","consent":"unconfigured"},"uptime":"#,
+    ]
+    .concat();
+    assert!(result.payload.starts_with(&expected));
     assert!(result.payload.contains(r#""env":"development""#));
     for forbidden in [
         "probe_marker",
