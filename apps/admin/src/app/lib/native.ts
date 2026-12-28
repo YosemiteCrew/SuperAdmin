@@ -2148,6 +2148,12 @@ interface NativeApi {
     noMatch: string | null;
   };
   organizationFilter(value: string): OrgFilter;
+  parseOrgFilter(value: string | undefined): OrgFilter;
+  filterOrganizations(
+    organizations: SuperAdminOrganization[],
+    options: { state?: OrgFilter; search?: string }
+  ): SuperAdminOrganization[];
+  organizationCounts(organizations: SuperAdminOrganization[]): Record<OrgFilter, number>;
   matchingOrganizations(rows: Business[], state: OrgFilter, search: string): number[];
   countOrganizations(rows: Business[]): Record<OrgFilter, number>;
   approvalOrder(created: number[]): number[];
@@ -2646,6 +2652,9 @@ export const {
   organizationPageQuery,
   organizationPageView,
   organizationFilter,
+  parseOrgFilter,
+  filterOrganizations,
+  organizationCounts,
   matchingOrganizations,
   countOrganizations,
   approvalOrder,

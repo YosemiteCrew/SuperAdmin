@@ -71,6 +71,52 @@ describe('filterOrganizations', () => {
     expect(filterOrganizations(both, { search: '\ud801' })).toEqual([second]);
   });
 
+  it('keeps object identity and repeated matches after Unicode case conversion', () => {
+    const repeated = org({ name: 'İstanbul' });
+    const decomposed = org({ name: 'i\u0307zmir' });
+    const rows = [repeated, org({ name: 'Isparta' }), decomposed, repeated];
+    const found = filterOrganizations(rows, { search: '\ufeffİ\u00a0' });
+    expect(found).toHaveLength(3);
+    expect(found[0]).toBe(repeated);
+    expect(found[1]).toBe(decomposed);
+    expect(found[2]).toBe(repeated);
+    expect(rows).toHaveLength(4);
+  });
+
+  it('reads names only for a nonempty search and stops at a failed read', () => {
+    const failure = new Error('Name missing');
+    const readName = jest.fn(() => 'Birch');
+    const first = org({ isActive: false });
+    const last = org({});
+    Object.defineProperty(first, 'name', {
+      get() {
+        throw failure;
+      },
+    });
+    Object.defineProperty(last, 'name', { get: readName });
+    const rows = [first, last];
+    expect(filterOrganizations(rows, { state: 'pending', search: '\uFEFF ' })[0]).toBe(last);
+    expect(() => filterOrganizations(rows, { state: 'pending', search: 'birch' })).toThrow(failure);
+    expect(readName).not.toHaveBeenCalled();
+  });
+
+  it('carries the same status precedence through counts and filtering', () => {
+    const row = org({});
+    Object.defineProperties(row, {
+      isActive: { value: 0 },
+      isVerified: { value: 'yes' },
+    });
+    const active = org({});
+    Object.defineProperties(active, {
+      isActive: { value: 1 },
+      isVerified: { value: '' },
+    });
+    const rows = [row, active];
+    expect(organizationCounts(rows)).toEqual({ all: 2, verified: 0, pending: 1, suspended: 1 });
+    expect(filterOrganizations(rows, { state: 'pending' })).toEqual([active]);
+    expect(filterOrganizations(rows, { state: 'suspended' })).toEqual([row]);
+  });
+
   it('combines state and search', () => {
     expect(
       filterOrganizations(ORGS, { state: 'suspended', search: 'acme' }).map((o) => o.id)

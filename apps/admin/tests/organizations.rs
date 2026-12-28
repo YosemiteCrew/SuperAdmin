@@ -74,3 +74,39 @@ fn counts_only_complete_days_in_the_waiting_label() {
     }
     assert_eq!(waiting_label(f64::NAN, created), "Waiting");
 }
+
+#[test]
+fn directory_keys_cover_the_full_unit_range_without_collisions() {
+    use superadmin::organizations::directory_key;
+    assert_eq!(directory_key(&[]), "");
+    let units: Vec<_> = (0..=u16::MAX).collect();
+    let key = directory_key(&units);
+    let chars: Vec<_> = key.chars().collect();
+    assert_eq!(chars.len(), units.len());
+    assert_eq!(
+        &chars[..128],
+        &(0_u8..=127).map(char::from).collect::<Vec<_>>()
+    );
+    assert_eq!(chars[128], '\u{f0000}');
+    assert_eq!(chars.last(), Some(&'\u{fff7f}'));
+    assert!(chars.is_sorted_by(|left, right| left < right));
+}
+
+#[test]
+fn split_characters_can_match_either_unit_without_matching_the_replacement_symbol() {
+    use superadmin::organizations::directory_key;
+    let rows = [&[0xd83d, 0xde01][..], &[0xfffd], &[0xd83d], &[0xde01]].map(|name| Business {
+        name: directory_key(name),
+        is_active: true,
+        is_verified: false,
+    });
+    for (needle, want) in [
+        (vec![0xd83d], vec![0, 2]),
+        (vec![0xde01], vec![0, 3]),
+        (vec![0xd83d, 0xde01], vec![0]),
+        (vec![0xfffd], vec![1]),
+        (vec![0xde01, 0xd83d], vec![]),
+    ] {
+        assert_eq!(matching(&rows, "pending", &directory_key(&needle)), want);
+    }
+}

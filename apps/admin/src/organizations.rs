@@ -30,6 +30,22 @@ pub fn parse_filter(value: &str) -> &str {
     }
 }
 
+/// Keep each UTF-16 code unit distinct, including an isolated half of a pair.
+pub fn directory_key(folded: &[u16]) -> String {
+    folded
+        .iter()
+        .map(|&unit| {
+            let code = u32::from(unit);
+            let scalar = if code < 0x80 {
+                code
+            } else {
+                0xf0000 + code - 0x80
+            };
+            char::from_u32(scalar).expect("ASCII or a supplementary private-use character")
+        })
+        .collect()
+}
+
 pub fn matching(rows: &[Business], filter: &str, query: &str) -> Vec<usize> {
     let search = trim(query).to_lowercase();
     rows.iter()
