@@ -270,15 +270,28 @@ fn the_subject_sections_keep_counts_next_to_the_correct_record() {
                 let badge = body.next().unwrap();
                 assert_eq!(badge.0, "span");
                 assert_eq!(badge.2, [value]);
+                assert_eq!(
+                    badge.1["className"],
+                    "text-xs text-[color:var(--ink-muted)] break-words"
+                );
                 labels.push("span");
             }
             assert_eq!(body.next().unwrap().2, labels);
             assert_eq!(body.next().unwrap().2, [slot]);
             assert_eq!(body.next().unwrap().2, ["header", "div"]);
         }
+        let (tag, props, children) = body.next().unwrap();
+        assert_eq!(*tag, "div");
         assert_eq!(
-            body.next().unwrap().2,
-            ["div", "header", "section", "section", "section"]
+            children,
+            &["div", "header", "section", "section", "section"]
+        );
+        assert!(
+            props["className"]
+                .as_str()
+                .unwrap()
+                .split_whitespace()
+                .any(|class| class == "[overflow-wrap:anywhere]")
         );
         assert_eq!(body.next(), None);
     }

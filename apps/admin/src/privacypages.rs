@@ -202,7 +202,7 @@ pub fn record<T, E>(
         if let Some(count) = count {
             labels.push(draw(
                 "span",
-                json!({"className":"text-xs text-[color:var(--ink-muted)]"}),
+                json!({"className":"text-xs text-[color:var(--ink-muted)] break-words"}),
                 vec![count],
             )?);
         }
@@ -218,7 +218,11 @@ pub fn record<T, E>(
         )?;
         parts.push(draw("section",json!({"className":"rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)]"}),vec![section_header,content])?);
     }
-    draw("div", json!({"className":"space-y-6 p-6"}), parts)
+    draw(
+        "div",
+        json!({"className":"space-y-6 p-6 [overflow-wrap:anywhere]"}),
+        parts,
+    )
 }
 
 pub struct RightsRequest<T> {

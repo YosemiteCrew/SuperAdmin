@@ -135,6 +135,29 @@ describe('SubjectRecordPage', () => {
     expect(collectSubjectDataMock).toHaveBeenCalledWith('jordan.rivers@example.com');
   });
 
+  it('keeps long addresses and submission text intact inside the wrapping record', async () => {
+    const subjectEmail = 'w'.repeat(60) + '@example.test';
+    const message = 'x'.repeat(512);
+    const lead = dossier().lead;
+    getDataRequestMock.mockResolvedValueOnce({ ...REQUEST, subjectEmail });
+    collectSubjectDataMock.mockResolvedValueOnce(
+      dossier({
+        subjectEmail,
+        lead: { ...lead, email: subjectEmail, requests: [{ ...lead.requests[0], message }] },
+      })
+    );
+
+    const { container } = await renderPage();
+    const record = container.firstElementChild;
+    expect(record).toHaveClass('[overflow-wrap:anywhere]');
+    const counters = container.querySelectorAll('section > header > span');
+    expect(counters).toHaveLength(2);
+    for (const counter of counters) expect(counter).toHaveClass('break-words');
+    expect(record).toContainElement(screen.getByRole('heading', { level: 1, name: subjectEmail }));
+    expect(record).toContainElement(screen.getByText(message));
+    expect(collectSubjectDataMock).toHaveBeenCalledWith(subjectEmail);
+  });
+
   it('shows the lead, its submissions, the consent history and prior requests', async () => {
     await renderPage();
 
