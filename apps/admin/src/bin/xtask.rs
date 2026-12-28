@@ -96,6 +96,22 @@ impl Job {
     }
 }
 
+fn checked_job<'a>(
+    receipt: &'a Receipt,
+    name: &str,
+    revision: &str,
+) -> Result<&'a Job, &'static str> {
+    let mut jobs = receipt.jobs.iter().filter(|job| job.name == name);
+    let job = jobs.next().ok_or("missing job")?;
+    if jobs.next().is_some() {
+        return Err("duplicate job");
+    }
+    if let Some(reason) = job.problem(revision) {
+        return Err(reason);
+    }
+    Ok(job)
+}
+
 fn assess(receipt: &Receipt, revision: &str) -> Result<Vec<String>, &'static str> {
     if !digest(revision, 40) {
         return Err("Expected a full revision");
@@ -111,16 +127,20 @@ fn assess(receipt: &Receipt, revision: &str) -> Result<Vec<String>, &'static str
         return Err("Unexpected job");
     }
     let mut failures = Vec::new();
+    let mut browser = None;
+    let mut package = None;
     for name in REQUIRED {
-        let mut jobs = receipt.jobs.iter().filter(|job| job.name == name);
-        let reason = match (jobs.next(), jobs.next()) {
-            (None, _) => Some("missing job"),
-            (_, Some(_)) => Some("duplicate job"),
-            (Some(job), None) => job.problem(revision),
-        };
-        if let Some(reason) = reason {
-            failures.push(format!("{name} - {reason}"));
+        match checked_job(receipt, name, revision) {
+            Err(reason) => failures.push(format!("{name} - {reason}")),
+            Ok(job) if name == "browser" => browser = job.artifact.as_deref(),
+            Ok(job) if name == "package" => package = job.artifact.as_deref(),
+            Ok(_) => {}
         }
+    }
+    if let (Some(tested), Some(inventoried)) = (browser, package)
+        && tested != inventoried
+    {
+        failures.push("browser - different native artifact from package".into());
     }
     Ok(failures)
 }
@@ -183,8 +203,7 @@ mod tests {
         ]
         .map(|name| {
             let artifact = match name {
-                "browser" => "b".repeat(64),
-                "package" => "c".repeat(64),
+                "browser" | "package" => "b".repeat(64),
                 _ => "a".repeat(40),
             };
             let mut job = json!({"name": name,"revision":"a".repeat(40),"result":"success",
@@ -285,12 +304,12 @@ mod tests {
     fn the_browser_must_run_against_its_own_staged_and_packaged_build() {
         let sha = "a".repeat(40);
         let mut receipt = fixture();
-        let package = receipt.jobs[3].artifact.clone();
+        let other_build = Some("c".repeat(64));
         let failure = ["browser - missing or inconsistent artifact"];
-        receipt.jobs[2].staged = package.clone();
+        receipt.jobs[2].staged = other_build.clone();
         assert_eq!(assess(&receipt, &sha).unwrap(), failure);
         let mut receipt = fixture();
-        receipt.jobs[2].packaged = package;
+        receipt.jobs[2].packaged = other_build;
         assert_eq!(assess(&receipt, &sha).unwrap(), failure);
         let mut receipt = fixture();
         receipt.jobs[2].staged = None;
@@ -298,6 +317,29 @@ mod tests {
         let mut receipt = fixture();
         receipt.jobs[2].packaged = None;
         assert_eq!(assess(&receipt, &sha).unwrap(), failure);
+    }
+
+    #[test]
+    fn browser_and_package_must_agree_on_the_native_artifact() {
+        let sha = "a".repeat(40);
+        for name in ["browser", "package"] {
+            let mut receipt = fixture();
+            receipt.jobs.reverse();
+            let changed = receipt
+                .jobs
+                .iter_mut()
+                .find(|job| job.name == name)
+                .unwrap();
+            let other = Some("d".repeat(64));
+            changed.artifact = other.clone();
+            changed.staged = other.clone();
+            changed.packaged = other;
+            assert_eq!(changed.problem(&sha), None);
+            assert_eq!(
+                assess(&receipt, &sha).unwrap(),
+                ["browser - different native artifact from package"]
+            );
+        }
     }
 
     #[test]
