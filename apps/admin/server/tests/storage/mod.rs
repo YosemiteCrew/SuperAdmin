@@ -43,6 +43,7 @@ fn tool(program: &Path) -> Command {
 
 pub(super) enum Setup {
     Directory,
+    Licenses,
     Notes,
     ReadOnly,
     Invitations,
@@ -73,6 +74,13 @@ fn migration(directory: &str, digest: &str) -> String {
         "expected the original schema"
     );
     sql
+}
+
+fn license_table() -> String {
+    migration(
+        "20260630_add_ap_license_token",
+        "7fb5f16a86e94d51fe02c9a7a992d5cf5116fffc328803369026fa47533c2673",
+    )
 }
 
 fn contact_tables() -> String {
@@ -112,6 +120,7 @@ impl Setup {
     fn role(&self) -> &'static str {
         match self {
             Self::Directory => "test_directory",
+            Self::Licenses => "test_licenses",
             Self::Notes => "test_notes",
             Self::ReadOnly => "test_reader",
             Self::Rights => "test_rights",
@@ -170,14 +179,14 @@ impl Setup {
         "#
                 .to_owned();
             }
+            Self::Licenses => license_table(),
             Self::Directory => {
-                migration(
-                    "20260630_add_ap_license_token",
-                    "7fb5f16a86e94d51fe02c9a7a992d5cf5116fffc328803369026fa47533c2673",
-                ) + &migration(
-                    "20260820_add_ap_directory_listing",
-                    "e34e4c288f3e2e883dd2a6f2bc08397abee99cd113c88283feb46ef7e73c3c7c",
-                ) + r#"
+                license_table()
+                    + &migration(
+                        "20260820_add_ap_directory_listing",
+                        "e34e4c288f3e2e883dd2a6f2bc08397abee99cd113c88283feb46ef7e73c3c7c",
+                    )
+                    + r#"
         INSERT INTO "APLicenseToken"
             ("id", "orgId", "instanceDomain", "token", "keyId", "tier", "issuedAt", "expiresAt", "revokedAt")
         SELECT n::text, org, 'clinic.invalid', '', '', 'basic', timestamp '1999-12-01',
@@ -243,6 +252,29 @@ impl Setup {
             r#"\getenv pass TEST_WRITER_PASSWORD
             CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'pass';"#
         );
+        if matches!(self, Self::Licenses) {
+            return format!(
+                r#"{create_role}
+                CREATE SCHEMA superadmin;
+                SET search_path = superadmin;
+                {tables}
+                ALTER TABLE "APLicenseToken" ADD CHECK (
+                    "token" = ('fixture-' || "id") AND "keyId" = 'edition' AND
+                    (("revokedAt" IS NULL AND "revokedBy" IS NULL) OR
+                     ("revokedAt" IS NOT NULL AND "revokedBy" IS NOT NULL AND
+                      ("revokedAt", "revokedBy") IN (
+                        (timestamp '1970-01-01 00:00:00.123', 'one'),
+                        (timestamp '1970-01-01 00:00:00.456', 'two'),
+                        (timestamp '1970-01-01 00:00:00.555', 'three')
+                      )))
+                );
+                GRANT USAGE ON SCHEMA superadmin TO {role};
+                GRANT SELECT ("id", "orgId", "instanceDomain", "tier", "issuedAt", "expiresAt", "revokedAt"),
+                      INSERT ("id", "orgId", "instanceDomain", "token", "keyId", "tier", "issuedAt", "expiresAt"),
+                      UPDATE ("revokedAt", "revokedBy") ON "APLicenseToken" TO {role};
+                "#
+            );
+        }
         if matches!(self, Self::RightsCreation) {
             return format!(
                 r#"{create_role}

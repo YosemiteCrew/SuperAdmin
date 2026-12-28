@@ -11,8 +11,8 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 pub use database::{
-    Database, ProbeFailure, campaigns, consent, contacts, invitations, listing::ListingResult,
-    notes, register::Register, rights,
+    Database, ProbeFailure, campaigns, consent, contacts, invitations, licenses,
+    listing::ListingResult, notes, register::Register, rights,
 };
 pub use directory::{ClinicDirectory, DirectoryUnavailable};
 pub use revocations::Revocations;

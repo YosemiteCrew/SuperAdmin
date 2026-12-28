@@ -1,0 +1,306 @@
+use super::Database;
+use super::time::{milliseconds, timestamp};
+use std::time::SystemTime;
+use superadmin::ap::Counts;
+use superadmin::licenseactions::{Completion, revocation, validate};
+use tokio_postgres::Row;
+
+const LIST: &str = r#"
+    SELECT "id", "orgId", "instanceDomain", "tier", "issuedAt", "expiresAt", "revokedAt"
+      FROM "superadmin"."APLicenseToken"
+     ORDER BY "issuedAt" DESC"#;
+
+const ISSUE: &str = r#"
+    INSERT INTO "superadmin"."APLicenseToken"
+        ("id", "orgId", "instanceDomain", "token", "keyId", "tier", "issuedAt", "expiresAt")
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    RETURNING "id""#;
+
+const REVOKE: &str = r#"
+    UPDATE "superadmin"."APLicenseToken"
+       SET "revokedAt" = $1, "revokedBy" = $2
+     WHERE "id" = $3 AND "revokedAt" IS NULL
+    RETURNING "instanceDomain", "orgId""#;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Invalid,
+    Unavailable,
+    Unconfirmed,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct License {
+    pub id: String,
+    pub org_id: String,
+    pub instance_domain: String,
+    pub tier: String,
+    pub issued_at: i64,
+    pub expires_at: i64,
+    pub revoked_at: Option<i64>,
+}
+
+fn decode(row: Row) -> Option<License> {
+    let revoked_at = match row.try_get("revokedAt").ok()? {
+        Some(instant) => Some(milliseconds(instant)?),
+        None => None,
+    };
+    Some(License {
+        id: row.try_get("id").ok()?,
+        org_id: row.try_get("orgId").ok()?,
+        instance_domain: row.try_get("instanceDomain").ok()?,
+        tier: row.try_get("tier").ok()?,
+        issued_at: milliseconds(row.try_get("issuedAt").ok()?)?,
+        expires_at: milliseconds(row.try_get("expiresAt").ok()?)?,
+        revoked_at,
+    })
+}
+
+pub fn counts(rows: &[License], mut now: impl FnMut() -> i64) -> Counts {
+    let mut totals = Counts::default();
+    for row in rows {
+        totals.record(
+            row.revoked_at
+                .is_none()
+                .then(|| (row.expires_at as f64, now() as f64)),
+        );
+    }
+    totals
+}
+
+pub struct Issued<'a> {
+    pub id: &'a str,
+    pub org_id: &'a str,
+    pub instance_domain: &'a str,
+    pub tier: &'a str,
+    pub issued_at: i64,
+    pub expires_at: i64,
+    pub key_id: &'a str,
+    pub token: &'a str,
+}
+
+impl Issued<'_> {
+    fn confirmation(&self, saved_id: Option<&str>) -> Result<Event, Error> {
+        if saved_id != Some(self.id) {
+            return Err(Error::Unconfirmed);
+        }
+        Ok(event(
+            self.id.to_owned(),
+            self.instance_domain,
+            self.org_id,
+            Completion::issued(),
+        ))
+    }
+
+    fn dates(&self) -> Result<(SystemTime, SystemTime), Error> {
+        validate(
+            self.org_id.encode_utf16().count(),
+            self.instance_domain,
+            self.tier,
+        )
+        .map_err(|_| Error::Invalid)?;
+        Ok((
+            timestamp(self.issued_at).ok_or(Error::Invalid)?,
+            timestamp(self.expires_at).ok_or(Error::Invalid)?,
+        ))
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Event {
+    pub target_id: String,
+    pub target_label: String,
+    pub completion: Completion,
+}
+
+fn event(id: String, host: &str, org: &str, completion: Completion) -> Event {
+    Event {
+        target_id: id,
+        target_label: format!("{host} ({org})"),
+        completion,
+    }
+}
+
+fn revoked(id: String, row: &Row) -> Option<Event> {
+    Some(event(
+        id,
+        row.try_get("instanceDomain").ok()?,
+        row.try_get("orgId").ok()?,
+        Completion::revoked(true)?,
+    ))
+}
+
+impl Database {
+    pub async fn licenses(&self) -> Result<Vec<License>, Error> {
+        self.query(LIST)
+            .await
+            .map_err(|_| Error::Unavailable)?
+            .into_iter()
+            .map(|row| decode(row).ok_or(Error::Unavailable))
+            .collect()
+    }
+
+    pub async fn save_license(&self, issue: &Issued<'_>) -> Result<Event, Error> {
+        let (issued, expires) = issue.dates()?;
+        let saved = self
+            .query_with(
+                ISSUE,
+                &[
+                    &issue.id,
+                    &issue.org_id,
+                    &issue.instance_domain,
+                    &issue.token,
+                    &issue.key_id,
+                    &issue.tier,
+                    &issued,
+                    &expires,
+                ],
+            )
+            .await
+            .map_err(|_| Error::Unconfirmed)?;
+        let saved_id = match saved.as_slice() {
+            [row] => row.try_get("id").ok(),
+            _ => None,
+        };
+        issue.confirmation(saved_id)
+    }
+
+    pub async fn revoke_license(
+        &self,
+        id: &str,
+        caller: &str,
+        at_ms: i64,
+    ) -> Result<Option<Event>, Error> {
+        let Some(active) = revocation(id.to_owned()) else {
+            return Ok(None);
+        };
+        let at = timestamp(at_ms).ok_or(Error::Invalid)?;
+        let result = self
+            .query_with(REVOKE, &[&at, &caller, &active.id])
+            .await
+            .map_err(|_| Error::Unconfirmed)?;
+        match result.as_slice() {
+            [] => Ok(None),
+            [row] => revoked(active.id, row).map(Some).ok_or(Error::Unconfirmed),
+            _ => Err(Error::Unconfirmed),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    fn issue() -> Issued<'static> {
+        Issued {
+            id: "sample",
+            org_id: "Étude",
+            instance_domain: "example.invalid",
+            tier: "pro",
+            issued_at: -1_000,
+            expires_at: 4_000,
+            key_id: "edition",
+            token: "",
+        }
+    }
+
+    #[test]
+    fn only_a_matching_receipt_completes_an_issue() {
+        let issued = issue();
+        assert_eq!(issued.confirmation(None), Err(Error::Unconfirmed));
+        assert_eq!(issued.confirmation(Some("other")), Err(Error::Unconfirmed));
+        let confirmed = issued.confirmation(Some("sample")).unwrap();
+        assert_eq!(confirmed.target_id, "sample");
+        assert_eq!(confirmed.target_label, "example.invalid (Étude)");
+        assert_eq!(confirmed.completion, Completion::issued());
+    }
+
+    #[test]
+    fn issued_and_expiry_dates_keep_their_order_across_the_epoch() {
+        assert_eq!(
+            issue().dates(),
+            Ok((
+                UNIX_EPOCH - Duration::from_secs(1),
+                UNIX_EPOCH + Duration::from_secs(4)
+            ))
+        );
+    }
+
+    #[test]
+    fn invalid_details_are_rejected_before_storing_a_license() {
+        for invalid in [
+            Issued {
+                issued_at: i64::MIN,
+                ..issue()
+            },
+            Issued {
+                expires_at: i64::MAX,
+                ..issue()
+            },
+            Issued {
+                org_id: "",
+                ..issue()
+            },
+            Issued {
+                tier: "unknown",
+                ..issue()
+            },
+            Issued {
+                instance_domain: "invalid/path",
+                ..issue()
+            },
+        ] {
+            assert_eq!(invalid.dates(), Err(Error::Invalid));
+        }
+    }
+
+    #[test]
+    fn activity_uses_one_read_per_non_revoked_license_and_excludes_expiry() {
+        let rows = [
+            (0, None),
+            (400, Some(0)),
+            (101, None),
+            (102, None),
+            (9, Some(-1)),
+        ]
+        .map(|(expires_at, revoked_at)| License {
+            id: expires_at.to_string(),
+            org_id: "sample".into(),
+            instance_domain: "example.invalid".into(),
+            tier: "pro".into(),
+            issued_at: -1_000,
+            expires_at,
+            revoked_at,
+        });
+        let mut clock = [1, 101, 101].into_iter();
+        let totals = counts(&rows, || clock.next().unwrap());
+        assert_eq!((totals.active, totals.revoked), (1, 2));
+        assert_eq!(clock.next(), None);
+    }
+
+    #[test]
+    fn the_history_uses_the_rendered_columns_in_reverse_issue_order() {
+        let columns = LIST.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(
+            columns,
+            concat!(
+                r#"SELECT "id", "orgId", "instanceDomain", "tier", "issuedAt", "expiresAt", "revokedAt" "#,
+                r#"FROM "superadmin"."APLicenseToken" ORDER BY "issuedAt" DESC"#,
+            )
+        );
+    }
+
+    #[test]
+    fn a_completed_change_keeps_its_label_and_target_together() {
+        let record = event(
+            "item".into(),
+            "clinic.invalid",
+            "Équipe",
+            Completion::issued(),
+        );
+        assert_eq!(record.target_id, "item");
+        assert_eq!(record.target_label, "clinic.invalid (Équipe)");
+        assert_eq!(record.completion.action, "ap_token.issue");
+    }
+}

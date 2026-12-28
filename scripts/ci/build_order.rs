@@ -411,7 +411,7 @@ fn the_service_must_exercise_every_storage_scenario() {
         .map(|case| case.split_once("()").unwrap().0)
         .collect::<Vec<_>>();
     expected.sort_unstable();
-    assert_eq!(expected.len(), 13);
+    assert_eq!(expected.len(), 14);
     let primary = "the_service_reads_only_revoked_ids_in_order_over_verified_tls";
     let (earlier, check) = CI
         .split_once("      - name: Confirm stored results\n")

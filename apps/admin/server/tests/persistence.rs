@@ -464,6 +464,10 @@ fn the_database_probe_and_revocation_read_use_the_same_connection_settings() {
         async |db| {
             assert!(db.ready().await);
             assert_eq!(db.revoked_ids().await.unwrap(), ["newer", "older"]);
+            assert_eq!(
+                db.licenses().await,
+                Err(admin_server::licenses::Error::Unavailable)
+            );
         },
     );
 }
@@ -952,6 +956,116 @@ fn the_register_resolves_the_selected_contact_before_counting_due_requests() {
                 .unwrap();
             assert_eq!(missing.subject_email, None);
             assert_eq!(missing.kind, None);
+        },
+    );
+}
+
+fn sample_license(sample: &str, issued_at: i64) -> admin_server::licenses::Issued<'_> {
+    admin_server::licenses::Issued {
+        id: sample.strip_prefix("fixture-").unwrap(),
+        org_id: "Équipe (北)",
+        instance_domain: "example.invalid",
+        tier: "pro",
+        issued_at,
+        expires_at: 4_000,
+        key_id: "edition",
+        token: sample,
+    }
+}
+
+async fn saved_licenses(db: &Database) {
+    use admin_server::licenses::{Error, License};
+    assert!(db.licenses().await.unwrap().is_empty());
+    let latest = sample_license("fixture-recent", 2_000);
+    let issued = db.save_license(&latest).await.unwrap();
+    assert_eq!(issued.target_id, "recent");
+    assert_eq!(issued.target_label, "example.invalid (Équipe (北))");
+    assert_eq!(issued.completion.action, "ap_token.issue");
+    let mut past = sample_license("fixture-past", -3_000);
+    past.instance_domain = "old.invalid";
+    past.org_id = "First";
+    past.tier = "free";
+    past.expires_at = -1_000;
+    db.save_license(&past).await.unwrap();
+    assert_eq!(
+        db.save_license(&sample_license("fixture-recent", 3_000))
+            .await,
+        Err(Error::Unconfirmed)
+    );
+    assert_eq!(
+        db.licenses().await.unwrap(),
+        [
+            License {
+                id: "recent".into(),
+                org_id: latest.org_id.into(),
+                instance_domain: latest.instance_domain.into(),
+                tier: latest.tier.into(),
+                issued_at: 2_000,
+                expires_at: 4_000,
+                revoked_at: None,
+            },
+            License {
+                id: "past".into(),
+                org_id: "First".into(),
+                instance_domain: "old.invalid".into(),
+                tier: "free".into(),
+                issued_at: -3_000,
+                expires_at: -1_000,
+                revoked_at: None,
+            },
+        ]
+    );
+}
+
+async fn competing_license_changes(db: &Database) {
+    use admin_server::licenses::Error;
+    assert_eq!(
+        db.revoke_license("recent", "one", i64::MAX).await,
+        Err(Error::Invalid)
+    );
+    assert_eq!(db.revoke_license("bad/id", "one", i64::MAX).await, Ok(None));
+    assert_eq!(db.revoke_license("missing", "one", 123).await, Ok(None));
+    assert_eq!(
+        db.revoke_license("recent", "two", 123).await,
+        Err(Error::Unconfirmed)
+    );
+    assert!(db.revoked_ids().await.unwrap().is_empty());
+
+    let (a, b) = tokio::join!(
+        db.revoke_license("recent", "one", 123),
+        db.revoke_license("recent", "two", 456),
+    );
+    let (event, at) = match (a.unwrap(), b.unwrap()) {
+        (Some(event), None) => (event, 123),
+        (None, Some(event)) => (event, 456),
+        _ => panic!("expected exactly one change"),
+    };
+    assert_eq!(event.completion.action, "ap_token.revoke");
+    assert_eq!(event.target_id, "recent");
+    assert_eq!(event.target_label, "example.invalid (Équipe (北))");
+    assert_eq!(db.revoke_license("recent", "two", 456).await, Ok(None));
+    assert_eq!(db.revoked_ids().await.unwrap(), ["recent"]);
+    let rows = db.licenses().await.unwrap();
+    assert_eq!(rows[0].revoked_at, Some(at));
+    assert_eq!(rows[1].revoked_at, None);
+
+    let expired = db
+        .revoke_license("past", "three", 555)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(expired.target_label, "old.invalid (First)");
+    assert_eq!(db.revoked_ids().await.unwrap(), ["past", "recent"]);
+}
+
+#[test]
+fn the_license_register_keeps_only_the_first_revocation() {
+    in_cluster(
+        "the_license_register_keeps_only_the_first_revocation",
+        Setup::Licenses,
+        async |db| {
+            saved_licenses(db).await;
+            competing_license_changes(db).await;
         },
     );
 }
