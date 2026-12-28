@@ -30,3 +30,24 @@ fn invitation_status(cx: &mut FunctionContext) -> NeonResult<Json<invitepages::S
     )
     .map(Json)
 }
+
+#[neon::export]
+fn invitation_entry<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let (Json(status), create) = cx.args::<(Json<invitepages::Status>, Handle<JsFunction>)>()?;
+    invitepages::entry(status, |tag, props, children| {
+        let component = cx.string(tag).upcast();
+        super::views::render(cx, create, component, props, None, children)
+    })
+}
+
+#[neon::export]
+fn invitation_register<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let form = cx.argument::<JsValue>(0)?;
+    let rows = cx.argument::<JsArray>(1)?;
+    let create = cx.argument::<JsFunction>(2)?;
+    let contents = crate::invitations::has_rows(f64::from(rows.len(cx))).then_some(rows.upcast());
+    invitepages::register(form, contents, |tag, props, children| {
+        let component = cx.string(tag).upcast();
+        super::views::render(cx, create, component, props, None, children)
+    })
+}

@@ -110,4 +110,50 @@ describe('InvitesPage', () => {
     expect(container.innerHTML).not.toContain('opaque-');
     expect(revoke).not.toHaveBeenCalled();
   });
+
+  it('keeps the original order, dates and status colours in the five-column register', async () => {
+    listRows.mockResolvedValue([
+      row('pending'),
+      { ...row('old'), expiresAt: new Date(now - 1) },
+      { ...row('used'), usedAt: new Date(now), usedBy: 'previous', usedByEmail: '' },
+      { ...row('stopped'), revokedAt: new Date(now), usedBy: 'previous' },
+      { ...row('email'), usedAt: new Date(now), usedBy: 'other', usedByEmail: 'used@example.test' },
+    ]);
+    render(await InvitesPage());
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Invites');
+    expect(screen.getByRole('heading', { level: 2, name: 'All invites' })).toBeVisible();
+    const table = screen.getByRole('table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((el) => el.textContent)
+    ).toEqual(['Email', 'Created by', 'Expires', 'Status', 'Used by / Action']);
+    const entries = within(table).getAllByRole('row').slice(1);
+    expect(entries).toHaveLength(5);
+    const expected = [
+      ['pending', 'Pending', 'bg-[var(--avatar-green-bg)]', 'Revoke'],
+      ['old', 'Expired', 'bg-[var(--warn-bg)]', '·'],
+      ['used', 'Used', 'bg-[var(--inset)]', 'previous'],
+      ['stopped', 'Revoked', 'bg-[var(--danger-bg)]', 'previous'],
+      ['email', 'Used', 'bg-[var(--inset)]', 'used@example.test'],
+    ];
+    expected.forEach(([id, label, style, recipient], index) => {
+      const cells = within(entries[index]).getAllByRole('cell');
+      expect(cells).toHaveLength(5);
+      expect(cells[0].textContent).toBe(id + '@example.test');
+      expect(cells[1].textContent).toBe('creator@example.test');
+      expect(cells[2].querySelector('time')).toHaveAttribute(
+        'datetime',
+        new Date(id === 'old' ? now - 1 : now).toISOString()
+      );
+      expect(within(cells[3]).getByText(label)).toHaveClass(style);
+      expect(cells[4].textContent).toBe(recipient);
+    });
+    const button = within(table).getByRole('button', { name: 'Revoke' });
+    expect(button).toHaveAttribute('type', 'submit');
+    expect(button.getAttributeNames()).toEqual(['type', 'class']);
+    expect(button.closest('form')).toHaveFormValues({ inviteId: 'pending' });
+    expect(revoke).not.toHaveBeenCalled();
+  });
 });

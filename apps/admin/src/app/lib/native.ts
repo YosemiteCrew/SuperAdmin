@@ -682,6 +682,20 @@ interface NativeApi {
     recorded: (field: 'revokedAt' | 'usedAt') => boolean,
     timing: () => [number, number]
   ): InviteStatus;
+  invitationEntry(
+    status: InviteStatus,
+    draw: (
+      tag:
+        'Email' | 'Creator' | 'Expiry' | 'Revoke' | 'Recipient' | 'tr' | 'td' | 'span' | 'button',
+      props: { className?: string; children?: string; type?: 'submit' },
+      ...children: React.ReactElement[]
+    ) => React.ReactElement
+  ): React.ReactElement;
+  invitationRegister(
+    form: React.ReactElement,
+    rows: React.ReactElement[],
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   invitePresentation(status: InviteStatus): {
     label: string;
     canRevoke: boolean;
@@ -2061,6 +2075,8 @@ export const {
   documentView,
   skipLink,
   invitationStatus,
+  invitationEntry,
+  invitationRegister,
   invitePresentation,
   inviteReturnTo,
   accountNotification,

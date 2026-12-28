@@ -98,3 +98,143 @@ fn a_failed_read_stops_the_decision_at_the_first_error() {
         assert_eq!(result, Err(failure));
     }
 }
+
+fn render(
+    tag: &str,
+    props: serde_json::Value,
+    children: Vec<serde_json::Value>,
+) -> Result<serde_json::Value, ()> {
+    Ok(serde_json::json!([tag, props, children]))
+}
+
+#[test]
+fn the_register_keeps_the_form_and_five_aligned_columns() {
+    let form = serde_json::json!("form");
+    let rows = serde_json::json!(["first", "second"]);
+    let page = superadmin::invitepages::register(form.clone(), Some(rows.clone()), render).unwrap();
+    let children = &page[2];
+    assert_eq!(children[0][2][0][1]["children"], "Invites");
+    assert_eq!(children[1], form);
+    let list = &children[2][2];
+    assert_eq!(list[0][2][0][1]["children"], "All invites");
+    assert_eq!(list[1][1]["className"], "overflow-x-auto");
+    let table = &list[1][2][0];
+    assert_eq!(table[0], "table");
+    let columns = &table[2][0][2];
+    let headings = &table[2][1][2][0][2];
+    assert_eq!(columns.as_array().unwrap().len(), 5);
+    assert_eq!(headings.as_array().unwrap().len(), 5);
+    for (i, (width, title)) in [
+        ("w-[1.7fr]", "Email"),
+        ("w-[1.5fr]", "Created by"),
+        ("w-[1.1fr]", "Expires"),
+        ("w-[1fr]", "Status"),
+        ("w-[1.4fr]", "Used by / Action"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(columns[i][0], "col");
+        assert_eq!(columns[i][1]["className"], width);
+        assert_eq!(headings[i][0], "th");
+        assert_eq!(headings[i][1]["children"], title);
+        assert_eq!(
+            headings[i][1]["className"]
+                .as_str()
+                .unwrap()
+                .ends_with(" text-right"),
+            i == 4
+        );
+    }
+    assert_eq!(table[2][2][2][0], rows);
+    let empty = superadmin::invitepages::register(form.clone(), None, render).unwrap();
+    assert_eq!(empty[2][1], form);
+    let content = &empty[2][2][2];
+    assert_eq!(content[1][0], "p");
+    assert_eq!(content[1][1]["children"], "No invites yet.");
+    assert_eq!(content[2], list[2]);
+    assert!(
+        list[2][1]["children"]
+            .as_str()
+            .unwrap()
+            .starts_with("The 50 most-recent invites")
+    );
+}
+
+#[test]
+fn only_pending_rows_ask_for_a_revoke_form() {
+    for (state, label, tint, action) in [
+        (
+            Status::Pending,
+            "Pending",
+            "bg-[var(--avatar-green-bg)]",
+            "Revoke",
+        ),
+        (
+            Status::Expired,
+            "Expired",
+            "bg-[var(--warn-bg)]",
+            "Recipient",
+        ),
+        (
+            Status::Revoked,
+            "Revoked",
+            "bg-[var(--danger-bg)]",
+            "Recipient",
+        ),
+        (Status::Used, "Used", "bg-[var(--inset)]", "Recipient"),
+    ] {
+        let row = superadmin::invitepages::entry(state, render).unwrap();
+        assert_eq!(row[0], "tr");
+        let cells = row[2].as_array().unwrap();
+        assert_eq!(cells.len(), 5);
+        assert!(cells.iter().all(|cell| cell[0] == "td"));
+        for (cell, tag) in cells
+            .iter()
+            .zip(["Email", "Creator", "Expiry", "span", action])
+        {
+            assert_eq!(cell[2][0][0], tag);
+        }
+        let badge = &cells[3][2][0][1];
+        assert_eq!(badge["children"], label);
+        assert!(
+            badge["className"]
+                .as_str()
+                .unwrap()
+                .split_ascii_whitespace()
+                .any(|token| token == tint)
+        );
+        let inner = &cells[4][2][0][2];
+        if state == Status::Pending {
+            assert_eq!(inner[0][0], "button");
+            assert_eq!(inner[0][1]["type"], "submit");
+            assert_eq!(inner[0][1]["children"], "Revoke");
+        } else {
+            assert!(inner.as_array().unwrap().is_empty());
+        }
+    }
+}
+
+#[test]
+fn an_interrupted_invite_render_stops_at_the_first_error() {
+    for (state, expected) in [
+        (Some(Status::Pending), 12),
+        (Some(Status::Used), 11),
+        (None, 24),
+        (None, 9),
+    ] {
+        for stop in 1..=expected + 1 {
+            let mut visits = 0;
+            let draw = |_, _, _: Vec<()>| {
+                visits += 1;
+                if visits == stop { Err(stop) } else { Ok(()) }
+            };
+            let result = match state {
+                Some(state) => superadmin::invitepages::entry(state, draw),
+                None => superadmin::invitepages::register((), (expected == 24).then_some(()), draw),
+            };
+            assert_eq!(result, if stop <= expected { Err(stop) } else { Ok(()) });
+            assert_eq!(visits, stop.min(expected));
+        }
+    }
+}
