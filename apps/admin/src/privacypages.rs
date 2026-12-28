@@ -427,3 +427,28 @@ pub fn contact_record<T, E>(
         vec![details, contacts],
     )
 }
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RecordSection {
+    Unreadable,
+    Empty(&'static str),
+    Content,
+}
+
+pub fn record_section(
+    section: &str,
+    unreadable: bool,
+    missing: bool,
+    count: Option<f64>,
+) -> RecordSection {
+    if unreadable {
+        RecordSection::Unreadable
+    } else {
+        empty_section(section, missing, count).map_or(RecordSection::Content, RecordSection::Empty)
+    }
+}
+
+pub const UNREADABLE_SECTION: &str = concat!(
+    "This section could not be read. The rest of the record below is still complete — ",
+    "re-run the export before answering, so nothing held is left out of the reply."
+);

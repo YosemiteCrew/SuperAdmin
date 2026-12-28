@@ -593,3 +593,43 @@ fn contact_submission_failures_stop_without_replacing_a_failed_list_with_an_empt
         }
     }
 }
+
+#[test]
+fn a_section_read_error_takes_priority_over_empty_record_hints() {
+    use superadmin::privacypages::{RecordSection, record_section};
+    for section in ["lead", "consent", "dataRequests"] {
+        for absent in [false, true] {
+            for count in [None, Some(0.0), Some(2.0)] {
+                assert_eq!(
+                    record_section(section, true, absent, count),
+                    RecordSection::Unreadable
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn empty_rights_history_is_a_list_while_other_sections_explain_missing_records() {
+    use superadmin::privacypages::{RecordSection, record_section};
+    assert_eq!(
+        record_section("lead", false, true, None),
+        RecordSection::Empty("this address is not a marketing lead")
+    );
+    assert_eq!(
+        record_section("lead", false, false, None),
+        RecordSection::Content
+    );
+    assert_eq!(
+        record_section("consent", false, false, Some(0.0)),
+        RecordSection::Empty("no consent decisions are linked to this address")
+    );
+    assert_eq!(
+        record_section("consent", false, false, Some(1.0)),
+        RecordSection::Content
+    );
+    assert_eq!(
+        record_section("dataRequests", false, false, Some(0.0)),
+        RecordSection::Content
+    );
+}

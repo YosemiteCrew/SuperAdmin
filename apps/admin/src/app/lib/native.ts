@@ -1171,6 +1171,19 @@ interface NativeApi {
     create: typeof import('react').createElement
   ): React.ReactElement;
   privacyCurrent(id: string, currentId: string): boolean;
+  privacyBody<K extends 'lead' | 'consent' | 'dataRequests'>(
+    key: K,
+    value: SubjectDataExport[K],
+    check: SectionCheck,
+    draw: (
+      data: {
+        lead: SubjectLead;
+        consent: SubjectConsentRecord[];
+        dataRequests: SubjectDataRequest[];
+      }[K]
+    ) => React.ReactElement,
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   privacySectionCount(
     data: SubjectDataExport,
     key: 'consent' | 'dataRequests',
@@ -2170,6 +2183,7 @@ export const {
   privacyLedger,
   privacyHistory,
   privacyCurrent,
+  privacyBody,
   privacySectionCount,
   privacySection,
   privacyLeadFields,

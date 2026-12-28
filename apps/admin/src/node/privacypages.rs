@@ -157,32 +157,75 @@ fn privacy_section_count<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsVal
     data.get::<JsObject, _, _>(cx, key)?.get_value(cx, "length")
 }
 
-#[neon::export]
-fn privacy_section<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+fn read_section<'a>(
+    cx: &mut FunctionContext<'a>,
+) -> NeonResult<(privacypages::RecordSection, Val<'a>)> {
     let key = cx.argument::<JsString>(0)?.value(cx);
     let value = cx.argument::<JsValue>(1)?;
-    let fields = if failed(cx, value)? {
-        vec![("kind", cx.string("error").upcast())]
+    let unreadable = failed(cx, value)?;
+    let count = if !unreadable && key == "consent" {
+        value
+            .downcast_or_throw::<JsObject, _>(cx)?
+            .get_value(cx, "length")?
+            .downcast::<JsNumber, _>(cx)
+            .ok()
+            .map(|n| n.value(cx))
     } else {
-        let count = if key == "consent" {
-            value
-                .downcast_or_throw::<JsObject, _>(cx)?
-                .get_value(cx, "length")?
-                .downcast::<JsNumber, _>(cx)
-                .ok()
-                .map(|n| n.value(cx))
-        } else {
-            None
-        };
-        match privacypages::empty_section(&key, value.is_a::<JsNull, _>(cx), count) {
-            Some(what) => vec![
-                ("kind", cx.string("empty").upcast()),
-                ("what", cx.string(what).upcast()),
-            ],
-            None => vec![("kind", cx.string("content").upcast()), ("value", value)],
-        }
+        None
+    };
+    let section =
+        privacypages::record_section(&key, unreadable, value.is_a::<JsNull, _>(cx), count);
+    Ok((section, value))
+}
+
+#[neon::export]
+fn privacy_section<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+    use privacypages::RecordSection;
+    let (state, value) = read_section(cx)?;
+    let fields = match state {
+        RecordSection::Unreadable => vec![("kind", cx.string("error").upcast())],
+        RecordSection::Empty(what) => vec![
+            ("kind", cx.string("empty").upcast()),
+            ("what", cx.string(what).upcast()),
+        ],
+        RecordSection::Content => vec![("kind", cx.string("content").upcast()), ("value", value)],
     };
     super::export_row(cx, fields)
+}
+
+#[neon::export]
+fn privacy_body<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    use privacypages::RecordSection;
+    let (state, value) = read_section(cx)?;
+    let (class, children) = match state {
+        RecordSection::Content => {
+            let draw = cx.argument::<JsFunction>(3)?;
+            let receiver = cx.undefined();
+            return draw.call(cx, receiver, [value]);
+        }
+        RecordSection::Unreadable => (
+            "text-sm text-[color:var(--danger-text)]",
+            vec![cx.string(privacypages::UNREADABLE_SECTION).upcast()],
+        ),
+        RecordSection::Empty(what) => (
+            "text-sm text-[color:var(--ink-muted)]",
+            vec![
+                cx.string("Nothing held: ").upcast(),
+                cx.string(what).upcast(),
+                cx.string(".").upcast(),
+            ],
+        ),
+    };
+    let create = cx.argument::<JsFunction>(4)?;
+    let tag = cx.string("p").upcast();
+    super::views::render(
+        cx,
+        create,
+        tag,
+        serde_json::json!({"className":class}),
+        None,
+        children,
+    )
 }
 
 fn lead_fields<'a>(

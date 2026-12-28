@@ -8,10 +8,7 @@ import { describeContactRequestStatus } from '@/app/features/contact/labels';
 import { getDataRequest } from '@/app/features/dataRequests/store';
 import {
   collectSubjectData,
-  type SubjectConsentRecord,
   type SubjectDataExport,
-  type SubjectDataRequest,
-  type SubjectLead,
 } from '@/app/features/dataRequests/subjectData';
 import {
   describeDataRequestStatus,
@@ -25,7 +22,7 @@ import {
   privacyLedger,
   privacyHistory,
   privacyLead,
-  privacySection,
+  privacyBody,
   privacySectionCount,
   privacySubject,
 } from '@/app/lib/native';
@@ -41,62 +38,45 @@ function formatDate(iso: string): string {
   return formatUtc(new Date(iso).getTime(), false);
 }
 
-function SectionError() {
-  return (
-    <p className="text-sm text-[color:var(--danger-text)]">
-      This section could not be read. The rest of the record below is still complete — re-run the
-      export before answering, so nothing held is left out of the reply.
-    </p>
-  );
-}
-
-function Empty({ what }: Readonly<{ what: string }>) {
-  return <p className="text-sm text-[color:var(--ink-muted)]">Nothing held: {what}.</p>;
-}
-
-function LeadSection({ lead }: Readonly<{ lead: SubjectLead }>) {
-  return privacyLead(lead, formatDate, describeContactRequestStatus, createElement);
-}
-
-function ConsentSection({ records }: Readonly<{ records: SubjectConsentRecord[] }>) {
-  return privacyLedger(records, formatDate, createElement);
-}
-
-function RequestsSection({
-  requests,
-  currentId,
-}: Readonly<{ requests: SubjectDataRequest[]; currentId: string }>) {
-  return privacyHistory(
-    requests,
-    currentId,
-    formatDate,
-    describeDataRequestType,
-    describeDataRequestStatus,
+function LeadBody({ lead }: Readonly<{ lead: SubjectDataExport['lead'] }>) {
+  return privacyBody(
+    'lead',
+    lead,
+    isSectionError,
+    (value) => privacyLead(value, formatDate, describeContactRequestStatus, createElement),
     createElement
   );
 }
 
-function LeadBody({ lead }: Readonly<{ lead: SubjectDataExport['lead'] }>) {
-  const section = privacySection('lead', lead, isSectionError);
-  if (section.kind === 'error') return <SectionError />;
-  if (section.kind === 'empty') return <Empty what={section.what} />;
-  return <LeadSection lead={section.value} />;
-}
-
 function ConsentBody({ consent }: Readonly<{ consent: SubjectDataExport['consent'] }>) {
-  const section = privacySection('consent', consent, isSectionError);
-  if (section.kind === 'error') return <SectionError />;
-  if (section.kind === 'empty') return <Empty what={section.what} />;
-  return <ConsentSection records={section.value} />;
+  return privacyBody(
+    'consent',
+    consent,
+    isSectionError,
+    (records) => privacyLedger(records, formatDate, createElement),
+    createElement
+  );
 }
 
 function RequestsBody({
   requests,
   currentId,
 }: Readonly<{ requests: SubjectDataExport['dataRequests']; currentId: string }>) {
-  const section = privacySection('dataRequests', requests, isSectionError);
-  if (section.kind === 'error') return <SectionError />;
-  return <RequestsSection requests={section.value} currentId={currentId} />;
+  return privacyBody(
+    'dataRequests',
+    requests,
+    isSectionError,
+    (rows) =>
+      privacyHistory(
+        rows,
+        currentId,
+        formatDate,
+        describeDataRequestType,
+        describeDataRequestStatus,
+        createElement
+      ),
+    createElement
+  );
 }
 
 /**

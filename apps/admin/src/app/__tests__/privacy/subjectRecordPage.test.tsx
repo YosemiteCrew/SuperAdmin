@@ -443,6 +443,36 @@ describe('SubjectRecordPage', () => {
     ).toBeVisible();
   });
 
+  it('reports all unreadable sections without offering an empty answer', async () => {
+    const failure = { error: 'This section could not be read at export time.' };
+    collectSubjectDataMock.mockResolvedValue(
+      dossier({ lead: failure, consent: failure, dataRequests: failure })
+    );
+    await renderPage();
+    const warnings = screen.getAllByText(/This section could not be read/);
+    expect(warnings).toHaveLength(3);
+    for (const warning of warnings) {
+      expect(warning).toHaveTextContent('re-run the export before answering');
+      expect(warning).toHaveClass('text-[color:var(--danger-text)]');
+    }
+    expect(screen.queryByText(/Nothing held/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export subject data' })).toBeVisible();
+  });
+
+  it('preserves readable requests while the other sections are unavailable or absent', async () => {
+    collectSubjectDataMock.mockResolvedValue(
+      dossier({ lead: null, consent: { error: 'This section could not be read at export time.' } })
+    );
+    await renderPage();
+    expect(screen.getByText('Nothing held: this address is not a marketing lead.')).toHaveClass(
+      'text-[color:var(--ink-muted)]'
+    );
+    expect(screen.getAllByText(/This section could not be read/)).toHaveLength(1);
+    expect(screen.getByText('(this request)')).toBeVisible();
+    expect(screen.queryByText(/no consent decisions/)).not.toBeInTheDocument();
+  });
+
   it('has no detectable accessibility violations', async () => {
     const { container } = await renderPage();
 
