@@ -155,6 +155,33 @@ describe('RequestsTable', () => {
     expect(format).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the same whole millisecond for each row and keeps the original order', () => {
+    const dueAt = new Date(0);
+    const requests = [makeRequest({ id: 'later', dueAt }), makeRequest({ id: 'earlier', dueAt })];
+    for (const nowMs of [-0.75, 0.75]) {
+      const list = RequestsTable({ requests, nowMs });
+      expect(list.type).toBe(RequestList);
+      expect(list.props.requests.map((row) => row.id)).toEqual(['later', 'earlier']);
+      expect(list.props.requests.map((row) => row.deadline)).toEqual([
+        { days: 0, tone: 'soon' },
+        { days: 0, tone: 'soon' },
+      ]);
+    }
+  });
+
+  it('keeps gaps in the source list and still rejects an explicit missing record', () => {
+    const requests = new Array<DataRequest>(3);
+    requests[1] = makeRequest();
+    const rows = RequestsTable({ requests, nowMs: NOW_MS }).props.requests;
+    expect(rows).toHaveLength(3);
+    expect(Object.hasOwn(rows, 0)).toBe(false);
+    expect(rows[1].id).toBe('dr_1');
+    expect(Object.hasOwn(rows, 2)).toBe(false);
+
+    Object.defineProperty(requests, 0, { value: undefined });
+    expect(() => RequestsTable({ requests, nowMs: NOW_MS })).toThrow();
+  });
+
   it('sets the input ceiling to the next UTC day without altering the prefill', () => {
     const prefill = { subjectEmail: 'form@example.test', type: 'access' } as const;
     for (const [nowMs, expected] of [

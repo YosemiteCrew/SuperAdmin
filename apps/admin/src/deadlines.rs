@@ -39,6 +39,12 @@ fn calendar_date(ms: i64) -> (i64, i64, i64) {
     (year, month, offset + 1)
 }
 
+pub fn time_clip(timestamp: f64) -> Option<i64> {
+    (-(LIMIT as f64)..=LIMIT as f64)
+        .contains(&timestamp)
+        .then_some(timestamp as i64)
+}
+
 pub fn utc_label(timestamp: f64, seconds: bool) -> String {
     if !(-(LIMIT as f64)..=LIMIT as f64).contains(&timestamp) {
         return "Invalid Date".into();

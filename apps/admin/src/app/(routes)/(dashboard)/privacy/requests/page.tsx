@@ -39,9 +39,5 @@ export default async function PrivacyRequestsPage({
     privacyRegisterReads(now, listDataRequests, getDataRequestStats)
   );
 
-  return privacyRegister(
-    stats,
-    () => <RequestsTable requests={requests} nowMs={now.getTime()} prefill={prefill} />,
-    createElement
-  );
+  return privacyRegister(stats, requests, now, prefill, RequestsTable, createElement);
 }

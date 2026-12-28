@@ -1,9 +1,25 @@
 use superadmin::deadlines::{
-    compute_due_at_ms, latest_received_day, partition_data_requests, utc_label,
+    compute_due_at_ms, latest_received_day, partition_data_requests, time_clip, utc_label,
 };
 
 const DAY: f64 = 86_400_000.0;
 const LIMIT: f64 = 100_000_000.0 * DAY;
+
+#[test]
+fn the_register_compares_whole_milliseconds_within_the_calendar_range() {
+    for value in [-LIMIT, -1.99, -0.5, 0.0, 0.999, 9.75, LIMIT] {
+        assert_eq!(time_clip(value), Some(value.trunc() as i64));
+    }
+    for value in [
+        -LIMIT - 1.0,
+        LIMIT + 1.0,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NAN,
+    ] {
+        assert_eq!(time_clip(value), None);
+    }
+}
 
 #[test]
 fn invalid_dates_stay_invalid() {

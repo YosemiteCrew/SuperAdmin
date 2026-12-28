@@ -94,13 +94,27 @@ fn stat_value<'a>(
 #[neon::export]
 fn privacy_register<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     let stats = cx.argument::<JsObject>(0)?;
-    let table = cx.argument::<JsFunction>(1)?;
-    let create = cx.argument::<JsFunction>(2)?;
+    let requests = cx.argument::<JsValue>(1)?;
+    let now = cx.argument::<JsObject>(2)?;
+    let prefill = cx.argument::<JsValue>(3)?;
+    let component = cx.argument::<JsValue>(4)?;
+    let create = cx.argument::<JsFunction>(5)?;
     let (total, _) = stat_value(cx, stats, STATS[0].0)?;
     let (open, _) = stat_value(cx, stats, STATS[1].0)?;
     let (late, overdue) = stat_value(cx, stats, STATS[2].0)?;
+    let millis = now
+        .get::<JsFunction, _, _>(cx, "getTime")?
+        .call(cx, now, [])?;
+    let props = super::export_row(
+        cx,
+        vec![
+            ("requests", requests),
+            ("nowMs", millis),
+            ("prefill", prefill),
+        ],
+    )?;
     let receiver = cx.undefined();
-    let table = table.call(cx, receiver, [])?;
+    let table = create.call(cx, receiver, [component, props.upcast()])?;
     privacypages::register(
         [total, open, late],
         overdue,
@@ -333,12 +347,50 @@ fn deadline_badge<'a>(
 }
 
 #[neon::export]
-fn privacy_received_limit<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsString> {
-    let now = cx.argument::<JsNumber>(0)?.value(cx);
-    match crate::deadlines::latest_received_day(now) {
-        Some(day) => Ok(cx.string(day)),
-        None => cx.throw_range_error("Invalid time value"),
+fn privacy_request_list<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let requests = cx.argument::<JsArray>(0)?;
+    let timestamp = cx.argument::<JsNumber>(1)?.value(cx);
+    let prefill = cx.argument::<JsValue>(2)?;
+    let component = cx.argument::<JsValue>(3)?;
+    let create = cx.argument::<JsFunction>(4)?;
+    let now = crate::deadlines::time_clip(timestamp).map_or(f64::NAN, |ms| ms as f64);
+    let len = requests.len(cx);
+    let rows = JsArray::new(cx, len as usize);
+    for index in 0..len {
+        let value = requests.get_value(cx, index)?;
+        if value.is_a::<JsUndefined, _>(cx) && !has_index(cx, requests, index)? {
+            continue;
+        }
+        let request = value.downcast_or_throw::<JsObject, _>(cx)?;
+        let row = request_row(cx, request, now)?;
+        rows.set(cx, index, row)?;
     }
+    let Some(day) = crate::deadlines::latest_received_day(timestamp) else {
+        return cx.throw_range_error("Invalid time value");
+    };
+    let latest = cx.string(day);
+    let props = super::export_row(
+        cx,
+        vec![
+            ("requests", rows.upcast()),
+            ("maxReceivedOn", latest.upcast()),
+            ("prefill", prefill),
+        ],
+    )?;
+    let receiver = cx.undefined();
+    create.call(cx, receiver, [component, props.upcast()])
+}
+
+fn has_index<'a>(
+    cx: &mut FunctionContext<'a>,
+    rows: Handle<'a, JsArray>,
+    index: u32,
+) -> NeonResult<bool> {
+    let reflect = cx.global::<JsObject>("Reflect")?;
+    let has = reflect.get::<JsFunction, _, _>(cx, "has")?;
+    let key = cx.number(index);
+    let result = has.call(cx, reflect, [rows.upcast::<JsValue>(), key.upcast()])?;
+    Ok(result.downcast_or_throw::<JsBoolean, _>(cx)?.value(cx))
 }
 
 fn request_label<'a>(
@@ -354,10 +406,11 @@ fn request_label<'a>(
     })
 }
 
-#[neon::export]
-fn privacy_request_row<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
-    let request = cx.argument::<JsObject>(0)?;
-    let now = cx.argument::<JsNumber>(1)?.value(cx);
+fn request_row<'a>(
+    cx: &mut FunctionContext<'a>,
+    request: Handle<'a, JsObject>,
+    now: f64,
+) -> JsResult<'a, JsObject> {
     let status = request.get_value(cx, "status")?;
     let id = request.get_value(cx, "id")?;
     let email = request.get_value(cx, "subjectEmail")?;

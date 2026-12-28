@@ -1132,7 +1132,10 @@ interface NativeApi {
   ): React.ReactElement;
   privacyRegister(
     stats: DataRequestStats,
-    table: () => React.ReactElement,
+    requests: readonly DataRequest[],
+    now: Date,
+    prefill: DataRequestPrefill,
+    table: typeof import('@/app/(routes)/(dashboard)/privacy/requests/RequestsTable').RequestsTable,
     create: typeof import('react').createElement
   ): React.ReactElement;
   privacyStat(
@@ -1144,7 +1147,17 @@ interface NativeApi {
     missing: () => never
   ): { request: T; email: string };
   privacyCanErase(type: string): boolean;
-  privacyRequestRow(request: DataRequest, now: number): RequestRow;
+  privacyRequestList(
+    requests: readonly DataRequest[],
+    nowMs: number,
+    prefill: DataRequestPrefill | undefined,
+    list: typeof import('@/app/(routes)/(dashboard)/privacy/requests/RequestList').RequestList,
+    create: typeof import('react').createElement
+  ): React.ReactElement<{
+    requests: RequestRow[];
+    maxReceivedOn: string;
+    prefill?: DataRequestPrefill;
+  }>;
   privacyRequestTable(
     rows: readonly RequestRow[],
     maxReceivedOn: string,
@@ -1156,7 +1169,6 @@ interface NativeApi {
       StatusControl: typeof import('@/app/(routes)/(dashboard)/privacy/requests/RequestControls').StatusControl;
     }
   ): React.ReactElement;
-  privacyReceivedLimit(nowMs: number): string;
   privacyDeadline(status: DataRequestStatus, now: number, dueAt: Date): RequestDeadline;
   privacyLead(
     lead: SubjectLead,
@@ -2181,9 +2193,8 @@ export const {
   privacyStat,
   privacySubject,
   privacyCanErase,
-  privacyRequestRow,
+  privacyRequestList,
   privacyRequestTable,
-  privacyReceivedLimit,
   privacyDeadline,
   privacyLead,
   privacyLedger,

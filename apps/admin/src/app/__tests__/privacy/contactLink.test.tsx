@@ -5,13 +5,13 @@ import { logDataRequestAction } from '@/app/(routes)/(dashboard)/privacy/request
 import PrivacyRequestsPage from '@/app/(routes)/(dashboard)/privacy/requests/page';
 import { requireSuperAdmin } from '@/app/config/backend';
 import { getContactRequestEmail } from '@/app/features/contact/store';
-import { getDataRequestStats } from '@/app/features/dataRequests/store';
+import { getDataRequestStats, listDataRequests } from '@/app/features/dataRequests/store';
 
 jest.mock('@/app/config/backend', () => ({ requireSuperAdmin: jest.fn() }));
 jest.mock('@/app/features/contact/store', () => ({ getContactRequestEmail: jest.fn() }));
 jest.mock('@/app/features/dataRequests/store', () => ({
   getDataRequestStats: jest.fn(async () => ({ total: 0, open: 0, overdue: 0 })),
-  listDataRequests: async () => [],
+  listDataRequests: jest.fn(async () => []),
 }));
 jest.mock('@/app/(routes)/(dashboard)/privacy/requests/actions', () => ({
   logDataRequestAction: jest.fn(),
@@ -80,6 +80,45 @@ it.each([
   expect(screen.getByLabelText(/Subject email/i)).toHaveValue('');
   expect(screen.getByLabelText(/^Type$/i)).toHaveValue('access');
   expect(logDataRequestAction).not.toHaveBeenCalled();
+});
+
+it('keeps the register and the form on the same UTC day when the reads cross midnight', async () => {
+  const end = new Date('2028-02-28T23:59:59.999Z');
+  jest.useFakeTimers({ now: end });
+  try {
+    jest.mocked(getDataRequestStats).mockImplementationOnce(async (instant) => {
+      expect(instant).toEqual(end);
+      jest.setSystemTime(new Date('2028-02-29T00:00:00.001Z'));
+      return { total: 1, open: 1, overdue: 0 };
+    });
+    jest.mocked(listDataRequests).mockResolvedValueOnce([
+      {
+        id: 'submitted',
+        type: 'access',
+        subjectEmail: 'queue@example.test',
+        status: 'received',
+        dueAt: new Date('2028-02-29T00:00:00Z'),
+        receivedAt: new Date('2028-01-29T00:00:00Z'),
+        notes: null,
+        fulfilledAt: null,
+        handledBy: null,
+        createdAt: end,
+        updatedAt: end,
+      },
+    ]);
+
+    render(await showPage({ fromContact: contactId, type: 'access' }));
+    expect(screen.getByText('Due in 1 day')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Received on/i)).toHaveAttribute('max', '2028-02-29');
+    expect(screen.getByRole('link', { name: 'queue@example.test' })).toHaveAttribute(
+      'href',
+      '/privacy/requests/submitted'
+    );
+    expect(screen.getByLabelText('Subject email')).toHaveValue(email);
+    expect(logDataRequestAction).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('does not resolve a contact when the page is denied', async () => {
