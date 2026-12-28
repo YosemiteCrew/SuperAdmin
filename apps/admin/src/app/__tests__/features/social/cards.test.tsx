@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parse } from 'postcss';
 import { render, screen } from '@testing-library/react';
 
 jest.mock('@/app/(routes)/(dashboard)/social/actions', () => ({
@@ -51,6 +54,36 @@ const CREATOR = {
   duetDisabled: false,
   stitchDisabled: false,
 };
+
+describe('Keyboard navigation in the composer', () => {
+  const css = parse(readFileSync(join(process.cwd(), 'src/app/globals.css'), 'utf8'));
+  const padding: string[] = [];
+  css.walkRules((rule) => {
+    rule.walkDecls('scroll-padding-block', (declaration) => {
+      if (declaration.value === '6rem') padding.push(rule.selector);
+    });
+  });
+
+  it.each([
+    ['TikTok', <TikTokConnected key="tiktok" connection={TIKTOK} creator={CREATOR} />],
+    ['Instagram', <InstagramConnected key="instagram" connection={INSTAGRAM} limit={null} />],
+  ] as const)('reserves room to show the full %s caption when tabbing', (_network, card) => {
+    render(<main>{card}</main>);
+    const content = screen.getByRole('main');
+    expect(content).toContainElement(screen.getByRole('textbox', { name: 'Caption' }));
+    expect(padding.some((selector) => content.matches(selector))).toBe(true);
+  });
+
+  it('leaves other text areas alone', () => {
+    render(
+      <main>
+        <textarea aria-label="Notes" />
+      </main>
+    );
+    const content = screen.getByRole('main');
+    expect(padding.some((selector) => content.matches(selector))).toBe(false);
+  });
+});
 
 describe('formatDate', () => {
   it('renders a readable date rather than an epoch number', () => {

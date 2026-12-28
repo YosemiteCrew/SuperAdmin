@@ -331,6 +331,13 @@ textarea:focus-visible {
   outline: none;
 }
 
+main:has(
+  [aria-labelledby='tiktok-heading'] textarea,
+  [aria-labelledby='instagram-heading'] textarea
+) {
+  scroll-padding-block: 6rem;
+}
+
 .yc-primary-button {
   --yc-button-x: 50%;
   --yc-button-y: 50%;
