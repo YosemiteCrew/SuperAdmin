@@ -928,3 +928,37 @@ fn field_errors_stop_before_any_later_control() {
         }
     }
 }
+
+#[test]
+fn the_register_and_history_share_the_form_choices() {
+    use fields::RequestField::{Status, Type};
+
+    assert_eq!((Type.name(), Status.name()), ("type", "status"));
+    for &(key, text) in fields::TYPES {
+        assert_eq!(Type.label(key), Some(text));
+        assert_eq!(Status.label(key), None);
+    }
+    for &(key, text) in fields::STATUSES {
+        assert_eq!(Status.label(key), Some(text));
+        assert_eq!(Type.label(key), None);
+    }
+}
+
+#[test]
+fn unrecognized_history_values_are_left_for_the_original_field() {
+    use fields::RequestField::{Status, Type};
+
+    for raw in [
+        "",
+        "Access",
+        "access ",
+        "FULFILLED",
+        "in-progress",
+        "constructor",
+        "__proto__",
+        "受理",
+    ] {
+        assert_eq!(Type.label(raw), None);
+        assert_eq!(Status.label(raw), None);
+    }
+}

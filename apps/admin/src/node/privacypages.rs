@@ -1,4 +1,7 @@
-use crate::privacypages::{self, STATS};
+use crate::privacypages::{
+    self, STATS,
+    fields::{self, Prop, RequestField},
+};
 use neon::prelude::*;
 
 type Val<'a> = Handle<'a, JsValue>;
@@ -338,17 +341,27 @@ fn privacy_received_limit<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsSt
     }
 }
 
+fn request_label<'a>(
+    cx: &mut FunctionContext<'a>,
+    request: Handle<'a, JsObject>,
+    field: RequestField,
+) -> JsResult<'a, JsValue> {
+    let value = request.get_value(cx, field.name())?;
+    let label = super::string(cx, value).and_then(|raw| field.label(&raw));
+    Ok(match label {
+        Some(text) => cx.string(text).upcast(),
+        None => value,
+    })
+}
+
 #[neon::export]
 fn privacy_request_row<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
     let request = cx.argument::<JsObject>(0)?;
     let now = cx.argument::<JsNumber>(1)?.value(cx);
-    let describe = cx.argument::<JsFunction>(2)?;
     let status = request.get_value(cx, "status")?;
     let id = request.get_value(cx, "id")?;
     let email = request.get_value(cx, "subjectEmail")?;
-    let kind = request.get_value(cx, "type")?;
-    let receiver = cx.undefined();
-    let label = describe.call(cx, receiver, [kind])?;
+    let label = request_label(cx, request, RequestField::Type)?;
     let date = request.get::<JsObject, _, _>(cx, "receivedAt")?;
     let format = date.get::<JsFunction, _, _>(cx, "toLocaleDateString")?;
     let locale = cx.string("en-US");
@@ -421,9 +434,7 @@ fn privacy_history<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     let source = cx.argument::<JsArray>(0)?;
     let selected = cx.argument::<JsValue>(1)?;
     let date = cx.argument::<JsFunction>(2)?;
-    let kind = cx.argument::<JsFunction>(3)?;
-    let status = cx.argument::<JsFunction>(4)?;
-    let create = cx.argument::<JsFunction>(5)?;
+    let create = cx.argument::<JsFunction>(3)?;
     let mut entries = Vec::new();
     let separator = cx.string(" · ").upcast();
     let dot = cx.string(" ·").upcast();
@@ -434,10 +445,10 @@ fn privacy_history<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
         let summary = [
             labeled_field(cx, row, "receivedAt", date)?,
             separator,
-            labeled_field(cx, row, "type", kind)?,
+            request_label(cx, row, RequestField::Type)?,
             dot,
             space,
-            labeled_field(cx, row, "status", status)?,
+            request_label(cx, row, RequestField::Status)?,
             due,
             labeled_field(cx, row, "dueAt", date)?,
         ];
@@ -676,8 +687,6 @@ fn privacy_request_table<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsVal
         draw_history(cx, create, tag, props, key, children)
     })
 }
-
-use crate::privacypages::fields::{self, Prop};
 
 fn form_element<'a>(
     cx: &mut FunctionContext<'a>,

@@ -10,10 +10,6 @@ import {
   collectSubjectData,
   type SubjectDataExport,
 } from '@/app/features/dataRequests/subjectData';
-import {
-  describeDataRequestStatus,
-  describeDataRequestType,
-} from '@/app/features/dataRequests/types';
 import { isSectionError } from '@/app/lib/exportSection';
 import {
   consentDate as formatUtc,
@@ -66,15 +62,7 @@ function RequestsBody({
     'dataRequests',
     requests,
     isSectionError,
-    (rows) =>
-      privacyHistory(
-        rows,
-        currentId,
-        formatDate,
-        describeDataRequestType,
-        describeDataRequestStatus,
-        createElement
-      ),
+    (rows) => privacyHistory(rows, currentId, formatDate, createElement),
     createElement
   );
 }

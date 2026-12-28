@@ -643,6 +643,31 @@ pub mod fields {
         ("rejected", "Rejected"),
     ];
 
+    #[derive(Copy, Clone)]
+    pub enum RequestField {
+        Type,
+        Status,
+    }
+
+    impl RequestField {
+        pub fn name(self) -> &'static str {
+            match self {
+                Self::Type => "type",
+                Self::Status => "status",
+            }
+        }
+
+        pub fn label(self, raw: &str) -> Option<&'static str> {
+            let choices = match self {
+                Self::Type => TYPES,
+                Self::Status => STATUSES,
+            };
+            choices
+                .iter()
+                .find_map(|&(key, label)| (key == raw).then_some(label))
+        }
+    }
+
     const FIELD: &str = "h-[38px] rounded-[11px] border-[1.5px] border-[color:var(--hairline)] bg-[var(--field-bg)] px-3 text-[13px] text-[color:var(--ink)] outline-none transition-colors placeholder:text-[color:var(--ink-faint)] focus:border-[color:var(--blue)]";
     const LABEL: &str = "text-[11px] font-semibold text-[color:var(--ink-soft)]";
 

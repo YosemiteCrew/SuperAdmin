@@ -1151,11 +1151,7 @@ interface NativeApi {
     missing: () => never
   ): { request: T; email: string };
   privacyCanErase(type: string): boolean;
-  privacyRequestRow(
-    request: DataRequest,
-    now: number,
-    describe: (type: string) => string
-  ): RequestRow;
+  privacyRequestRow(request: DataRequest, now: number): RequestRow;
   privacyLogFields(
     email: string | undefined,
     kind: RequestType | undefined,
@@ -1192,8 +1188,6 @@ interface NativeApi {
     requests: SubjectDataRequest[],
     currentId: string,
     date: (iso: string) => string,
-    kind: (type: string) => string,
-    status: (status: string) => string,
     create: typeof import('react').createElement
   ): React.ReactElement;
   privacyCurrent(id: string, currentId: string): boolean;

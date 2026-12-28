@@ -63,6 +63,29 @@ describe('RequestsTable', () => {
     ]);
   });
 
+  it('only replaces exact known request types and preserves the original text otherwise', () => {
+    const types = [
+      'erasure',
+      'objection',
+      'rectification',
+      'constructor',
+      '__proto__',
+      'toString',
+      'access ',
+      'Access',
+      'x\ud800y',
+      'review\u0000me',
+    ];
+    const requests = types.map((type, index) => makeRequest({ id: String(index), type }));
+    const list = RequestsTable({ requests, nowMs: NOW_MS });
+    expect(list.props.requests.map((row: { type: string }) => row.type)).toEqual([
+      'Erasure',
+      'Objection',
+      'Rectification',
+      ...types.slice(3),
+    ]);
+  });
+
   it('reads only the display fields in order and leaves a closed deadline untouched', () => {
     const seen: string[] = [];
     const dueAt = new Date(NOW_MS);

@@ -324,6 +324,31 @@ describe('SubjectRecordPage', () => {
     expect(screen.getByText(/Invalid Date/)).not.toHaveTextContent('(this request)');
   });
 
+  it('keeps request types and statuses separate when showing older records', async () => {
+    const row = dossier().dataRequests[0];
+    collectSubjectDataMock.mockResolvedValue(
+      dossier({
+        dataRequests: [
+          { ...row, id: 'first', type: 'objection', status: 'in_progress' },
+          { ...row, id: 'second', type: 'received', status: 'access' },
+          { ...row, id: 'third', type: '__proto__', status: 'constructor' },
+          { ...row, id: 'fourth', type: 'rectification', status: 'rejected' },
+        ],
+      })
+    );
+    await renderPage();
+    const card = screen
+      .getByRole('heading', { name: 'Rights requests from this address' })
+      .closest('section');
+    if (!card) throw new Error('Missing request history');
+    const rows = within(card).getAllByRole('listitem');
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toHaveTextContent('Objection · In progress');
+    expect(rows[1]).toHaveTextContent('received · access');
+    expect(rows[2]).toHaveTextContent('__proto__ · constructor');
+    expect(rows[3]).toHaveTextContent('Rectification · Rejected');
+  });
+
   it('keeps the selection and literal notes with the matching history item', async () => {
     const row = dossier().dataRequests[0];
     collectSubjectDataMock.mockResolvedValue(
