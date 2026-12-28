@@ -1,4 +1,4 @@
-use superadmin::deadlines::{compute_due_at_ms, partition_data_requests};
+use superadmin::deadlines::{compute_due_at_ms, partition_data_requests, utc_label};
 
 const DAY: f64 = 86_400_000.0;
 const LIMIT: f64 = 100_000_000.0 * DAY;
@@ -113,4 +113,52 @@ fn reads_each_pass_independently() {
     .unwrap();
     assert_eq!(reads, [0, 1, 0, 1]);
     assert_eq!(order, [0, 0]);
+}
+
+#[test]
+fn the_register_omits_seconds_but_the_trail_keeps_them() {
+    for (time, short, precise) in [
+        (0.0, "Jan 1, 1970, 12:00 AM", "Jan 1, 1970, 12:00:00 AM"),
+        (
+            43_200_000.0,
+            "Jan 1, 1970, 12:00 PM",
+            "Jan 1, 1970, 12:00:00 PM",
+        ),
+        (
+            47_117_999.0,
+            "Jan 1, 1970, 1:05 PM",
+            "Jan 1, 1970, 1:05:17 PM",
+        ),
+        (-1.9, "Dec 31, 1969, 11:59 PM", "Dec 31, 1969, 11:59:59 PM"),
+        (-0.9, "Jan 1, 1970, 12:00 AM", "Jan 1, 1970, 12:00:00 AM"),
+        (
+            1_709_164_800_000.0,
+            "Feb 29, 2024, 12:00 AM",
+            "Feb 29, 2024, 12:00:00 AM",
+        ),
+    ] {
+        assert_eq!(utc_label(time, false), short);
+        assert_eq!(utc_label(time, true), precise);
+    }
+}
+
+#[test]
+fn display_years_are_not_padded_and_dates_outside_the_range_are_invalid() {
+    for (time, expected) in [
+        (-LIMIT, "Apr 20, 271822, 12:00 AM"),
+        (-62_198_755_200_000.0, "Jan 1, 2, 12:00 AM"),
+        (-62_167_219_200_000.0, "Jan 1, 1, 12:00 AM"),
+        (LIMIT, "Sep 13, 275760, 12:00 AM"),
+    ] {
+        assert_eq!(utc_label(time, false), expected);
+    }
+    for time in [
+        -LIMIT - 1.0,
+        LIMIT + 1.0,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ] {
+        assert_eq!(utc_label(time, true), "Invalid Date");
+    }
 }

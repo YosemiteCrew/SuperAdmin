@@ -18,11 +18,7 @@ fn month_length(year: i64, month: i64) -> i64 {
     }
 }
 
-pub fn compute_due_at_ms(received_at: f64, months: f64) -> f64 {
-    if received_at.abs() > LIMIT as f64 || !received_at.is_finite() {
-        return f64::NAN;
-    }
-    let ms = received_at as i64;
+fn calendar_date(ms: i64) -> (i64, i64, i64) {
     let day = ms.div_euclid(DAY);
     // A Gregorian cycle has 146097 days. The mean year length places
     // January 1 within a few days of its true date, even before the epoch.
@@ -40,7 +36,39 @@ pub fn compute_due_at_ms(received_at: f64, months: f64) -> f64 {
         offset -= length;
         month = next;
     }
+    (year, month, offset + 1)
+}
 
+pub fn utc_label(timestamp: f64, seconds: bool) -> String {
+    if !(-(LIMIT as f64)..=LIMIT as f64).contains(&timestamp) {
+        return "Invalid Date".into();
+    }
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let ms = timestamp as i64;
+    let (year, month, day) = calendar_date(ms);
+    let year = if year > 0 { year } else { 1 - year };
+    let label = MONTHS[(month - 1) as usize];
+    let time = ms.rem_euclid(DAY) / 1000;
+    let period = if time < 43_200 { "AM" } else { "PM" };
+    let hour = (time / 3600 + 11) % 12 + 1;
+    let minute = time / 60 % 60;
+    if seconds {
+        let second = time % 60;
+        format!("{label} {day}, {year}, {hour}:{minute:02}:{second:02} {period}")
+    } else {
+        format!("{label} {day}, {year}, {hour}:{minute:02} {period}")
+    }
+}
+
+pub fn compute_due_at_ms(received_at: f64, months: f64) -> f64 {
+    if received_at.abs() > LIMIT as f64 || !received_at.is_finite() {
+        return f64::NAN;
+    }
+    let ms = received_at as i64;
+    let (year, month, day) = calendar_date(ms);
+    let offset = day - 1;
     let target = ((month - 1) as f64 + months).trunc();
     let target_year = year as f64 + (target / 12.0).floor();
     if !(FIRST_YEAR as f64..=LAST_YEAR as f64).contains(&target_year) {

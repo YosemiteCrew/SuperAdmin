@@ -491,3 +491,178 @@ pub fn consent_register<T, E>(
         vec![header, form, card, pagination],
     )
 }
+
+const HISTORY_CARD: &str = "overflow-hidden rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]";
+const HISTORY_TITLE: &str = "border-b border-[var(--hairline)] bg-[var(--screen-2)] px-[18px] py-[11px] text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]";
+
+pub struct ConsentDetail<T> {
+    pub back: T,
+    pub header: T,
+    pub states: [T; 2],
+    pub latest: Option<[T; 2]>,
+    pub reason: [T; 2],
+    pub count: u32,
+    pub trail: T,
+}
+
+type Draw<'a, T, E> = dyn FnMut(&'static str, Value, Vec<T>) -> Result<T, E> + 'a;
+
+fn consent_state<T, E>(states: [T; 2], draw: &mut Draw<'_, T, E>) -> Result<T, E> {
+    let title = draw(
+        "h2",
+        json!({"className":HISTORY_TITLE,"children":"Current state"}),
+        vec![],
+    )?;
+    let mut rows = Vec::new();
+    for (label, badge) in crate::consentpages::LABELS.into_iter().zip(states) {
+        let name = draw(
+            "span",
+            json!({"className":"text-[13.5px] font-semibold text-[color:var(--ink)]","children":label}),
+            vec![],
+        )?;
+        rows.push(draw("div",json!({"className":"flex items-center justify-between gap-3 border-b border-[var(--hairline)] px-[18px] py-[14px] last:border-b-0"}),vec![name,badge])?);
+    }
+    let body = draw("div", json!({}), rows)?;
+    draw(
+        "section",
+        json!({"className":HISTORY_CARD}),
+        vec![title, body],
+    )
+}
+
+fn consent_facts<T, E>(latest: [T; 2], draw: &mut Draw<'_, T, E>) -> Result<T, E> {
+    let title = draw(
+        "h2",
+        json!({"className":HISTORY_TITLE,"children":"Subject"}),
+        vec![],
+    )?;
+    let mut rows = Vec::new();
+    for (label, value) in ["Last decision", "Policy version"].into_iter().zip(latest) {
+        let caption = draw(
+            "span",
+            json!({"className":"text-[color:var(--ink-faint)]","children":label}),
+            vec![],
+        )?;
+        let content = draw(
+            "span",
+            json!({"className":"font-semibold text-[color:var(--ink)]"}),
+            vec![value],
+        )?;
+        rows.push(draw(
+            "div",
+            json!({"className":"flex items-baseline justify-between gap-3 text-[12.5px]"}),
+            vec![caption, content],
+        )?);
+    }
+    let body = draw(
+        "div",
+        json!({"className":"flex flex-col gap-[11px] px-[18px] py-[14px]"}),
+        rows,
+    )?;
+    draw(
+        "section",
+        json!({"className":HISTORY_CARD}),
+        vec![title, body],
+    )
+}
+
+pub fn consent_detail<T, E>(
+    detail: ConsentDetail<T>,
+    mut draw: impl FnMut(&'static str, Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let back = draw("div", json!({}), vec![detail.back])?;
+    let mut cards = vec![consent_state(detail.states, &mut draw)?];
+    if let Some(latest) = detail.latest {
+        cards.push(consent_facts(latest, &mut draw)?);
+    }
+    let heading = draw(
+        "h2",
+        json!({"className":"flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--ink-faint)]"}),
+        detail.reason.into(),
+    )?;
+    let note = draw(
+        "p",
+        json!({"className":"text-[12.5px] leading-[1.6] text-[color:var(--ink-muted)]","children":"Consent can only be changed by the pet parent, in the app. The panel shows the evidence; it never edits it."}),
+        vec![],
+    )?;
+    cards.push(draw("section",json!({"className":"flex flex-col gap-[7px] rounded-[18px] border border-[var(--hairline)] bg-[var(--screen-2)] px-[18px] py-4"}),vec![heading,note])?);
+    let summary = draw("div", json!({"className":"flex flex-col gap-4"}), cards)?;
+    let suffix = crate::consentpages::suffix(f64::from(detail.count));
+    let title = draw(
+        "h2",
+        json!({"className":HISTORY_TITLE,"children":["Audit trail (",detail.count," event",suffix,")"]}),
+        vec![],
+    )?;
+    let footer = draw(
+        "p",
+        json!({"className":"border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]","children":"Ordered by sequence, newest first. Sequence order is exact even within the same millisecond."}),
+        vec![],
+    )?;
+    let trail = draw(
+        "section",
+        json!({"className":HISTORY_CARD}),
+        vec![title, detail.trail, footer],
+    )?;
+    let grid = draw(
+        "div",
+        json!({"className":"grid grid-cols-1 gap-4 lg:grid-cols-[1fr_2.1fr] lg:items-start"}),
+        vec![summary, trail],
+    )?;
+    draw(
+        "div",
+        json!({"className":"flex flex-col gap-[22px]"}),
+        vec![back, detail.header, grid],
+    )
+}
+
+pub enum AccountLabel<T> {
+    Linked(T),
+    Unlinked(T),
+}
+
+pub fn consent_heading<T, E>(
+    initials: T,
+    title: T,
+    consent_id: T,
+    account: AccountLabel<T>,
+    mut draw: impl FnMut(&'static str, Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let avatar = draw(
+        "span",
+        json!({"aria-hidden":true,"className":"flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full bg-[var(--avatar-violet-bg)] text-[14px] font-bold text-[color:var(--avatar-violet-ink)]"}),
+        vec![initials],
+    )?;
+    let heading = draw(
+        "h1",
+        json!({"className":"font-[family-name:var(--font-serif-display)] text-[27px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]"}),
+        vec![title],
+    )?;
+    let id = draw(
+        "p",
+        json!({"className":"truncate font-mono text-[11.5px] text-[color:var(--ink-faint)]"}),
+        vec![consent_id],
+    )?;
+    let names = draw(
+        "div",
+        json!({"className":"flex min-w-0 flex-col gap-0.5"}),
+        vec![heading, id],
+    )?;
+    let identity = draw(
+        "div",
+        json!({"className":"flex min-w-0 items-center gap-[14px]"}),
+        vec![avatar, names],
+    )?;
+    let status = match account {
+        AccountLabel::Linked(link) => link,
+        AccountLabel::Unlinked(text) => draw(
+            "p",
+            json!({"className":"flex-none text-[12.5px] text-[color:var(--ink-faint)]"}),
+            vec![text],
+        )?,
+    };
+    draw(
+        "header",
+        json!({"className":"flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"}),
+        vec![identity, status],
+    )
+}

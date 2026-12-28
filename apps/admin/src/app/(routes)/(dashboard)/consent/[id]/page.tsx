@@ -9,8 +9,10 @@ import { emailInitials } from '@/app/lib/emailInitials';
 import { getSubjectDetail } from '@/app/features/consent/store';
 import {
   consentBadges,
+  consentDate,
   consentDecision,
-  consentEventSuffix,
+  consentDetail,
+  consentHeading,
   consentLayout,
   consentTrail,
 } from '@/app/lib/native';
@@ -18,62 +20,22 @@ import { displayLabel } from '@/app/lib/utils';
 
 export const metadata: Metadata = { title: 'Consent history' };
 
-const CARD =
-  'overflow-hidden rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]';
-const CARD_HEAD =
-  'border-b border-[var(--hairline)] bg-[var(--screen-2)] px-[18px] py-[11px] text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]';
 const BACK_LINK =
   'inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[color:var(--ink-muted)] transition-colors hover:text-[color:var(--ink)]';
-const FOOTER_NOTE =
-  'border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]';
 
 const layout = consentLayout();
-
-function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-    timeZone: 'UTC',
-  });
-}
-
-function InfoRow({ label, value }: Readonly<{ label: string; value: string }>) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 text-[12.5px]">
-      <span className="text-[color:var(--ink-faint)]">{label}</span>
-      <span className="font-semibold text-[color:var(--ink)]">{value}</span>
-    </div>
-  );
-}
 
 function SubjectHeader({
   email,
   consentId,
   userId,
 }: Readonly<{ email: string | null; consentId: string; userId: string | null }>) {
-  return (
-    <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex min-w-0 items-center gap-[14px]">
-        <span
-          aria-hidden
-          className="flex h-[44px] w-[44px] flex-none items-center justify-center rounded-full bg-[var(--avatar-violet-bg)] text-[14px] font-bold text-[color:var(--avatar-violet-ink)]"
-        >
-          {emailInitials(email)}
-        </span>
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h1 className="font-[family-name:var(--font-serif-display)] text-[27px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]">
-            {email ?? layout.anonymous}
-          </h1>
-          <p className="truncate font-mono text-[11.5px] text-[color:var(--ink-faint)]">
-            {consentId}
-          </p>
-        </div>
-      </div>
-      {userId ? (
+  return consentHeading(
+    {
+      initials: emailInitials(email),
+      title: email ?? layout.anonymous,
+      consentId,
+      account: userId ? (
         <Link
           href={`${layout.accountPrefix}${userId}`}
           className="inline-flex flex-none items-center gap-1.5 text-[12.5px] font-semibold text-[color:var(--blue-text)] hover:underline"
@@ -81,10 +43,10 @@ function SubjectHeader({
           Linked account
           <IoArrowForward aria-hidden className="text-[12px]" />
         </Link>
-      ) : (
-        <p className="flex-none text-[12.5px] text-[color:var(--ink-faint)]">{layout.unlinked}</p>
-      )}
-    </header>
+      ) : null,
+      unlinked: layout.unlinked,
+    },
+    createElement
   );
 }
 
@@ -108,83 +70,47 @@ export default async function ConsentDetailPage({
   const latest = history[layout.latestIndex];
   const badges = consentBadges(createElement);
 
-  return (
-    <div className="flex flex-col gap-[22px]">
-      <div>
+  return consentDetail(
+    {
+      back: (
         <Link href={layout.register} className={BACK_LINK}>
           <IoArrowBack aria-hidden className="text-[12px]" />
           Back to consent
         </Link>
-      </div>
-
-      <SubjectHeader email={subject.email} consentId={subject.consentId} userId={subject.userId} />
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_2.1fr] lg:items-start">
-        <div className="flex flex-col gap-4">
-          <section className={CARD}>
-            <h2 className={CARD_HEAD}>Current state</h2>
-            <div>
-              {layout.categories.map((c) => (
-                <div
-                  key={c}
-                  className="flex items-center justify-between gap-3 border-b border-[var(--hairline)] px-[18px] py-[14px] last:border-b-0"
-                >
-                  <span className="text-[13.5px] font-semibold text-[color:var(--ink)]">
-                    {layout.labels[c]}
-                  </span>
-                  {badges[subject.state[c]]}
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {latest ? (
-            <section className={CARD}>
-              <h2 className={CARD_HEAD}>Subject</h2>
-              <div className="flex flex-col gap-[11px] px-[18px] py-[14px]">
-                <InfoRow label="Last decision" value={formatDate(latest.createdAt.getTime())} />
-                <InfoRow label="Policy version" value={latest.policyVersion ?? '—'} />
-              </div>
-            </section>
-          ) : null}
-
-          <section className="flex flex-col gap-[7px] rounded-[18px] border border-[var(--hairline)] bg-[var(--screen-2)] px-[18px] py-4">
-            <h2 className="flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[color:var(--ink-faint)]">
-              <IoLockClosedOutline aria-hidden className="text-[12px]" />
-              Why read-only
-            </h2>
-            <p className="text-[12.5px] leading-[1.6] text-[color:var(--ink-muted)]">
-              Consent can only be changed by the pet parent, in the app. The panel shows the
-              evidence; it never edits it.
-            </p>
-          </section>
-        </div>
-
-        <section className={CARD}>
-          <h2 className={CARD_HEAD}>
-            Audit trail ({history.length} event{consentEventSuffix(history.length)})
-          </h2>
-          {consentTrail(
-            history.map((e) => ({
-              id: e.id,
-              time: (
-                <time dateTime={e.createdAt.toISOString()}>
-                  {formatDate(e.createdAt.getTime())}
-                </time>
-              ),
-              category: displayLabel(layout.labels, e.category),
-              decision: badges[consentDecision(Boolean(e.granted))],
-              source: e.source,
-              policyVersion: e.policyVersion,
-            })),
-            createElement
-          )}
-          <p className={FOOTER_NOTE}>
-            Ordered by sequence, newest first. Sequence order is exact even within the same
-            millisecond.
-          </p>
-        </section>
-      </div>
-    </div>
+      ),
+      header: (
+        <SubjectHeader
+          email={subject.email}
+          consentId={subject.consentId}
+          userId={subject.userId}
+        />
+      ),
+      analytics: badges[subject.state.analytics],
+      marketing: badges[subject.state.marketing],
+      latest: latest
+        ? {
+            decision: consentDate(latest.createdAt.getTime(), true),
+            policy: latest.policyVersion ?? '—',
+          }
+        : null,
+      lock: <IoLockClosedOutline aria-hidden className="text-[12px]" />,
+      count: history.length,
+      trail: consentTrail(
+        history.map((e) => ({
+          id: e.id,
+          time: (
+            <time dateTime={e.createdAt.toISOString()}>
+              {consentDate(e.createdAt.getTime(), true)}
+            </time>
+          ),
+          category: displayLabel(layout.labels, e.category),
+          decision: badges[consentDecision(Boolean(e.granted))],
+          source: e.source,
+          policyVersion: e.policyVersion,
+        })),
+        createElement
+      ),
+    },
+    createElement
   );
 }

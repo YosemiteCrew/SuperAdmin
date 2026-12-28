@@ -1267,6 +1267,29 @@ interface NativeApi {
     },
     create: typeof import('react').createElement
   ): React.ReactElement;
+  consentHeading(
+    identity: {
+      initials: string;
+      title: string;
+      consentId: string;
+      account: React.ReactElement | null;
+      unlinked: string;
+    },
+    create: typeof import('react').createElement
+  ): React.ReactElement;
+  consentDetail(
+    detail: {
+      back: React.ReactElement;
+      header: React.ReactElement;
+      analytics: React.ReactElement;
+      marketing: React.ReactElement;
+      latest: { decision: string; policy: string } | null;
+      lock: React.ReactElement;
+      count: number;
+      trail: React.ReactElement;
+    },
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   consentTrail(
     events: ReadonlyArray<
       Pick<ConsentHistoryEntry, 'id' | 'source' | 'policyVersion'> & {
@@ -1296,6 +1319,7 @@ interface NativeApi {
   consentEmpty(size: number, searching: boolean): { before: string; after: string } | null;
   consentTruncateAt(size: number, compact: boolean): number | null;
   consentInitials(mask: string): number[];
+  consentDate(ms: number, seconds: boolean): string;
   consentEventSuffix(size: number): string;
   consentNoEvents(size: number): boolean;
   consentDecision(granted: boolean): 'granted' | 'withdrawn';
@@ -2122,6 +2146,8 @@ export const {
   contactPlan,
   consentBadges,
   consentRegister,
+  consentHeading,
+  consentDetail,
   consentTrail,
   consentLayout,
   consentQuery,
@@ -2129,6 +2155,7 @@ export const {
   consentEmpty,
   consentTruncateAt,
   consentInitials,
+  consentDate,
   consentEventSuffix,
   consentNoEvents,
   consentDecision,

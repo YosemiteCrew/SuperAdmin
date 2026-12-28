@@ -464,3 +464,174 @@ fn consent_badges_stop_at_the_first_render_error() {
         assert_eq!(calls, stop);
     }
 }
+
+fn detail(count: u32) -> superadmin::views::ConsentDetail<Value> {
+    superadmin::views::ConsentDetail {
+        back: json!("back"),
+        header: json!("profile"),
+        states: [json!("granted"), json!("unset")],
+        latest: (count > 0).then(|| [json!("time"), json!("")]),
+        reason: [json!("lock"), json!("caption")],
+        count,
+        trail: json!("log"),
+    }
+}
+
+fn sections(count: u32) -> Value {
+    superadmin::views::consent_detail(detail(count), |tag, props, children| {
+        Ok::<_, ()>(json!([tag, props["children"], children]))
+    })
+    .unwrap()
+}
+
+#[test]
+fn the_read_only_summary_preserves_both_categories_before_the_latest_record() {
+    let view = sections(1);
+    let columns = &view[2][2][2];
+    let left = &columns[0][2];
+    assert_eq!(view[2][0], json!(["div", null, ["back"]]));
+    assert_eq!(view[2][1], "profile");
+    assert_eq!(left[0][2][0], json!(["h2", "Current state", []]));
+    assert_eq!(
+        left[0][2][1][2],
+        json!([
+            ["div", null, [["span", "Analytics", []], "granted"]],
+            ["div", null, [["span", "Marketing", []], "unset"]]
+        ])
+    );
+    assert_eq!(left[1][2][0], json!(["h2", "Subject", []]));
+    let rows = &left[1][2][1][2];
+    assert_eq!(
+        *rows,
+        json!([
+            [
+                "div",
+                null,
+                [["span", "Last decision", []], ["span", null, ["time"]]]
+            ],
+            [
+                "div",
+                null,
+                [["span", "Policy version", []], ["span", null, [""]]]
+            ]
+        ])
+    );
+    assert_eq!(left[2][2][0], json!(["h2", null, ["lock", "caption"]]));
+    assert_eq!(
+        left[2][2][1][1],
+        "Consent can only be changed by the pet parent, in the app. The panel shows the evidence; it never edits it."
+    );
+    let trail = &columns[1][2];
+    assert_eq!(trail[0][1], json!(["Audit trail (", 1, " event", "", ")"]));
+    assert_eq!(trail[1], "log");
+    assert_eq!(
+        trail[2][1],
+        "Ordered by sequence, newest first. Sequence order is exact even within the same millisecond."
+    );
+}
+
+#[test]
+fn subjects_without_an_event_have_no_facts_and_keep_the_audit_heading() {
+    for count in [0, 2, 500] {
+        let view = sections(count);
+        let grid = &view[2][2][2];
+        let left = grid[0][2].as_array().unwrap();
+        assert_eq!(left.len(), if count == 0 { 2 } else { 3 });
+        assert_eq!(left.last().unwrap()[2][0][2], json!(["lock", "caption"]));
+        assert_eq!(
+            grid[1][2][0][1],
+            json!(["Audit trail (", count, " event", "s", ")"])
+        );
+    }
+}
+
+#[test]
+fn detail_rendering_stops_at_each_failed_node() {
+    for (count, total) in [(0, 17), (1, 26)] {
+        for stop in 1..=total + 1 {
+            let mut visits = 0;
+            let result = superadmin::views::consent_detail(detail(count), |_, _, _| {
+                visits += 1;
+                if visits == stop {
+                    Err(stop)
+                } else {
+                    Ok(Value::Null)
+                }
+            });
+            assert_eq!(visits, stop.min(total));
+            if stop <= total {
+                assert_eq!(result, Err(stop));
+            } else {
+                assert_eq!(result, Ok(Value::Null));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_subject_heading_keeps_the_account_link_distinct_from_the_identifier() {
+    use superadmin::views::{AccountLabel, consent_heading};
+    for linked in [false, true] {
+        let account = if linked {
+            AccountLabel::Linked(json!("account"))
+        } else {
+            AccountLabel::Unlinked(json!("none"))
+        };
+        let header = consent_heading(
+            json!("AB"),
+            json!("title"),
+            json!("record"),
+            account,
+            |tag, props, children| Ok::<_, ()>(json!([tag, props["aria-hidden"], children])),
+        )
+        .unwrap();
+        let status = if linked {
+            json!("account")
+        } else {
+            json!(["p", null, ["none"]])
+        };
+        assert_eq!(
+            header,
+            json!([
+                "header",
+                null,
+                [
+                    [
+                        "div",
+                        null,
+                        [
+                            ["span", true, ["AB"]],
+                            [
+                                "div",
+                                null,
+                                [["h1", null, ["title"]], ["p", null, ["record"]]]
+                            ]
+                        ]
+                    ],
+                    status
+                ]
+            ])
+        );
+    }
+}
+
+#[test]
+fn either_subject_heading_stops_if_a_child_cannot_be_rendered() {
+    use superadmin::views::{AccountLabel, consent_heading};
+    for (linked, count) in [(true, 6), (false, 7)] {
+        for stop in 1..=count {
+            let mut visits = 0;
+            let status = if linked {
+                AccountLabel::Linked(())
+            } else {
+                AccountLabel::Unlinked(())
+            };
+            let result = consent_heading((), (), (), status, |_, _, _| {
+                visits += 1;
+                if visits == stop { Err(stop) } else { Ok(()) }
+            });
+            assert_eq!(result, Err(stop));
+            assert_eq!(visits, stop);
+        }
+    }
+}

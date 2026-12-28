@@ -1,7 +1,13 @@
 import { render, screen, within } from '@testing-library/react';
 
 import { createElement } from 'react';
-import { consentBadges, consentLayout, ledgerHistoryEntry } from '@/app/lib/native';
+import {
+  consentBadges,
+  consentDate,
+  consentDetail,
+  consentLayout,
+  ledgerHistoryEntry,
+} from '@/app/lib/native';
 
 const requireSuperAdminMock = jest.fn();
 const getSubjectDetailMock = jest.fn();
@@ -182,5 +188,93 @@ test('status labels remain distinct after an interrupted render', () => {
     const { container, unmount } = render(badges[key]);
     expect(container.querySelector('span')).toHaveTextContent(states[key]);
     unmount();
+  }
+});
+
+test('current state, latest decision and read-only note stay separate from the event rows', async () => {
+  getSubjectDetailMock.mockResolvedValueOnce({
+    subject,
+    history: [entry('marketing', true, ''), entry('analytics', false, 'older')],
+  });
+  await renderHistory();
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+    'Current state',
+    'Subject',
+    'Why read-only',
+    'Audit trail (2 events)',
+  ]);
+  const current = screen.getByRole('heading', { name: 'Current state' }).parentElement;
+  expect(current).toHaveTextContent('AnalyticsWithdrawnMarketingNot set');
+  const facts = screen.getByRole('heading', { name: 'Subject' }).parentElement;
+  expect(facts).toHaveTextContent('Last decisionDec 31, 2025, 11:59:58 PM');
+  expect(facts?.textContent).toMatch(/Policy version$/);
+  expect(screen.getByText(/Consent can only be changed/)).toHaveTextContent('it never edits it.');
+  expect(screen.getByRole('link', { name: 'Back to consent' })).toHaveAttribute('href', '/consent');
+});
+
+test('the detail heading rejects invalid event counts and recovers after a failed element', () => {
+  const item = createElement('span');
+  const model = {
+    back: item,
+    header: item,
+    analytics: item,
+    marketing: item,
+    latest: null,
+    lock: item,
+    count: 0,
+    trail: item,
+  };
+  const draw = jest.fn();
+  for (const count of [-1, 0.5, NaN, Infinity, 2 ** 32]) {
+    expect(() => consentDetail({ ...model, count }, draw)).toThrow('Invalid history length');
+  }
+  expect(draw).not.toHaveBeenCalled();
+  const interruption = new Error('read-only view interrupted');
+  expect(() =>
+    consentDetail(model, () => {
+      throw interruption;
+    })
+  ).toThrow(interruption);
+  const { container } = render(consentDetail(model, createElement));
+  expect(container).toHaveTextContent('Audit trail (0 events)');
+  expect(container).not.toHaveTextContent('Policy version');
+});
+
+test('an empty display name does not replace the identifier or create an account link', async () => {
+  getSubjectDetailMock.mockResolvedValueOnce({
+    subject: { ...subject, email: '', userId: '' },
+    history: [],
+  });
+  await renderHistory();
+  const banner = screen.getByRole('banner');
+  expect(within(banner).getByRole('heading', { level: 1 })).toBeEmptyDOMElement();
+  expect(within(banner).getByText('—')).toHaveAttribute('aria-hidden', 'true');
+  expect(within(banner).getByText(subject.consentId)).toBeInTheDocument();
+  expect(within(banner).getByText('Not linked to an account')).toBeInTheDocument();
+  expect(within(banner).queryByRole('link')).not.toBeInTheDocument();
+});
+
+test('register and history keep UTC times around midnight, noon and leap days', () => {
+  for (const ms of [
+    -8.64e15,
+    -1,
+    0,
+    43_200_000,
+    Date.UTC(2024, 1, 29, 23, 59, 59),
+    8.64e15,
+    Number.NaN,
+  ]) {
+    for (const seconds of [false, true]) {
+      const expected = new Date(ms).toLocaleString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        second: seconds ? '2-digit' : undefined,
+        timeZone: 'UTC',
+      });
+      expect(consentDate(ms, seconds)).toBe(expected);
+    }
   }
 });

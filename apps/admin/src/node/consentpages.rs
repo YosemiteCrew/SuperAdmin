@@ -97,3 +97,8 @@ fn consent_no_events(size: f64) -> bool {
 fn consent_decision(granted: bool) -> String {
     page::decision(granted).into()
 }
+
+#[neon::export]
+fn consent_date(ms: f64, seconds: bool) -> String {
+    crate::deadlines::utc_label(ms, seconds)
+}

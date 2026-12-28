@@ -162,3 +162,65 @@ fn consent_register<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
         render(cx, create, component, RegisterProps(props), key, children)
     })
 }
+
+#[neon::export]
+fn consent_detail<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let data = cx.argument::<JsObject>(0)?;
+    let create = cx.argument::<JsFunction>(1)?;
+    let facts = data.get_value(cx, "latest")?;
+    let latest = if facts.is_a::<JsNull, _>(cx) {
+        None
+    } else {
+        let event = facts.downcast_or_throw::<JsObject, _>(cx)?;
+        Some([
+            event.get_value(cx, "decision")?,
+            event.get_value(cx, "policy")?,
+        ])
+    };
+    let count = data.get::<JsNumber, _, _>(cx, "count")?.value(cx);
+    if !((0.0..=f64::from(u32::MAX)).contains(&count) && count.fract() == 0.0) {
+        return cx.throw_range_error("Invalid history length");
+    }
+    let detail = crate::views::ConsentDetail {
+        back: data.get_value(cx, "back")?,
+        header: data.get_value(cx, "header")?,
+        states: [
+            data.get_value(cx, "analytics")?,
+            data.get_value(cx, "marketing")?,
+        ],
+        latest,
+        reason: [
+            data.get_value(cx, "lock")?,
+            cx.string("Why read-only").upcast(),
+        ],
+        count: count as u32,
+        trail: data.get_value(cx, "trail")?,
+    };
+    crate::views::consent_detail(detail, |tag, props, children| {
+        let component = cx.string(tag).upcast();
+        render(cx, create, component, props, None, children)
+    })
+}
+
+#[neon::export]
+fn consent_heading<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    use crate::views::AccountLabel;
+    let data = cx.argument::<JsObject>(0)?;
+    let create = cx.argument::<JsFunction>(1)?;
+    let account = data.get_value(cx, "account")?;
+    let status = if account.is_a::<JsNull, _>(cx) {
+        AccountLabel::Unlinked(data.get_value(cx, "unlinked")?)
+    } else {
+        AccountLabel::Linked(account)
+    };
+    crate::views::consent_heading(
+        data.get_value(cx, "initials")?,
+        data.get_value(cx, "title")?,
+        data.get_value(cx, "consentId")?,
+        status,
+        |tag, props, children| {
+            let component = cx.string(tag).upcast();
+            render(cx, create, component, props, None, children)
+        },
+    )
+}

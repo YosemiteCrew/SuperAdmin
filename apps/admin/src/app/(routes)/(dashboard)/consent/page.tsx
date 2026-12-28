@@ -8,6 +8,7 @@ import { normalizeCursor } from '@/app/features/contact/store';
 import { listConsentSubjects } from '@/app/features/consent/store';
 import {
   consentBadges,
+  consentDate,
   consentEmpty,
   consentLayout,
   consentNextPrefix,
@@ -17,17 +18,6 @@ import {
 } from '@/app/lib/native';
 
 export const metadata: Metadata = { title: 'Consent' };
-
-function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  });
-}
 
 function truncate(value: string, compact = false): string {
   const max = consentTruncateAt(value.length, compact);
@@ -75,7 +65,9 @@ export default async function ConsentPage({
         analytics: badges[s.state.analytics],
         marketing: badges[s.state.marketing],
         updated: (
-          <time dateTime={s.updatedAt.toISOString()}>{formatDate(s.updatedAt.getTime())}</time>
+          <time dateTime={s.updatedAt.toISOString()}>
+            {consentDate(s.updatedAt.getTime(), false)}
+          </time>
         ),
         history: (
           <Link
