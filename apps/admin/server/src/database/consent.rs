@@ -320,6 +320,22 @@ mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn losing_the_connection_never_clears_a_previous_decision() {
+        let db = Database::closed_pool();
+        let mut subjects = [row(1), row(2)];
+        subjects[0].state.apply("analytics", true);
+        subjects[1].state.apply("marketing", false);
+        assert_eq!(db.states(&mut subjects).await, Err(Unavailable));
+        assert_eq!(subjects[0].state.analytics, "granted");
+        assert_eq!(subjects[1].state.marketing, "withdrawn");
+        assert!(matches!(
+            db.consent_history(&subjects[1].id).await,
+            Err(Unavailable)
+        ));
+        assert_eq!(db.states(&mut []).await, Ok(()));
+    }
+
     fn row(id: usize) -> Subject {
         Subject {
             id: id.to_string(),

@@ -301,6 +301,10 @@ mod tests {
     #[tokio::test]
     async fn a_closed_pool_does_not_turn_invitation_failures_into_rejected_actions() {
         let db = Database::closed_pool();
+        let unopened = db
+            .invitations(|_, _| async { panic!("import before reading its marker") })
+            .await;
+        assert!(matches!(unopened, Err(Unavailable)));
         let store = Store(&db);
         assert!(matches!(store.recent().await, Err(Unavailable)));
         assert!(matches!(store.find("missing").await, Err(Unavailable)));

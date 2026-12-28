@@ -205,6 +205,8 @@ mod tests {
     #[tokio::test]
     async fn a_closed_pool_distinguishes_unavailable_notes_from_unconfirmed_writes() {
         let db = Database::closed_pool();
+        let unopened = Notes::open(&db, "north", async |_| panic!("unexpected import")).await;
+        assert!(matches!(unopened, Err(Unavailable)));
         let notes = Notes {
             db: &db,
             org: "north",

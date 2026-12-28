@@ -48,6 +48,7 @@ pub(super) enum Setup {
     Licenses,
     Notes,
     ReadOnly,
+    Partial,
     Invitations,
     Campaigns,
     Consent,
@@ -83,6 +84,44 @@ fn license_table() -> String {
         "20260630_add_ap_license_token",
         "7fb5f16a86e94d51fe02c9a7a992d5cf5116fffc328803369026fa47533c2673",
     )
+}
+
+fn notes_tables() -> String {
+    migration(
+        "20260906_add_org_notes",
+        "c0f8be803ac5d177c789d9d384c9cdfb38f3d0e583edc036ecbd975cca29db38",
+    )
+}
+
+fn invitation_tables() -> String {
+    migration(
+        "20260913_add_invite_table",
+        "fcd67c05ff9f6298a1e9ab13ad592f8ee49621cab907e8c6d04344ba5ed27646",
+    )
+}
+
+fn consent_tables() -> String {
+    migration(
+        "20260703_add_consent_ledger",
+        "55ee4112cfa8a3e50658b75a06a9ecd805fdaebca7cd007b2e105f6d795e3a65",
+    ) + r#"
+    INSERT INTO "ConsentSubject" ("id", "consentId", "email", "userId", "updatedAt")
+    SELECT 'row-' || lpad(n::text, 2, '0'), 'Public-' || n,
+           CASE WHEN n = 25 THEN 'Alice@example.invalid' END,
+           CASE WHEN n = 25 THEN 'linked' END, timestamp '1970-01-01'
+      FROM generate_series(0, 25) AS series(n);
+    INSERT INTO "ConsentEvent"
+      ("id", "seq", "subjectId", "category", "granted", "source", "policyVersion", "createdAt")
+    SELECT 'event-' || (502 - n), 9007199254740992 + n, 'row-25', 'analytics',
+           n = 501, 'web', CASE WHEN n = 501 THEN 'v2' END,
+           timestamp '1969-12-31 23:59:59.999'
+      FROM generate_series(1, 501) AS series(n);
+    INSERT INTO "ConsentEvent"
+      ("id", "seq", "subjectId", "category", "granted", "source")
+    VALUES ('early', 0, 'row-25', 'marketing', false, 'mobile'),
+           ('other', 700, 'row-24', 'marketing', true, 'web'),
+           ('retired', 701, 'row-24', 'unknown', true, 'mobile');
+"#
 }
 
 fn contact_tables() -> String {
@@ -125,6 +164,7 @@ impl Setup {
             Self::Licenses => "test_licenses",
             Self::Notes => "test_notes",
             Self::ReadOnly => "test_reader",
+            Self::Partial => "test_partial",
             Self::Rights => "test_rights",
             Self::RequestRegister => "test_register",
             Self::RightsUpdates => "test_resolutions",
@@ -199,38 +239,14 @@ impl Setup {
                        (5,'retired',10,true), (6,'south',1,false)) AS test(n,org,remaining,inactive);
     "#
             }
-            Self::Notes => migration(
-                "20260906_add_org_notes",
-                "c0f8be803ac5d177c789d9d384c9cdfb38f3d0e583edc036ecbd975cca29db38",
-            ),
-            Self::Invitations => migration(
-                "20260913_add_invite_table",
-                "fcd67c05ff9f6298a1e9ab13ad592f8ee49621cab907e8c6d04344ba5ed27646",
-            ),
-            Self::Contacts | Self::ContactUpdates => contact_tables(),
-            Self::Consent => {
-                migration(
-                    "20260703_add_consent_ledger",
-                    "55ee4112cfa8a3e50658b75a06a9ecd805fdaebca7cd007b2e105f6d795e3a65",
-                ) + r#"
-                INSERT INTO "ConsentSubject" ("id", "consentId", "email", "userId", "updatedAt")
-                SELECT 'row-' || lpad(n::text, 2, '0'), 'Public-' || n,
-                       CASE WHEN n = 25 THEN 'Alice@example.invalid' END,
-                       CASE WHEN n = 25 THEN 'linked' END, timestamp '1970-01-01'
-                  FROM generate_series(0, 25) AS series(n);
-                INSERT INTO "ConsentEvent"
-                  ("id", "seq", "subjectId", "category", "granted", "source", "policyVersion", "createdAt")
-                SELECT 'event-' || (502 - n), 9007199254740992 + n, 'row-25', 'analytics',
-                       n = 501, 'web', CASE WHEN n = 501 THEN 'v2' END,
-                       timestamp '1969-12-31 23:59:59.999'
-                  FROM generate_series(1, 501) AS series(n);
-                INSERT INTO "ConsentEvent"
-                  ("id", "seq", "subjectId", "category", "granted", "source")
-                VALUES ('early', 0, 'row-25', 'marketing', false, 'mobile'),
-                       ('other', 700, 'row-24', 'marketing', true, 'web'),
-                       ('retired', 701, 'row-24', 'unknown', true, 'mobile');
-            "#
+            Self::Notes => notes_tables(),
+            Self::Invitations => {
+                invitation_tables()
+                    + r#"ALTER TABLE "Invite" ADD CHECK ("email" <> '' AND "revokedBy" IS DISTINCT FROM '');"#
             }
+            Self::Partial => invitation_tables() + &notes_tables() + &consent_tables(),
+            Self::Contacts | Self::ContactUpdates => contact_tables(),
+            Self::Consent => consent_tables(),
             Self::Campaigns => {
                 migration(
                     "20260913_add_crm_campaigns",
@@ -254,6 +270,19 @@ impl Setup {
             r#"\getenv pass TEST_WRITER_PASSWORD
             CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD :'pass';"#
         );
+        if matches!(self, Self::Partial) {
+            return format!(
+                r#"{create_role}
+                ALTER ROLE {role} SET default_transaction_read_only = on;
+                CREATE SCHEMA superadmin;
+                SET search_path = superadmin;
+                {tables}
+                GRANT USAGE ON SCHEMA superadmin TO {role};
+                GRANT SELECT ON "InviteImport", "OrgNoteImport", "OrgNote", "ConsentSubject" TO {role};
+                GRANT SELECT ("seq", "subjectId", "category") ON "ConsentEvent" TO {role};
+                "#
+            );
+        }
         if matches!(self, Self::Licenses) {
             return format!(
                 r#"{create_role}

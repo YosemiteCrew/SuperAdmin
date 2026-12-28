@@ -142,18 +142,33 @@ mod tests {
 
     #[tokio::test]
     async fn stops_after_an_eligibility_error() {
-        let mut queried = false;
-        let result = read(
-            UNIX_EPOCH,
-            async |_, _| Err("eligibility"),
-            async |_, _| {
-                queried = true;
-                Ok(vec![])
-            },
-        )
-        .await;
-        assert!(!queried);
-        assert!(matches!(result, Err("eligibility")));
+        for eligible in [false, true] {
+            let mut query = None;
+            let result = read(
+                UNIX_EPOCH,
+                async |_, _| {
+                    if eligible {
+                        Ok(vec![String::from("first")])
+                    } else {
+                        Err("eligibility")
+                    }
+                },
+                async |sql, ids| {
+                    query = Some((sql, ids));
+                    Ok(vec![clinic("first")])
+                },
+            )
+            .await;
+            if eligible {
+                assert_eq!(query, Some((LISTED, vec![String::from("first")])));
+                let page = result.unwrap();
+                assert_eq!(page.clinics.len(), 1);
+                assert_eq!(page.clinics[0].actor_uri, "https://first.example.test/ap");
+            } else {
+                assert!(query.is_none());
+                assert!(matches!(result, Err("eligibility")));
+            }
+        }
     }
 
     #[tokio::test]

@@ -41,6 +41,12 @@ async fn failed_import(db: &Database) {
         .invitations(|_, _| async { Err(StoreError::Unavailable) })
         .await;
     assert!(matches!(result, Err(StoreError::Unavailable)));
+    let mut rejected = legacy(200);
+    rejected.email.clear();
+    let result = db
+        .invitations(|_, _| async move { Ok(vec![legacy(199), rejected]) })
+        .await;
+    assert!(matches!(result, Err(StoreError::Unavailable)));
     for invalid in [
         Invitation {
             created_at: i64::MIN,
@@ -120,6 +126,12 @@ async fn import_history(db: &Database) -> Store<'_> {
 }
 
 async fn fresh_links(store: &Store<'_>) -> (Invitation, Invitation) {
+    let rejected = store
+        .create("", "author", "one-author@example.invalid")
+        .await;
+    assert!(matches!(rejected, Err(StoreError::Unavailable)));
+    assert!(store.find("example-0").await.unwrap().is_some());
+
     let (a, b) = tokio::join!(
         store.create(
             "one@example.invalid",
@@ -130,6 +142,12 @@ async fn fresh_links(store: &Store<'_>) -> (Invitation, Invitation) {
     );
     let (one, two) = (a.unwrap(), b.unwrap());
     assert_ne!(one.id, two.id);
+    assert_eq!(
+        store.revoke(&one.id, "").await,
+        Err(StoreError::Unconfirmed)
+    );
+    let pending = store.find(&one.token).await.unwrap().unwrap();
+    assert!(pending.revoked_at.is_none() && pending.revoked_by.is_none());
     assert!(one.token != two.token && one.token != one.id && two.token != two.id);
     for link in [&one, &two] {
         assert_eq!(link.expires_at - link.created_at, 86_400_000);
@@ -476,6 +494,69 @@ fn persisted_contact_requests_keep_filters_and_order() {
     );
 }
 
+async fn unavailable_tables(db: &Database) {
+    use admin_server::notes::{NoteError, Notes};
+
+    let invitations = db
+        .invitations(|_, _| async { panic!("no invitation marker") })
+        .await;
+    assert!(matches!(invitations, Err(StoreError::Unavailable)));
+    let notes = Notes::open(db, "north", async |_| panic!("no note marker")).await;
+    assert!(matches!(notes, Err(NoteError::Unavailable)));
+
+    assert!(db.hide_clinic("north").await.is_err());
+    let published = db
+        .publish_clinic("north", "clinic.invalid", clinic("north", "Old"), || {
+            panic!("unknown owner")
+        })
+        .await;
+    assert!(published.is_err());
+}
+
+async fn restricted_imports(db: &Database) {
+    use admin_server::notes::{NoteError, Notes};
+    use serde_json::json;
+
+    let first = db.invitations(|_, _| async { Ok(vec![]) }).await;
+    assert!(matches!(first, Err(StoreError::Unconfirmed)));
+    let second = db.invitations(|_, _| async { Ok(vec![legacy(1)]) }).await;
+    assert!(matches!(second, Err(StoreError::Unavailable)));
+
+    let item = json!({
+        "id": "record", "actorId": "author", "actorEmail": "author@example.invalid",
+        "content": "entry", "at": 1
+    });
+    let mut loads = 0;
+    for batch in [json!([]), json!([item])] {
+        let notes = Notes::open(db, "north", async |key| {
+            assert_eq!(key, "superadmin:org-notes:north");
+            loads += 1;
+            Ok(batch)
+        })
+        .await;
+        assert!(matches!(notes, Err(NoteError::Unconfirmed)));
+    }
+    assert_eq!(loads, 2);
+}
+
+#[test]
+fn incomplete_access_preserves_retries_and_never_returns_partial_decisions() {
+    in_cluster(
+        "incomplete_access_preserves_retries_and_never_returns_partial_decisions",
+        Setup::Partial,
+        async |db| {
+            restricted_imports(db).await;
+            let no_events = db.consent_register(Some("Public-0"), None).await.unwrap();
+            assert_eq!(no_events.subjects.len(), 1);
+            assert_eq!(no_events.subjects[0].id, "row-00");
+            assert_eq!(no_events.subjects[0].state.marketing, "unset");
+            assert!(db.consent_register(Some("Public-25"), None).await.is_err());
+            assert!(db.consent_detail("row-00").await.is_err());
+            assert!(db.consent_detail("missing").await.unwrap().is_none());
+        },
+    );
+}
+
 #[test]
 fn the_database_probe_and_revocation_read_use_the_same_connection_settings() {
     in_cluster(
@@ -484,6 +565,7 @@ fn the_database_probe_and_revocation_read_use_the_same_connection_settings() {
         async |db| {
             assert!(db.ready().await);
             assert_eq!(db.revoked_ids().await.unwrap(), ["newer", "older"]);
+            unavailable_tables(db).await;
             assert_eq!(
                 db.licenses().await,
                 Err(admin_server::licenses::Error::Unavailable)
@@ -677,6 +759,14 @@ async fn public_entries(db: &Database) {
                 .await
                 .unwrap(),
             Published
+        );
+    }
+    for id in ["", "record-north"] {
+        let listing = clinic("south", "Other");
+        assert!(
+            db.publish_clinic("south", host, listing, || id.into())
+                .await
+                .is_err()
         );
     }
     assert_eq!(
