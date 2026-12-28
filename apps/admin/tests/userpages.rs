@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use superadmin::userpages::profile::{self, Access, Controls, Identity, State};
 use superadmin::userpages::{
     Account, FilterTab, ListOptions, detail, directory, links, list_page, row,
 };
@@ -169,6 +170,14 @@ fn directory_options() -> ListOptions {
     }
 }
 
+fn node(tag: &str, properties: Vec<(&str, Value)>, children: Vec<Value>) -> Value {
+    let props: serde_json::Map<_, _> = properties
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value))
+        .collect();
+    json!({"tag":tag, "props":props, "children":children})
+}
+
 fn display(options: ListOptions) -> Value {
     list_page(
         options,
@@ -176,13 +185,7 @@ fn display(options: ListOptions) -> Value {
         json!("search"),
         json!("contents"),
         |tag, attributes, children| {
-            let props: serde_json::Map<_, _> = attributes
-                .into_iter()
-                .map(|(key, value)| (key.to_string(), value))
-                .collect();
-            Ok::<_, std::convert::Infallible>(
-                json!({"tag":tag, "props":props, "children":children}),
-            )
+            Ok::<_, std::convert::Infallible>(node(tag, attributes, children))
         },
     )
     .unwrap()
@@ -279,5 +282,206 @@ fn list_rendering_stops_at_each_failed_element() {
         for position in 1..=steps {
             assert_eq!(render(position), (Err(position), position));
         }
+    }
+}
+
+fn profile_identity() -> Identity<Value> {
+    Identity {
+        initials: json!("AB"),
+        email: json!("name"),
+        id: json!("id"),
+        export: json!("export"),
+        emails: json!("first, second"),
+        methods: json!("method"),
+        tenants: json!("first team"),
+        joined: json!("then"),
+        last_seen: Some(json!("today")),
+        phones: Some(json!("phone")),
+    }
+}
+
+fn profile_actions() -> Controls<Value> {
+    Controls {
+        role_hint: json!("reason"),
+        role: json!("role"),
+        status: json!("change"),
+        verification: json!("verify"),
+        sessions: json!("sessions"),
+        factors: json!("enrolled"),
+        reset: json!("reset"),
+        activity: json!("timeline"),
+        delete: json!("remove"),
+    }
+}
+
+fn profile_state() -> State {
+    State {
+        access: Access::Role,
+        disabled: true,
+        email_verified: Some(false),
+        primary: false,
+    }
+}
+
+fn project(state: State, identity: Identity<Value>, fail: usize) -> (Result<Value, usize>, usize) {
+    let mut visits = 0;
+    let result = profile::page(
+        state,
+        identity,
+        profile_actions(),
+        |tag, properties, children| {
+            visits += 1;
+            if fail == visits {
+                return Err(visits);
+            }
+            Ok(node(tag, properties, children))
+        },
+    );
+    (result, visits)
+}
+
+#[test]
+fn the_profile_keeps_the_order_and_controls_of_each_section() {
+    let root = project(profile_state(), profile_identity(), 0).0.unwrap();
+    let children = root["children"].as_array().unwrap();
+    assert_eq!(children.len(), 10);
+    assert_eq!(children[0]["children"][0]["props"]["href"], "/users");
+    assert_eq!(children[1]["children"][1], "export");
+    let caption = &children[1]["children"][0]["children"];
+    assert_eq!(caption[0]["children"][0], "AB");
+    assert_eq!(
+        caption[1]["children"][0]["children"][0]["children"][0],
+        "name"
+    );
+    assert_eq!(
+        caption[1]["children"][0]["children"][1]["props"]["children"],
+        "Disabled"
+    );
+    assert_eq!(caption[1]["children"][1]["children"][0], "id");
+    let facts = children[2]["children"][1]["children"].as_array().unwrap();
+    let labels: Vec<_> = facts
+        .iter()
+        .map(|pair| pair["children"][0]["props"]["children"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "Emails",
+            "Login methods",
+            "Tenants",
+            "First joined",
+            "Last seen",
+            "Phone numbers",
+            "Primary user"
+        ]
+    );
+    for (pair, text) in facts.iter().zip([
+        "first, second",
+        "method",
+        "first team",
+        "then",
+        "today",
+        "phone",
+    ]) {
+        assert_eq!(pair["children"][1]["children"][0], text);
+    }
+    assert_eq!(facts[6]["children"][1]["props"]["children"], "No");
+    for (index, title, action) in [
+        (3, "Access", "role"),
+        (4, "Account status", "change"),
+        (5, "Email verification", "verify"),
+        (7, "Two-factor authentication", "reset"),
+    ] {
+        assert_eq!(children[index]["children"][0]["props"]["children"], title);
+        assert_eq!(children[index]["children"][1]["children"][1], action);
+    }
+    assert_eq!(children[6], "sessions");
+    for (index, label) in [(2, "Identity"), (8, "Activity")] {
+        assert_eq!(children[index]["children"][0]["props"]["children"], label);
+    }
+    assert_eq!(
+        children[9]["children"][0]["children"][0]["props"]["children"],
+        "Danger zone"
+    );
+    assert_eq!(children[8]["children"][1], "timeline");
+    assert_eq!(children[9]["children"][1]["children"][1], "remove");
+}
+
+fn state_of(section: &Value) -> &Value {
+    &section["children"][1]["children"][0]["children"][0]
+}
+
+#[test]
+fn states_keep_access_source_and_verification_outcomes_distinct() {
+    for (access, description, badge, verified, text) in [
+        (
+            Access::Role,
+            "Super admin",
+            Some("Role"),
+            false,
+            "Not verified",
+        ),
+        (
+            Access::Bootstrap,
+            "Super admin",
+            Some("Bootstrap"),
+            true,
+            "Verified",
+        ),
+        (Access::None, "Standard user", None, false, "Not verified"),
+    ] {
+        let state = State {
+            access,
+            email_verified: Some(verified),
+            ..profile_state()
+        };
+        let root = project(state, profile_identity(), 0).0.unwrap();
+        let panels = &root["children"];
+        let labels = &state_of(&panels[3])["children"];
+        assert_eq!(labels[0]["props"]["children"], description);
+        assert_eq!(labels[1]["props"]["children"].as_str(), badge);
+        assert_eq!(state_of(&panels[4])["props"]["children"], "Disabled");
+        assert_eq!(state_of(&panels[5])["props"]["children"], text);
+        assert_eq!(state_of(&panels[7])["children"][0], "enrolled");
+    }
+}
+
+#[test]
+fn unavailable_profile_fields_do_not_displace_the_session_history() {
+    let state = State {
+        primary: true,
+        disabled: false,
+        email_verified: None,
+        ..profile_state()
+    };
+    let data = Identity {
+        phones: None,
+        last_seen: None,
+        ..profile_identity()
+    };
+    let root = project(state, data, 0).0.unwrap();
+    let panels = root["children"].as_array().unwrap();
+    assert_eq!(panels.len(), 9);
+    let facts = panels[2]["children"][1]["children"].as_array().unwrap();
+    assert_eq!(facts.len(), 6);
+    assert_eq!(
+        facts[4]["children"][1]["children"][0]["props"]["children"],
+        "No sign-in recorded since tracking was enabled"
+    );
+    assert_eq!(facts[5]["children"][1]["props"]["children"], "Yes");
+    assert_eq!(state_of(&panels[4])["props"]["children"], "Active");
+    assert_eq!(panels[5], "sessions");
+}
+
+#[test]
+fn profile_rendering_propagates_each_failure_immediately() {
+    let (page, steps) = project(profile_state(), profile_identity(), 0);
+    assert!(page.is_ok());
+    assert!(steps > 50);
+    for failure in 1..=steps {
+        assert_eq!(
+            project(profile_state(), profile_identity(), failure),
+            (Err(failure), failure)
+        );
     }
 }

@@ -128,6 +128,64 @@ function bootstrapLogin(verified: boolean) {
 }
 
 describe('UserDetailPage', () => {
+  it('pairs each account control with its explanation in the original order', async () => {
+    getUserMock.mockResolvedValue(
+      makeUser({
+        loginMethods: [{ recipeId: 'emailpassword', email: 'user@example.com', verified: false }],
+        phoneNumbers: ['123', '456'],
+        tenantIds: ['first', 'second'],
+        isPrimaryUser: false,
+      })
+    );
+    getRolesForUserMock.mockResolvedValue({ roles: ['superadmin'] });
+    await renderPage();
+    expect(screen.getByRole('link', { name: '← Back to users' })).toHaveAttribute('href', '/users');
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'user@example.com' }).closest('header')
+    ).toContainElement(screen.getByTestId('export-account-data'));
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((element) => element.textContent)
+    ).toEqual([
+      'Identity',
+      'Access',
+      'Account status',
+      'Email verification',
+      'Two-factor authentication',
+      'Activity',
+      'Danger zone',
+    ]);
+    expect(screen.getByText('Tenants').nextElementSibling).toHaveTextContent('first, second');
+    expect(screen.getByText('Phone numbers').nextElementSibling).toHaveTextContent('123, 456');
+    expect(screen.getByText('Primary user').nextElementSibling).toHaveTextContent('No');
+    for (const [heading, control] of [
+      ['Access', 'role-button'],
+      ['Account status', 'disable-user'],
+      ['Email verification', 'verify-email'],
+      ['Two-factor authentication', 'reset-mfa'],
+      ['Activity', 'audit-timeline'],
+      ['Danger zone', 'delete-user'],
+    ]) {
+      expect(screen.getByRole('heading', { name: heading }).closest('section')).toContainElement(
+        screen.getByTestId(control)
+      );
+    }
+    expect(screen.getByText('Not verified')).toBeInTheDocument();
+    expect(screen.getByTestId('sessions')).toBeInTheDocument();
+  });
+
+  it('shows no management or verification controls on a self profile without email methods', async () => {
+    requireSuperAdminMock.mockResolvedValue({ userId: 'u-1' });
+    await renderPage();
+    for (const id of ['verify-email', 'disable-user', 'role-button', 'delete-user']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+    expect(screen.queryByRole('heading', { name: 'Email verification' })).toBeNull();
+    expect(screen.queryByText('Phone numbers')).toBeNull();
+    expect(screen.getByText('Primary user').nextElementSibling).toHaveTextContent('Yes');
+    expect(screen.getByTestId('sessions')).toBeInTheDocument();
+    expect(screen.getByTestId('audit-timeline')).toBeInTheDocument();
+  });
+
   it('distinguishes the first join time from the latest sign-in down to the minute', async () => {
     getUserMock.mockResolvedValue(
       makeUser({ timeJoined: new Date(2023, 11, 31, 23, 58, 42).getTime() })

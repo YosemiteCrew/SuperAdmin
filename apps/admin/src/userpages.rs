@@ -1,3 +1,5 @@
+pub mod profile;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -166,7 +168,7 @@ pub struct ListOptions {
     pub count: usize,
 }
 
-type Attributes = Vec<(&'static str, Value)>;
+pub(crate) type Attributes = Vec<(&'static str, Value)>;
 type Draw<'a, T, E> = dyn FnMut(&'static str, Attributes, Vec<T>) -> Result<T, E> + 'a;
 
 fn heading<T, E>(export: T, draw: &mut Draw<'_, T, E>) -> Result<T, E> {

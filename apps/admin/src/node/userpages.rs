@@ -57,13 +57,61 @@ fn user_list_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
         export,
         search,
         contents,
-        |tag, properties, children| {
-            let element = if tag == "Link" {
-                link
-            } else {
-                cx.string(tag).upcast()
-            };
-            super::views::render(cx, create, element, Attributes(properties), None, children)
-        },
+        |tag, properties, children| draw(cx, create, link, tag, properties, children),
     )
+}
+
+fn draw<'a>(
+    cx: &mut FunctionContext<'a>,
+    create: Handle<'a, JsFunction>,
+    link: Handle<'a, JsValue>,
+    tag: &str,
+    properties: userpages::Attributes,
+    children: Vec<Handle<'a, JsValue>>,
+) -> JsResult<'a, JsValue> {
+    let element = if tag == "Link" {
+        link
+    } else {
+        cx.string(tag).upcast()
+    };
+    super::views::render(cx, create, element, Attributes(properties), None, children)
+}
+
+#[neon::export]
+fn user_account_page<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    use userpages::profile::{self, Controls, Identity, State};
+    let create = cx.argument::<JsFunction>(0)?;
+    let link = cx.argument::<JsValue>(1)?;
+    let person = cx.argument::<JsObject>(2)?;
+    let actions = cx.argument::<JsObject>(3)?;
+    let raw = person.get_value(cx, "state")?;
+    let Json(state) = Json::<State>::from_js(cx, raw)?;
+    let last_seen = person.get_value(cx, "lastSeen")?;
+    let phones = person.get_value(cx, "phones")?;
+    let person = Identity {
+        initials: person.get_value(cx, "initials")?,
+        email: person.get_value(cx, "email")?,
+        id: person.get_value(cx, "id")?,
+        export: person.get_value(cx, "exportData")?,
+        emails: person.get_value(cx, "emails")?,
+        methods: person.get_value(cx, "methods")?,
+        tenants: person.get_value(cx, "tenants")?,
+        joined: person.get_value(cx, "joined")?,
+        last_seen: (!last_seen.is_a::<JsNull, _>(cx)).then_some(last_seen),
+        phones: (!phones.is_a::<JsNull, _>(cx)).then_some(phones),
+    };
+    let actions = Controls {
+        role_hint: actions.get_value(cx, "roleHint")?,
+        role: actions.get_value(cx, "role")?,
+        status: actions.get_value(cx, "status")?,
+        verification: actions.get_value(cx, "verification")?,
+        sessions: actions.get_value(cx, "sessions")?,
+        factors: actions.get_value(cx, "factors")?,
+        reset: actions.get_value(cx, "reset")?,
+        activity: actions.get_value(cx, "activity")?,
+        delete: actions.get_value(cx, "delete")?,
+    };
+    profile::page(state, person, actions, |tag, properties, children| {
+        draw(cx, create, link, tag, properties, children)
+    })
 }

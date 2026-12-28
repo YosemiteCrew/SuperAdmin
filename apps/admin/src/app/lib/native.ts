@@ -2048,6 +2048,39 @@ interface NativeApi {
     clear: UserDirectoryQueryFields | null;
     next: UserDirectoryQueryFields;
   };
+  userAccountPage(
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    person: {
+      initials: string;
+      email: string;
+      id: string;
+      exportData: React.ReactElement;
+      emails: string;
+      methods: string;
+      tenants: string;
+      joined: string;
+      lastSeen: string | null;
+      phones: string | null;
+      state: {
+        access: 'bootstrap' | 'role' | 'none';
+        disabled: boolean;
+        emailVerified: boolean | null;
+        primary: boolean;
+      };
+    },
+    actions: {
+      roleHint: string;
+      role: React.ReactElement | null;
+      status: React.ReactElement | null;
+      verification: React.ReactElement | null;
+      sessions: React.ReactElement;
+      factors: string;
+      reset: React.ReactElement;
+      activity: React.ReactElement;
+      delete: React.ReactElement | null;
+    }
+  ): React.ReactElement;
   userListPage(
     create: typeof import('react').createElement,
     link: typeof import('next/link').default,
@@ -2692,6 +2725,7 @@ export const {
   requestSignals,
   requestLink,
   userDirectory,
+  userAccountPage,
   userListPage,
   userDirectoryLinks,
   userRowDisplay,
