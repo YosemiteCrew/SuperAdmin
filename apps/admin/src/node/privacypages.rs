@@ -309,3 +309,38 @@ fn privacy_request_row<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObjec
         ],
     )
 }
+
+#[neon::export]
+fn privacy_record<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let data = cx.argument::<JsObject>(0)?;
+    let create = cx.argument::<JsFunction>(1)?;
+    let count = |cx: &mut FunctionContext<'a>, key: &str| -> NeonResult<Option<Val<'a>>> {
+        let value = data.get_value(cx, key)?;
+        Ok((!value.is_a::<JsUndefined, _>(cx)).then_some(value))
+    };
+    let record = privacypages::Record {
+        back: data.get_value(cx, "back")?,
+        email: data.get_value(cx, "email")?,
+        description: vec![
+            cx.string("Everything this panel holds about the address, for the ")
+                .upcast(),
+            data.get_value(cx, "kind")?,
+            cx.string(" request received").upcast(),
+            cx.string(" ").upcast(),
+            data.get_value(cx, "received")?,
+            cx.string(". Data held elsewhere in the platform is not covered here.")
+                .upcast(),
+        ],
+        controls: [
+            data.get_value(cx, "download")?,
+            data.get_value(cx, "erase")?,
+        ],
+        lead: data.get_value(cx, "lead")?,
+        consent: (count(cx, "consentCount")?, data.get_value(cx, "consent")?),
+        requests: (count(cx, "requestCount")?, data.get_value(cx, "requests")?),
+    };
+    privacypages::record(record, |tag, props, children| {
+        let element = cx.string(tag).upcast();
+        super::views::render(cx, create, element, props, None, children)
+    })
+}

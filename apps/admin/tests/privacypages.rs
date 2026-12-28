@@ -226,3 +226,76 @@ fn a_failed_statistic_or_container_stops_the_register_at_that_element() {
         assert_eq!(visited, &order[..order.len().min(fail_at + 1)]);
     }
 }
+
+fn subject_record(count: Option<&'static str>) -> superadmin::privacypages::Record<&'static str> {
+    superadmin::privacypages::Record {
+        back: "queue",
+        email: "alias@example.test",
+        description: vec!["received", "today"],
+        controls: ["download", "erase"],
+        lead: "contact",
+        consent: (count, "consent"),
+        requests: (Some("7"), "requests"),
+    }
+}
+
+#[test]
+fn the_subject_sections_keep_counts_next_to_the_correct_record() {
+    for count in [None, Some("0"), Some("4")] {
+        let mut elements = Vec::new();
+        superadmin::privacypages::record(subject_record(count), |tag, props, children| {
+            elements.push((tag, props, children));
+            Ok::<_, ()>(tag)
+        })
+        .unwrap();
+        let top = &elements[0..6];
+        assert_eq!(top[0].2, ["queue"]);
+        assert_eq!(top[1].0, "h1");
+        assert_eq!(top[1].2, ["alias@example.test"]);
+        assert_eq!(top[2].2, ["received", "today"]);
+        assert_eq!(top[3].2, ["h1", "p"]);
+        assert_eq!(top[4].2, ["download", "erase"]);
+        assert_eq!(top[5].2, ["div", "div"]);
+        let mut body = elements[6..].iter();
+        for (name, amount, slot) in [
+            ("Marketing lead and contact submissions", None, "contact"),
+            ("Consent ledger", count, "consent"),
+            ("Rights requests from this address", Some("7"), "requests"),
+        ] {
+            let head = body.next().unwrap();
+            assert_eq!(head.0, "h2");
+            assert_eq!(head.1["children"], name);
+            let mut labels = vec!["h2"];
+            if let Some(value) = amount {
+                let badge = body.next().unwrap();
+                assert_eq!(badge.0, "span");
+                assert_eq!(badge.2, [value]);
+                labels.push("span");
+            }
+            assert_eq!(body.next().unwrap().2, labels);
+            assert_eq!(body.next().unwrap().2, [slot]);
+            assert_eq!(body.next().unwrap().2, ["header", "div"]);
+        }
+        assert_eq!(
+            body.next().unwrap().2,
+            ["div", "header", "section", "section", "section"]
+        );
+        assert_eq!(body.next(), None);
+    }
+}
+
+#[test]
+fn a_failed_record_element_does_not_render_a_partial_page() {
+    for (count, len) in [(None, 20), (Some("0"), 21)] {
+        for stop in 0..=len {
+            let mut seen = 0;
+            let result = superadmin::privacypages::record(subject_record(count), |tag, _, _| {
+                let i = seen;
+                seen += 1;
+                if i == stop { Err(i) } else { Ok(tag) }
+            });
+            assert_eq!(seen, (stop + 1).min(len));
+            assert_eq!(result, if stop == len { Ok("div") } else { Err(stop) });
+        }
+    }
+}

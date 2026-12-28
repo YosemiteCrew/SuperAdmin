@@ -265,6 +265,42 @@ describe('SubjectRecordPage', () => {
     expect(screen.getByText('Jordan Rivers')).toBeInTheDocument();
   });
 
+  it('distinguishes an empty ledger from an unreadable request history', async () => {
+    collectSubjectDataMock.mockResolvedValue(
+      dossier({
+        consent: [],
+        dataRequests: { error: 'This section could not be read at export time.' },
+      })
+    );
+    await renderPage();
+    const [lead, ledger, requests] = screen.getAllByRole('heading', { level: 2 });
+    expect(lead).toHaveTextContent('Marketing lead and contact submissions');
+    expect(lead.parentElement).toHaveTextContent(/^Marketing lead and contact submissions$/);
+    expect(ledger.parentElement).toHaveTextContent(/^Consent ledger0$/);
+    expect(requests.parentElement).toHaveTextContent(/^Rights requests from this address$/);
+    expect(screen.getByText(/no consent decisions are linked/i)).toBeInTheDocument();
+    expect(screen.getByText(/This section could not be read/i)).toBeInTheDocument();
+  });
+
+  it('shows UTC dates on both sides of midnight and keeps the selected request marked', async () => {
+    const row = dossier().dataRequests[0];
+    collectSubjectDataMock.mockResolvedValue(
+      dossier({
+        dataRequests: [
+          { ...row, receivedAt: '2024-03-01T00:59:59+01:00', dueAt: '2024-03-01T00:00:00Z' },
+          { ...row, id: 'other', receivedAt: 'invalid', notes: null },
+        ],
+      })
+    );
+    await renderPage();
+    const title = screen.getByRole('heading', { name: 'Rights requests from this address' });
+    expect(title.parentElement).toHaveTextContent(/^Rights requests from this address2$/);
+    const marked = screen.getByText('(this request)').closest('li');
+    expect(marked).toHaveTextContent('Feb 29, 2024, 11:59 PM');
+    expect(marked).toHaveTextContent('due Mar 1, 2024, 12:00 AM');
+    expect(screen.getByText(/Invalid Date/)).not.toHaveTextContent('(this request)');
+  });
+
   it('has no detectable accessibility violations', async () => {
     const { container } = await renderPage();
 

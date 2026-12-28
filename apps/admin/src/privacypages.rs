@@ -146,3 +146,77 @@ pub fn register<T, E>(
         vec![header, summary, table],
     )
 }
+
+pub struct Record<T> {
+    pub back: T,
+    pub email: T,
+    pub description: Vec<T>,
+    pub controls: [T; 2],
+    pub lead: T,
+    pub consent: (Option<T>, T),
+    pub requests: (Option<T>, T),
+}
+
+pub fn record<T, E>(
+    record: Record<T>,
+    mut draw: impl FnMut(&'static str, serde_json::Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    use serde_json::json;
+    let back = draw("div", json!({}), vec![record.back])?;
+    let title = draw(
+        "h1",
+        json!({"className":"text-xl font-semibold text-[color:var(--ink)]"}),
+        vec![record.email],
+    )?;
+    let explanation = draw(
+        "p",
+        json!({"className":"mt-1 text-sm text-[color:var(--ink-muted)]"}),
+        record.description,
+    )?;
+    let identity = draw("div", json!({}), vec![title, explanation])?;
+    let controls = draw(
+        "div",
+        json!({"className":"flex flex-col items-end gap-2"}),
+        record.controls.into(),
+    )?;
+    let header = draw(
+        "header",
+        json!({"className":"flex flex-wrap items-start justify-between gap-4"}),
+        vec![identity, controls],
+    )?;
+    let mut parts = vec![back, header];
+    for (name, (count, body)) in [
+        (
+            "Marketing lead and contact submissions",
+            (None, record.lead),
+        ),
+        ("Consent ledger", record.consent),
+        ("Rights requests from this address", record.requests),
+    ] {
+        let heading = draw(
+            "h2",
+            json!({"className":"text-sm font-semibold text-[color:var(--ink)]","children":name}),
+            vec![],
+        )?;
+        let mut labels = vec![heading];
+        if let Some(count) = count {
+            labels.push(draw(
+                "span",
+                json!({"className":"text-xs text-[color:var(--ink-muted)]"}),
+                vec![count],
+            )?);
+        }
+        let section_header = draw(
+            "header",
+            json!({"className":"flex items-baseline gap-2 border-b border-[var(--hairline)] px-4 py-3"}),
+            labels,
+        )?;
+        let content = draw(
+            "div",
+            json!({"className":"px-4 py-3 text-sm text-[color:var(--ink-muted)]"}),
+            vec![body],
+        )?;
+        parts.push(draw("section",json!({"className":"rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)]"}),vec![section_header,content])?);
+    }
+    draw("div", json!({"className":"space-y-6 p-6"}), parts)
+}

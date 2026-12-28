@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { createElement } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
@@ -18,7 +19,9 @@ import {
 } from '@/app/features/dataRequests/types';
 import { isSectionError } from '@/app/lib/exportSection';
 import {
+  consentDate as formatUtc,
   privacyCanErase,
+  privacyRecord,
   privacyConsent,
   privacyCurrent,
   privacyLeadFields,
@@ -35,32 +38,7 @@ export const metadata: Metadata = {
 };
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'UTC',
-  });
-}
-
-function Section({
-  title,
-  count,
-  children,
-}: Readonly<{ title: string; count?: number; children: React.ReactNode }>) {
-  return (
-    <section className="rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)]">
-      <header className="flex items-baseline gap-2 border-b border-[var(--hairline)] px-4 py-3">
-        <h2 className="text-sm font-semibold text-[color:var(--ink)]">{title}</h2>
-        {count !== undefined && (
-          <span className="text-xs text-[color:var(--ink-muted)]">{count}</span>
-        )}
-      </header>
-      <div className="px-4 py-3 text-sm text-[color:var(--ink-muted)]">{children}</div>
-    </section>
-  );
+  return formatUtc(new Date(iso).getTime(), false);
 }
 
 function SectionError() {
@@ -211,48 +189,27 @@ export default async function SubjectRecordPage({
   const { request, email } = privacySubject(await getDataRequest(id), notFound);
   const data = await collectSubjectData(email);
 
-  return (
-    <div className="space-y-6 p-6">
-      <div>
+  return privacyRecord(
+    {
+      back: (
         <Link
           href="/privacy/requests"
           className="text-sm text-[color:var(--ink-muted)] hover:text-[color:var(--ink)]"
         >
           ← Back to data requests
         </Link>
-      </div>
-
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold text-[color:var(--ink)]">{data.subjectEmail}</h1>
-          <p className="mt-1 text-sm text-[color:var(--ink-muted)]">
-            Everything this panel holds about the address, for the {request.type} request received{' '}
-            {formatDate(request.receivedAt.toISOString())}. Data held elsewhere in the platform is
-            not covered here.
-          </p>
-        </div>
-        <div className="flex flex-col items-end gap-2">
-          <ExportSubjectDataButton requestId={request.id} />
-          {/* Only on a request that asked for one: the action refuses on any
-              other type anyway, and offering it would invite a mis-click. */}
-          {privacyCanErase(request.type) && <EraseSubjectDataButton requestId={request.id} />}
-        </div>
-      </header>
-
-      <Section title="Marketing lead and contact submissions">
-        <LeadBody lead={data.lead} />
-      </Section>
-
-      <Section title="Consent ledger" count={privacySectionCount(data, 'consent', isSectionError)}>
-        <ConsentBody consent={data.consent} />
-      </Section>
-
-      <Section
-        title="Rights requests from this address"
-        count={privacySectionCount(data, 'dataRequests', isSectionError)}
-      >
-        <RequestsBody requests={data.dataRequests} currentId={request.id} />
-      </Section>
-    </div>
+      ),
+      email: data.subjectEmail,
+      kind: request.type,
+      received: formatDate(request.receivedAt.toISOString()),
+      download: <ExportSubjectDataButton requestId={request.id} />,
+      erase: privacyCanErase(request.type) && <EraseSubjectDataButton requestId={request.id} />,
+      lead: <LeadBody lead={data.lead} />,
+      consentCount: privacySectionCount(data, 'consent', isSectionError),
+      consent: <ConsentBody consent={data.consent} />,
+      requestCount: privacySectionCount(data, 'dataRequests', isSectionError),
+      requests: <RequestsBody requests={data.dataRequests} currentId={request.id} />,
+    },
+    createElement
   );
 }
