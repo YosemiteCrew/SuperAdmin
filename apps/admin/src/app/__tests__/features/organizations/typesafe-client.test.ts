@@ -107,6 +107,28 @@ describe('getStatusDetail', () => {
 });
 
 describe('judgeOfficialSite', () => {
+  it.each([
+    ['noul', 0, 0],
+    ['noul', 1, 1],
+    ['noul', '0.5', null],
+    ['score', 0.5, null],
+  ] as const)('handles a %s response with value %s', async (type, noul, expected) => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ answers: { is_official_site: { type, noul } } }),
+    });
+    const text = 'A'.repeat(3999) + '🐾';
+    await expect(judgeOfficialSite('Clinic', 'https://clinic.invalid', text)).resolves.toBe(
+      expected
+    );
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.state.pageText).toBe(text.slice(0, 4000));
+    expect(body.questions.is_official_site).toEqual({
+      type: 'noul',
+      instructions: 'Is this web page the official site of the business named `businessName`?',
+    });
+  });
+
   it('returns null when API key is not configured', async () => {
     delete process.env.TYPE_SAFE_API_KEY;
     const result = await judgeOfficialSite('Acme', 'https://acme.com', 'Acme Veterinary');

@@ -1,6 +1,21 @@
 use super::number;
 use crate::evaluation::{self, Source};
 use neon::prelude::*;
+use neon::types::extract::Json;
+
+#[neon::export]
+fn organization_evaluation() -> Json<evaluation::Evaluation> {
+    Json(evaluation::EVALUATION)
+}
+
+#[neon::export]
+fn website_probability<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let value = cx.argument::<JsValue>(0)?;
+    Ok(match evaluation::website_probability(number(cx, value)) {
+        Some(p) => cx.number(p).upcast(),
+        None => cx.null().upcast(),
+    })
+}
 
 #[neon::export]
 fn map_probability_to_status(cx: &mut FunctionContext) -> NeonResult<&'static str> {

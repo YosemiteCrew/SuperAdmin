@@ -137,3 +137,73 @@ fn probability_preserves_finite_values_and_defaults_to_zero() {
     }
     assert_eq!(parse_answer(Some(0.5), 4, |_| Err("stop")), Err("stop"));
 }
+
+#[test]
+fn website_probabilities_retain_both_endpoints_without_rounding() {
+    use superadmin::evaluation::website_probability;
+    for value in [-0.0_f64, 0.0, f64::MIN_POSITIVE, 0.3, 0.99, 1.0] {
+        assert_eq!(
+            website_probability(Some(value)).map(f64::to_bits),
+            Some(value.to_bits())
+        );
+    }
+    for value in [
+        -f64::MIN_POSITIVE,
+        1.0 + f64::EPSILON,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ] {
+        assert_eq!(website_probability(Some(value)), None);
+    }
+    assert_eq!(website_probability(None), None);
+}
+
+#[test]
+fn organization_questions_keep_their_keys_order_and_resources() {
+    use serde_json::json;
+    let rules = json!(superadmin::evaluation::EVALUATION);
+    assert_eq!(rules["model"], "jev-latest");
+    assert_eq!(rules["websiteLimit"], 4000);
+    assert_eq!(rules["cacheSeconds"], 300);
+    assert_eq!(rules["timeoutMs"], 1500);
+    assert_eq!(
+        (rules["pass"].as_f64(), rules["warn"].as_f64()),
+        (Some(0.8), Some(0.4))
+    );
+    assert_eq!(
+        rules["website"],
+        json!({
+            "id":"is_official_site",
+            "question":{
+                "type":"noul",
+                "instructions":"Is this web page the official site of the business named `businessName`?"
+            }
+        })
+    );
+    assert_eq!(rules["detail"]["id"], "detail_plausibility");
+    let question = &rules["detail"]["question"];
+    assert_eq!(question["type"], "score");
+    assert!(
+        question["instructions"]
+            .as_str()
+            .unwrap()
+            .ends_with("the fields are filled in.")
+    );
+    let criteria = question["criteria"].as_array().unwrap();
+    let levels = rules["levels"].as_array().unwrap();
+    assert_eq!(criteria.len(), 4);
+    assert_eq!(levels.len(), 4);
+    for (index, label) in ["Placeholder", "Thin", "Consistent", "Strongly consistent"]
+        .iter()
+        .enumerate()
+    {
+        assert!(
+            criteria[index]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("{label}."))
+        );
+        assert_eq!(levels[index], label.to_ascii_lowercase().replace(' ', "-"));
+    }
+}

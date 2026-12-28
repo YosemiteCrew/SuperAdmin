@@ -288,6 +288,15 @@ export type WebhookSegment = 'decimal' | 'word' | 'empty' | 'other';
 
 type ProfileRejection = { action: 'reject'; status: number; body: { error: string } };
 
+interface Inquiry {
+  id: string;
+  question: {
+    type: 'noul' | 'score';
+    instructions: string;
+    criteria?: readonly string[];
+  };
+}
+
 interface NativeApi {
   analyticsQuery(): { tenantId: 'public'; limit: number };
   analyticsActivity(
@@ -775,6 +784,18 @@ interface NativeApi {
   publishOutcome(outcome: object, ok: boolean): PublishResponse;
   instagramPublishOutcome(outcome: object, ok: boolean): PublishResponse;
   publishFailure(error: Error | null): PublishResponse;
+  organizationEvaluation(): {
+    model: string;
+    timeoutMs: number;
+    cacheSeconds: number;
+    websiteLimit: number;
+    pass: 0.8;
+    warn: 0.4;
+    levels: readonly ['placeholder', 'thin', 'consistent', 'strongly-consistent'];
+    website: Inquiry;
+    detail: Inquiry;
+  };
+  websiteProbability(value: unknown): number | null;
   mapProbabilityToStatus(
     probability: number,
     pass: number,
@@ -1941,6 +1962,8 @@ export const {
   publishOutcome,
   instagramPublishOutcome,
   publishFailure,
+  organizationEvaluation,
+  websiteProbability,
   mapProbabilityToStatus,
   getStatusDetail,
   buildPlausibilityState,
