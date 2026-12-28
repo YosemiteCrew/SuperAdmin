@@ -29,26 +29,6 @@ pub struct Navigation<'a> {
     pub environments: std::collections::BTreeMap<&'a str, String>,
 }
 
-fn append(out: &mut String, key: &str, value: &str) {
-    const HEX: &[u8] = b"0123456789ABCDEF";
-    out.push(if out.is_empty() { '?' } else { '&' });
-    out.push_str(key);
-    out.push('=');
-    for byte in value.bytes() {
-        match byte {
-            b' ' => out.push('+'),
-            b'*' | b'-' | b'.' | b'_' | b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' => {
-                out.push(byte as char)
-            }
-            _ => {
-                out.push('%');
-                out.push(HEX[(byte >> 4) as usize] as char);
-                out.push(HEX[(byte & 15) as usize] as char);
-            }
-        }
-    }
-}
-
 pub fn navigation<'a>(
     status: &'a str,
     search: &str,
@@ -66,16 +46,16 @@ pub fn navigation<'a>(
     let suffix = |filter: &str, term: &str, backend: &str| {
         let mut out = String::new();
         if filter != "all" {
-            append(&mut out, "status", filter);
+            crate::append_query(&mut out, "status", filter);
         }
         if !term.is_empty() {
-            append(&mut out, "search", term);
+            crate::append_query(&mut out, "search", term);
         }
         if demo {
-            append(&mut out, "demo", "1");
+            crate::append_query(&mut out, "demo", "1");
         }
         if backend != default {
-            append(&mut out, "env", backend);
+            crate::append_query(&mut out, "env", backend);
         }
         out
     };

@@ -98,6 +98,26 @@ pub mod views;
 pub mod webhookpath;
 pub mod website;
 
+fn append_query(out: &mut String, key: &str, value: &str) {
+    const HEX: &[u8] = b"0123456789ABCDEF";
+    out.push(if out.is_empty() { '?' } else { '&' });
+    out.push_str(key);
+    out.push('=');
+    for byte in value.bytes() {
+        match byte {
+            b' ' => out.push('+'),
+            b'*' | b'-' | b'.' | b'_' | b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' => {
+                out.push(byte as char)
+            }
+            _ => {
+                out.push('%');
+                out.push(HEX[(byte >> 4) as usize] as char);
+                out.push(HEX[(byte & 15) as usize] as char);
+            }
+        }
+    }
+}
+
 fn js_space(c: char) -> bool {
     c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace())
 }

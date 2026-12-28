@@ -2048,6 +2048,18 @@ interface NativeApi {
     clear: UserDirectoryQueryFields | null;
     next: UserDirectoryQueryFields;
   };
+  userDirectoryLinks(
+    search: string,
+    cursor: string | undefined,
+    filter: UserTypeFilter,
+    next: string | undefined
+  ): {
+    current: string;
+    first: string | null;
+    clear: string | null;
+    next: string | null;
+    tabs: Record<UserTypeFilter, string>;
+  };
   userRowDisplay(
     idUnits: number,
     signedIn: boolean
@@ -2664,6 +2676,7 @@ export const {
   requestSignals,
   requestLink,
   userDirectory,
+  userDirectoryLinks,
   userRowDisplay,
   userDetailDisplay,
   userFilter,

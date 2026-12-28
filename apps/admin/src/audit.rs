@@ -89,26 +89,8 @@ pub fn requested_page(value: f64) -> f64 {
     }
 }
 
-fn append_value(output: &mut String, value: &str) {
-    const HEX: &[u8] = b"0123456789ABCDEF";
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => {
-                output.push(char::from(byte));
-            }
-            b' ' => output.push('+'),
-            _ => {
-                output.push('%');
-                output.push(char::from(HEX[usize::from(byte >> 4)]));
-                output.push(char::from(HEX[usize::from(byte & 15)]));
-            }
-        }
-    }
-}
-
 pub fn href(action: &str, search: &str, from: &str, to: &str, page: f64, number: &str) -> String {
-    let mut href = String::from("/audit");
-    let mut separator = '?';
+    let mut query = String::new();
     for (name, value, include) in [
         ("action", action, action != "all"),
         ("q", search, !search.is_empty()),
@@ -117,14 +99,10 @@ pub fn href(action: &str, search: &str, from: &str, to: &str, page: f64, number:
         ("page", number, page > 1.0),
     ] {
         if include {
-            href.push(separator);
-            separator = '&';
-            href.push_str(name);
-            href.push('=');
-            append_value(&mut href, value);
+            crate::append_query(&mut query, name, value);
         }
     }
-    href
+    format!("/audit{query}")
 }
 
 pub struct Page {

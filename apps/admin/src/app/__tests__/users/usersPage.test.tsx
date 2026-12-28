@@ -244,6 +244,50 @@ describe('UsersPage', () => {
     expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
   });
 
+  it('escapes only link values while leaving the search field and lookup intact', async () => {
+    const search = 'x ~~*+&🦉\uD800y';
+    getUsersNewestFirstMock.mockResolvedValue({ users: [], nextPaginationToken: 'next \uDFFF+' });
+    await renderPage({ search, type: 'business', cursor: 'old&+' });
+    expect(getUsersNewestFirstMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paginationToken: 'old&+',
+        query: { email: search },
+        includeRecipeIds: ['emailpassword'],
+      })
+    );
+    expect(screen.getByRole('searchbox')).toHaveValue(search);
+    const base = '/users?search=x+%7E%7E*%2B%26%F0%9F%A6%89%EF%BF%BDy';
+    expect(screen.getByRole('link', { name: 'All' })).toHaveAttribute('href', base);
+    expect(screen.getByRole('link', { name: 'Mobile app users' })).toHaveAttribute(
+      'href',
+      base + '&type=mobile'
+    );
+    expect(screen.getByRole('link', { name: 'Next →' })).toHaveAttribute(
+      'href',
+      base + '&cursor=next+%EF%BF%BD%2B&type=business'
+    );
+    expect(screen.getByRole('link', { name: '← First page' })).toHaveAttribute(
+      'href',
+      base + '&type=business'
+    );
+  });
+
+  it('drops the cursor when switching categories and omits unavailable actions', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({ users: [], nextPaginationToken: '' });
+    await renderPage({ cursor: 'previous', type: 'mobile' });
+    expect(screen.getByRole('link', { name: 'Business users' })).toHaveAttribute(
+      'href',
+      '/users?type=business'
+    );
+    expect(screen.getByRole('link', { name: 'All' })).toHaveAttribute('href', '/users');
+    expect(screen.getByRole('link', { name: '← First page' })).toHaveAttribute(
+      'href',
+      '/users?type=mobile'
+    );
+    expect(screen.queryByRole('link', { name: 'Next →' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Clear' })).not.toBeInTheDocument();
+  });
+
   it('normalizes repeated query parameters before requesting users', async () => {
     getUsersNewestFirstMock.mockResolvedValue({ users: [], nextPaginationToken: undefined });
 

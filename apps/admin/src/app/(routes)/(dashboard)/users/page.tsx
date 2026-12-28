@@ -16,7 +16,13 @@ import {
   parseUserTypeFilter,
   recipeIdsForUserType,
 } from '@/app/features/users/filter';
-import { accountState, userAvatar, userDirectory, userRowDisplay } from '@/app/lib/native';
+import {
+  accountState,
+  userAvatar,
+  userDirectory,
+  userDirectoryLinks,
+  userRowDisplay,
+} from '@/app/lib/native';
 import { scalarSearchParam, type SearchParam } from '@/app/lib/searchParams';
 
 import { ExportUsersButton } from './ExportUsersButton';
@@ -34,34 +40,18 @@ type SearchParams = {
   type?: SearchParam;
 };
 
-function buildHref(
-  fields: ReturnType<typeof userDirectory>['current'],
-  search: string,
-  type: UserTypeFilter,
-  cursor = ''
-): string {
-  const values = { search, cursor, type };
-  const qs = new URLSearchParams();
-  for (const field of fields) qs.set(field, values[field]);
-  const query = qs.toString();
-  return query ? `/users?${query}` : '/users';
-}
-
-/**
- * Switching the filter deliberately drops `cursor`: a pagination token is only
- * meaningful within the result set it came from, so carrying it across a filter
- * change would resume at an offset that no longer exists.
- */
-function UserTypeTabs({ active, search }: Readonly<{ active: UserTypeFilter; search: string }>) {
+function UserTypeTabs({
+  active,
+  tabs,
+}: Readonly<{ active: UserTypeFilter; tabs: ReturnType<typeof userDirectoryLinks>['tabs'] }>) {
   return (
     <nav className="flex flex-wrap gap-2" aria-label="Filter users by sign-in method">
       {USER_TYPE_FILTERS.map((key) => {
         const isActive = key === active;
-        const tab = userDirectory(Boolean(search), false, key !== DEFAULT_USER_TYPE_FILTER);
         return (
           <Link
             key={key}
-            href={buildHref(tab.current, search, key)}
+            href={tabs[key]}
             aria-current={isActive ? 'page' : undefined}
             title={USER_TYPE_META[key].hint}
             className={
@@ -141,6 +131,7 @@ export default async function UsersPage({
     })
   );
 
+  const links = userDirectoryLinks(trimmedSearch, cursorValue, typeFilter, nextPaginationToken);
   return (
     <div className="flex flex-col gap-[22px]">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -158,7 +149,7 @@ export default async function UsersPage({
         <ExportUsersButton />
       </header>
 
-      <UserTypeTabs active={typeFilter} search={trimmedSearch} />
+      <UserTypeTabs active={typeFilter} tabs={links.tabs} />
 
       <form action="/users" method="get" className="flex w-full max-w-xl items-center gap-[10px]">
         {directory.keepType ? <input type="hidden" name="type" value={typeFilter} /> : null}
@@ -176,9 +167,9 @@ export default async function UsersPage({
         >
           <span>Search</span>
         </button>
-        {directory.clear ? (
+        {links.clear ? (
           <Link
-            href={buildHref(directory.clear, trimmedSearch, typeFilter)}
+            href={links.clear}
             className="inline-flex h-10 min-w-[5.5rem] items-center justify-center rounded-full border border-[color:var(--divider)] px-5 text-[13px] font-semibold text-[color:var(--ink)] transition-colors hover:bg-[var(--surface-soft)]"
           >
             Clear
@@ -193,10 +184,7 @@ export default async function UsersPage({
             : `No ${USER_TYPE_META[typeFilter].noun} yet.`}
         </div>
       ) : (
-        <UsersTable
-          key={buildHref(directory.current, trimmedSearch, typeFilter, cursorValue)}
-          rows={userRows}
-        />
+        <UsersTable key={links.current} rows={userRows} />
       )}
 
       <nav
@@ -207,17 +195,17 @@ export default async function UsersPage({
           Showing {users.length} {users.length === 1 ? 'user' : 'users'}
         </span>
         <div className="flex items-center gap-[10px]">
-          {directory.first ? (
+          {links.first ? (
             <Link
-              href={buildHref(directory.first, trimmedSearch, typeFilter)}
+              href={links.first}
               className="inline-flex h-8 items-center rounded-full border border-[color:var(--divider)] px-[14px] font-semibold text-[color:var(--ink)] transition-colors hover:bg-[var(--surface-soft)]"
             >
               ← First page
             </Link>
           ) : null}
-          {nextPaginationToken ? (
+          {links.next ? (
             <Link
-              href={buildHref(directory.next, trimmedSearch, typeFilter, nextPaginationToken)}
+              href={links.next}
               className="inline-flex h-8 items-center rounded-full bg-[var(--btn)] px-[14px] font-semibold text-[color:var(--btn-ink)] transition-opacity hover:opacity-90"
             >
               Next →

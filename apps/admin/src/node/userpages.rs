@@ -1,4 +1,5 @@
 use crate::userpages;
+use neon::prelude::*;
 use neon::types::extract::Json;
 
 #[neon::export]
@@ -14,4 +15,22 @@ fn user_row_display(id_units: f64, signed_in: bool) -> Json<userpages::Row> {
 #[neon::export]
 fn user_detail_display(account: Json<userpages::Account>) -> Json<userpages::Detail> {
     Json(userpages::detail(account.0))
+}
+
+fn parameter(cx: &mut FunctionContext, index: usize) -> NeonResult<String> {
+    let value = cx.argument::<JsValue>(index)?;
+    if value.is_a::<JsUndefined, _>(cx) || value.is_a::<JsNull, _>(cx) {
+        return Ok(String::new());
+    }
+    let text = value.downcast_or_throw::<JsString, _>(cx)?;
+    Ok(String::from_utf16_lossy(&text.to_utf16(cx)))
+}
+
+#[neon::export]
+fn user_directory_links(cx: &mut FunctionContext) -> NeonResult<Json<userpages::Links>> {
+    let search = parameter(cx, 0)?;
+    let cursor = parameter(cx, 1)?;
+    let filter = parameter(cx, 2)?;
+    let next = parameter(cx, 3)?;
+    Ok(Json(userpages::links(&search, &cursor, &filter, &next)))
 }

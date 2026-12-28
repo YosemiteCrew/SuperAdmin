@@ -107,3 +107,40 @@ pub fn detail(account: Account) -> Detail {
         },
     }
 }
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Links {
+    pub current: String,
+    pub first: Option<String>,
+    pub clear: Option<String>,
+    pub next: Option<String>,
+    pub tabs: std::collections::BTreeMap<&'static str, String>,
+}
+
+fn href(search: &str, cursor: &str, filter: &str) -> String {
+    let mut query = String::new();
+    for (key, value) in [("search", search), ("cursor", cursor)] {
+        if !value.is_empty() {
+            crate::append_query(&mut query, key, value);
+        }
+    }
+    if filter != "all" {
+        crate::append_query(&mut query, "type", filter);
+    }
+    format!("/users{query}")
+}
+
+pub fn links(search: &str, cursor: &str, filter: &str, next: &str) -> Links {
+    let active = crate::users::parse_filter(filter);
+    let tabs = ["all", "mobile", "business"]
+        .into_iter()
+        .map(|key| (key, href(search, "", key)))
+        .collect();
+    Links {
+        current: href(search, cursor, active),
+        first: (!cursor.is_empty()).then(|| href(search, "", active)),
+        clear: (!search.is_empty()).then(|| href("", "", active)),
+        next: (!next.is_empty()).then(|| href(search, next, active)),
+        tabs,
+    }
+}

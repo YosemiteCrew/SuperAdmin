@@ -1,4 +1,4 @@
-use superadmin::userpages::{Account, detail, directory, row};
+use superadmin::userpages::{Account, detail, directory, links, row};
 
 #[test]
 fn links_drop_only_the_fields_that_change() {
@@ -103,4 +103,40 @@ fn verification_distinguishes_missing_and_unverified_methods() {
             assert_eq!(view.totp_status_label, label);
         }
     }
+}
+
+#[test]
+fn links_keep_search_before_cursor_and_filter_and_escape_each_value_once() {
+    let links = links("A+B ~*._-🦉", "q=&/", "business", "p?x=%");
+    let base = "/users?search=A%2BB+%7E*._-%F0%9F%A6%89";
+    assert_eq!(
+        links.current,
+        format!("{base}&cursor=q%3D%26%2F&type=business")
+    );
+    assert_eq!(links.first, Some(format!("{base}&type=business")));
+    assert_eq!(
+        links.next,
+        Some(format!("{base}&cursor=p%3Fx%3D%25&type=business"))
+    );
+    assert_eq!(links.clear.as_deref(), Some("/users?type=business"));
+    assert_eq!(links.tabs.len(), 3);
+    assert_eq!(links.tabs["all"], base);
+    assert_eq!(links.tabs["mobile"], format!("{base}&type=mobile"));
+    assert_eq!(links.tabs["business"], format!("{base}&type=business"));
+}
+
+#[test]
+fn missing_values_omit_their_links_and_unrecognized_filters_return_to_all() {
+    let bare = links("", "", "unknown", "");
+    assert_eq!(bare.current, "/users");
+    assert_eq!(bare.clear, None);
+    assert_eq!(bare.first, None);
+    assert_eq!(bare.next, None);
+    assert_eq!(bare.tabs["all"], "/users");
+    let paged = links("", "prev", "all", "next");
+    assert_eq!(paged.current, "/users?cursor=prev");
+    assert_eq!(paged.next.as_deref(), Some("/users?cursor=next"));
+    assert_eq!(paged.first.as_deref(), Some("/users"));
+    assert_eq!(paged.clear, None);
+    assert_eq!(links("x", "", "all", "").clear.as_deref(), Some("/users"));
 }
