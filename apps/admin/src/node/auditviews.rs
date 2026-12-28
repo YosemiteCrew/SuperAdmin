@@ -4,6 +4,10 @@ use neon::types::extract::Json;
 
 #[neon::export]
 fn audit_view_banner(cx: &mut FunctionContext) -> NeonResult<Json<Option<Banner>>> {
+    read_banner(cx).map(Json)
+}
+
+fn read_banner(cx: &mut FunctionContext) -> NeonResult<Option<Banner>> {
     let read = cx.argument::<JsFunction>(0)?;
     let this = cx.undefined();
     auditviews::banner(|fact| {
@@ -13,7 +17,6 @@ fn audit_view_banner(cx: &mut FunctionContext) -> NeonResult<Json<Option<Banner>
             .downcast_or_throw::<JsBoolean, _>(cx)?
             .value(cx))
     })
-    .map(Json)
 }
 
 #[neon::export]
@@ -118,4 +121,44 @@ fn audit_view_entry<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
         show_target,
         &mut paint(cx, create, fields, None),
     )
+}
+
+#[neon::export]
+fn audit_view_integrity<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    use auditviews::Fragment::*;
+    let Some(view) = read_banner(cx)? else {
+        return Ok(cx.null().upcast());
+    };
+    let create = cx.argument::<JsFunction>(1)?;
+    let fields = cx.argument::<JsObject>(2)?;
+    let join = cx.argument::<JsFunction>(3)?;
+    let partial = view.state == auditviews::State::Partial;
+    let older = if partial {
+        fields.get::<JsNumber, _, _>(cx, "older")?
+    } else {
+        cx.number(0)
+    };
+    let mut parts: Vec<Handle<JsValue>> = Vec::new();
+    for fragment in auditviews::detail(&view) {
+        parts.push(match fragment {
+            Literal(text) => cx.string(text).upcast(),
+            Value(field) => fields.get_value(cx, field)?,
+            Older => older.upcast(),
+            Agreement => {
+                let one = if partial {
+                    older.value(cx) == 1.0
+                } else {
+                    fields.get::<JsBoolean, _, _>(cx, "singular")?.value(cx)
+                };
+                cx.string(auditviews::wording(partial, one)).upcast()
+            }
+        });
+    }
+    let this = cx.undefined();
+    let line = join
+        .call(cx, this, parts)?
+        .downcast_or_throw::<JsString, _>(cx)?;
+    let props = cx.empty_object();
+    props.set(cx, "detail", line)?;
+    auditviews::integrity(&view, &mut paint(cx, create, props, None))
 }

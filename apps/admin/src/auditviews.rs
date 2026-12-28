@@ -707,3 +707,115 @@ pub fn entry<T, E>(
         vec![when, actor, action, target],
     )
 }
+
+#[derive(Debug, PartialEq)]
+pub enum Fragment {
+    Literal(&'static str),
+    Value(&'static str),
+    Older,
+    Agreement,
+}
+
+pub fn detail(view: &Banner) -> Vec<Fragment> {
+    use Fragment::*;
+    use State::*;
+    match view.state {
+        Unavailable => vec![Literal(
+            "The audit log could not be read to verify its hash chain.",
+        )],
+        Partial => vec![
+            Value("length"),
+            Literal(" of "),
+            Value("total"),
+            Literal(" entries verified; "),
+            Older,
+            Literal(" older "),
+            Agreement,
+            Literal(" tamper-evidence."),
+        ],
+        Verified => vec![
+            Literal("All "),
+            Value("total"),
+            Literal(" "),
+            Agreement,
+            Literal(" an intact hash chain."),
+        ],
+        Invalid | Broken => {
+            let mut parts = Vec::new();
+            if view.state == Invalid {
+                parts.push(Literal("A stored entry"));
+                if view.located {
+                    parts.extend([Literal(" (entry "), Value("entry"), Literal(")")]);
+                }
+                parts.push(Literal(
+                    " is not a well-formed audit record, so the log could not be verified.",
+                ));
+            } else {
+                parts.push(Literal("The hash chain broke"));
+                if view.located {
+                    parts.extend([Literal(" at entry "), Value("entry")]);
+                }
+                parts.extend([Literal(": "), Value("reason"), Literal(".")]);
+            }
+            parts.push(Literal(" The log may have been tampered with."));
+            parts
+        }
+    }
+}
+
+pub fn integrity<T, E>(view: &Banner, draw: &mut Paint<'_, T, E>) -> Result<T, E> {
+    let (tone, dot) = match view.state {
+        State::Verified => (
+            "border-[var(--success)]/40 bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)]",
+            "bg-[var(--success)]",
+        ),
+        State::Partial | State::Unavailable => (
+            "border-[var(--warn-border)] bg-[var(--warn-bg)] text-[color:var(--warn-text)]",
+            "bg-[var(--warn)]",
+        ),
+        State::Broken | State::Invalid => (
+            "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]",
+            "bg-[var(--danger)]",
+        ),
+    };
+    let marker = draw(
+        "span",
+        &[
+            ("aria-hidden", Flag(true)),
+            (
+                "className",
+                Text(&format!(
+                    "mt-1.5 inline-block h-2 w-2 flex-none rounded-full {dot}"
+                )),
+            ),
+        ],
+        vec![],
+    )?;
+    let title = draw(
+        "span",
+        &[
+            ("className", Text("font-medium")),
+            ("children", Text(view.title)),
+        ],
+        vec![],
+    )?;
+    let line = draw("span", &[("children", Field("detail"))], vec![])?;
+    let body = draw(
+        "span",
+        &[("className", Text("flex flex-col gap-0.5"))],
+        vec![title, line],
+    )?;
+    draw(
+        "div",
+        &[
+            ("role", Text(view.role)),
+            (
+                "className",
+                Text(&format!(
+                    "flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm {tone}"
+                )),
+            ),
+        ],
+        vec![marker, body],
+    )
+}

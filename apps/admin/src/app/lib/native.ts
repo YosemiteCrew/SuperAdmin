@@ -672,6 +672,19 @@ interface NativeApi {
     },
     href: (page: number) => string
   ): React.ReactElement;
+  auditViewIntegrity(
+    read: Parameters<NativeApi['auditViewBanner']>[0],
+    create: typeof import('react').createElement,
+    fields: {
+      readonly entry: string;
+      readonly reason: string;
+      readonly length: string;
+      readonly total: string;
+      readonly older: number;
+      readonly singular: boolean;
+    },
+    join: (...parts: (string | number)[]) => string
+  ): React.ReactElement | null;
   auditViewBanner(
     read: (
       fact: 'read-failed' | 'empty' | 'invalid-record' | 'ok' | 'partial' | 'located'
@@ -2183,6 +2196,7 @@ export const {
   auditViewPage,
   auditViewEntries,
   auditViewEntry,
+  auditViewIntegrity,
   auditViewBanner,
   auditViewReasons,
   auditViewWording,

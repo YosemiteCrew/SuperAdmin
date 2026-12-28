@@ -1,6 +1,6 @@
 use superadmin::auditviews::{
-    Attribute, History, MISSING, REASONS, State, banner, empty, entries, entry, history, row,
-    wording,
+    Attribute, Fragment, History, MISSING, REASONS, State, banner, detail, empty, entries, entry,
+    history, integrity, row, wording,
 };
 
 #[test]
@@ -476,5 +476,141 @@ fn entry_and_container_errors_stop_all_later_reads() {
                 assert_eq!(status.unwrap_err().0, stop);
             }
         }
+    }
+}
+
+#[test]
+fn broken_details_only_identify_the_affected_entry_when_known() {
+    use Fragment::{Literal, Value};
+    for (facts, message) in [
+        (
+            "read-failed",
+            "The audit log could not be read to verify its hash chain.",
+        ),
+        (
+            "invalid-record",
+            "A stored entry is not a well-formed audit record, so the log could not be verified.",
+        ),
+        (
+            "invalid-record located",
+            "A stored entry (entry A) is not a well-formed audit record, so the log could not be verified.",
+        ),
+        ("", "The hash chain broke: reason."),
+        ("located", "The hash chain broke at entry A: reason."),
+    ] {
+        let view = integrity_status(facts);
+        let line: String = detail(&view)
+            .into_iter()
+            .map(|part| match part {
+                Literal(s) => s,
+                Value("entry") => "A",
+                Value("reason") => "reason",
+                _ => panic!("unexpected field: {part:?}"),
+            })
+            .collect();
+        let suffix = if facts == "read-failed" {
+            ""
+        } else {
+            " The log may have been tampered with."
+        };
+        assert_eq!(line, format!("{message}{suffix}"));
+    }
+}
+
+fn integrity_status(facts: &str) -> superadmin::auditviews::Banner {
+    banner(|key| Ok::<_, ()>(facts.split_whitespace().any(|v| v == key)))
+        .unwrap()
+        .unwrap()
+}
+
+#[test]
+fn complete_and_partial_summaries_keep_their_own_counts() {
+    use Fragment::*;
+    assert_eq!(
+        detail(&integrity_status("ok")),
+        [
+            Literal("All "),
+            Value("total"),
+            Literal(" "),
+            Agreement,
+            Literal(" an intact hash chain."),
+        ]
+    );
+    assert_eq!(
+        detail(&integrity_status("ok partial")),
+        [
+            Value("length"),
+            Literal(" of "),
+            Value("total"),
+            Literal(" entries verified; "),
+            Older,
+            Literal(" older "),
+            Agreement,
+            Literal(" tamper-evidence."),
+        ]
+    );
+}
+
+#[test]
+fn integrity_announces_the_summary_and_hides_the_decorative_marker() {
+    use Attribute::{Field, Flag, Text};
+    for (facts, palette, marker, role) in [
+        ("ok", "avatar-green", "bg-[var(--success)]", "status"),
+        ("ok partial", "warn", "bg-[var(--warn)]", "status"),
+        ("read-failed", "warn", "bg-[var(--warn)]", "status"),
+        ("invalid-record", "danger", "bg-[var(--danger)]", "alert"),
+        ("located", "danger", "bg-[var(--danger)]", "alert"),
+    ] {
+        let view = integrity_status(facts);
+        let mut calls = 0;
+        let root = integrity(&view, &mut |tag, attrs, children: Vec<usize>| {
+            calls += 1;
+            let value = |field| {
+                attrs
+                    .iter()
+                    .find(|(k, _)| *k == field)
+                    .map(|(_, v)| v)
+                    .unwrap()
+            };
+            assert_eq!(tag, if calls == 5 { "div" } else { "span" });
+            if calls <= 3 {
+                assert!(children.is_empty());
+            }
+            match calls {
+                1 => {
+                    assert_eq!(*value("aria-hidden"), Flag(true));
+                    assert!(matches!(value("className"), Text(s) if s.ends_with(marker)));
+                }
+                2 => {
+                    assert_eq!(*value("children"), Text(view.title));
+                    assert_eq!(*value("className"), Text("font-medium"));
+                }
+                3 => assert_eq!(attrs, &[("children", Field("detail"))]),
+                4 => assert_eq!(children, [2, 3]),
+                5 => {
+                    assert_eq!(children, [1, 4]);
+                    assert_eq!(*value("role"), Text(role));
+                    assert!(matches!(value("className"), Text(s) if s.contains(palette)));
+                }
+                _ => panic!("unexpected element"),
+            }
+            Ok::<_, ()>(calls)
+        })
+        .unwrap();
+        assert_eq!(root, 5);
+    }
+}
+
+#[test]
+fn integrity_stops_at_each_failed_element() {
+    let view = integrity_status("ok");
+    for failed in 1..=5 {
+        let mut seen = 0;
+        let result = integrity(&view, &mut |_, _, _: Vec<()>| {
+            seen += 1;
+            if seen == failed { Err(seen) } else { Ok(()) }
+        });
+        assert_eq!(result, Err(failed));
+        assert_eq!(seen, failed);
     }
 }
