@@ -134,32 +134,32 @@ mod tests {
                 true,
                 false,
                 "Pending verification",
-                "warn-bg",
-                "warn-text",
+                "bg-[var(--warn-bg)]",
+                "text-[color:var(--warn-text)]",
                 "border-[var(--warn-border)]",
             ),
             (
                 true,
                 true,
                 "Verified",
-                "avatar-green-bg",
-                "avatar-green-ink",
+                "bg-[var(--avatar-green-bg)]",
+                "text-[color:var(--avatar-green-ink)]",
                 "border-[var(--success)]/40",
             ),
             (
                 false,
                 true,
                 "Suspended",
-                "danger-bg",
-                "danger-text",
+                "bg-[var(--danger-bg)]",
+                "text-[color:var(--danger-text)]",
                 "border-[var(--danger-border)]",
             ),
             (
                 false,
                 false,
                 "Suspended",
-                "danger-bg",
-                "danger-text",
+                "bg-[var(--danger-bg)]",
+                "text-[color:var(--danger-text)]",
                 "border-[var(--danger-border)]",
             ),
         ] {
@@ -168,7 +168,7 @@ mod tests {
                 badges[state],
                 json!({
                   "label": label,
-                  "badgeClass": format!("bg-[var(--{background})] text-[color:var(--{ink})] border {border}")
+                  "badgeClass": format!("{background} {ink} border {border}")
                 })
             );
         }

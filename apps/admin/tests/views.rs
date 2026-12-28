@@ -438,9 +438,9 @@ fn consent_badges_keep_each_label_and_palette() {
     })
     .unwrap();
     let expected = [
-        ("granted", "Granted", "avatar-green-bg"),
-        ("withdrawn", "Withdrawn", "danger-bg"),
-        ("unset", "Not set", "inset"),
+        ("granted", "Granted", "bg-[var(--avatar-green-bg)]"),
+        ("withdrawn", "Withdrawn", "bg-[var(--danger-bg)]"),
+        ("unset", "Not set", "bg-[var(--inset)]"),
     ];
     assert_eq!(result.len(), expected.len());
     for ((key, props), (state, text, background)) in result.into_iter().zip(expected) {
@@ -448,7 +448,11 @@ fn consent_badges_keep_each_label_and_palette() {
         assert_eq!(props["children"], text);
         let class = props["className"].as_str().unwrap();
         assert!(class.contains("inline-flex rounded-full border "));
-        assert!(class.contains(&format!("bg-[var(--{background})]")));
+        assert!(
+            class
+                .split_ascii_whitespace()
+                .any(|token| token == background)
+        );
     }
 }
 

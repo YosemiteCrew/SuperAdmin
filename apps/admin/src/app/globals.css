@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@source not '../../target';
+@source not '../../server/target';
 
 /* Self-hosted Satoshi Variable — matches the Yosemite Crew design system
    (apps/frontend/src/app/globals.css, apps/desktop/src/pages/tokens.css).
