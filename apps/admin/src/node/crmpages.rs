@@ -36,9 +36,7 @@ fn crm_initials(mask: String) -> Json<Vec<usize>> {
 fn crm_card(cx: &mut FunctionContext) -> NeonResult<Json<crmpages::Card>> {
     let points = cx.argument::<JsArray>(0)?;
     let colors = cx.argument::<JsNumber>(1)?.value(cx) as u32;
-    let codes = (0..points.len(cx))
-        .map(|i| Ok(points.get::<JsNumber, _, _>(cx, i)?.value(cx) as u32))
-        .collect::<NeonResult<Vec<_>>>()?;
+    let codes = point_codes(cx, points)?;
     Ok(Json(crmpages::card(&codes, colors)))
 }
 
@@ -116,4 +114,122 @@ fn crm_campaign_row<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
         let component = cx.string(tag).upcast();
         super::views::render(cx, create, component, props, key, children)
     })
+}
+
+fn point_codes<'a>(
+    cx: &mut FunctionContext<'a>,
+    points: Handle<'a, JsArray>,
+) -> NeonResult<Vec<u32>> {
+    (0..points.len(cx))
+        .map(|i| Ok(points.get::<JsNumber, _, _>(cx, i)?.value(cx) as u32))
+        .collect()
+}
+
+fn optional<'a>(
+    cx: &mut FunctionContext<'a>,
+    object: Handle<'a, JsObject>,
+    key: &str,
+) -> NeonResult<Option<Handle<'a, JsValue>>> {
+    let value = object.get_value(cx, key)?;
+    Ok((!value.is_a::<JsUndefined, _>(cx)).then_some(value))
+}
+
+fn inbox_renderer<'a, 'b>(
+    cx: &'b mut FunctionContext<'a>,
+    create: Handle<'a, JsFunction>,
+    link: Handle<'a, JsValue>,
+    fields: Handle<'a, JsObject>,
+) -> impl FnMut(&'static str, Value, Vec<Handle<'a, JsValue>>) -> JsResult<'a, JsValue> + 'b {
+    move |tag, props, children| {
+        let component = match tag {
+            "Text" => return property(cx, props),
+            "Rows" => return fields.get_value(cx, "rows"),
+            "nav" => {
+                #[derive(serde::Serialize)]
+                struct Navigation<'a> {
+                    #[serde(rename = "className")]
+                    class: &'a Value,
+                    #[serde(rename = "aria-label")]
+                    label: &'a Value,
+                }
+                let attrs = Navigation {
+                    class: &props["className"],
+                    label: &props["aria-label"],
+                };
+                let node = cx.string(tag).upcast();
+                return super::views::render(cx, create, node, attrs, None, children);
+            }
+            "Destination" => {
+                let prefix = cx.string(props["href"].as_str().unwrap_or_default());
+                let attrs = property(cx, props)?.downcast_or_throw::<JsObject, _>(cx)?;
+                let receiver = cx.undefined();
+                let destination = fields.get::<JsFunction, _, _>(cx, "destination")?;
+                let href = destination.call(cx, receiver, [prefix.upcast::<JsValue>()])?;
+                attrs.set(cx, "href", href)?;
+                let mut args = vec![link, attrs.upcast()];
+                args.extend(children);
+                return create.call(cx, receiver, args);
+            }
+            "Link" => link,
+            _ => cx.string(tag).upcast(),
+        };
+        super::views::render(cx, create, component, props, None, children)
+    }
+}
+
+#[neon::export]
+fn crm_inbox<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let create = cx.argument::<JsFunction>(0)?;
+    let link = cx.argument::<JsValue>(1)?;
+    let fields = cx.argument::<JsObject>(2)?;
+    let tabs = fields.get::<JsArray, _, _>(cx, "tabs")?;
+    let filters = (0..tabs.len(cx))
+        .map(|i| {
+            let tab = tabs.get::<JsObject, _, _>(cx, i)?;
+            Ok(crmpages::StatusTab {
+                key: tab.get::<JsString, _, _>(cx, "key")?.value(cx),
+                href: tab.get::<JsString, _, _>(cx, "href")?.value(cx),
+                active: tab.get::<JsBoolean, _, _>(cx, "active")?.value(cx),
+                label: tab.get_value(cx, "label")?,
+                count: optional(cx, tab, "count")?,
+            })
+        })
+        .collect::<NeonResult<_>>()?;
+    let size = fields.get::<JsNumber, _, _>(cx, "size")?.value(cx);
+    let more = fields.get::<JsBoolean, _, _>(cx, "more")?.value(cx);
+    crmpages::inbox(
+        filters,
+        size,
+        more,
+        inbox_renderer(cx, create, link, fields),
+    )
+}
+
+#[neon::export]
+fn crm_submission<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let create = cx.argument::<JsFunction>(0)?;
+    let link = cx.argument::<JsValue>(1)?;
+    let fields = cx.argument::<JsObject>(2)?;
+    let points = fields.get::<JsArray, _, _>(cx, "points")?;
+    let person = crmpages::Contact {
+        points: point_codes(cx, points)?,
+        initials: fields.get_value(cx, "initials")?,
+        name: fields.get_value(cx, "name")?,
+        address: fields.get::<JsArray, _, _>(cx, "address")?.to_vec(cx)?,
+        status: fields.get::<JsString, _, _>(cx, "status")?.value(cx),
+        label: fields.get_value(cx, "label")?,
+        control: fields.get_value(cx, "control")?,
+    };
+    let entry = crmpages::Submission {
+        subject: optional(cx, fields, "subject")?,
+        message: fields.get_value(cx, "message")?,
+        flag: fields.get_value(cx, "flag")?,
+        details: crmpages::ContactDates {
+            stamp: fields.get::<JsString, _, _>(cx, "stamp")?.value(cx),
+            date: fields.get_value(cx, "date")?,
+            consent: optional(cx, fields, "consent")?,
+            signup: optional(cx, fields, "signup")?,
+        },
+    };
+    crmpages::request_card(person, entry, inbox_renderer(cx, create, link, fields))
 }

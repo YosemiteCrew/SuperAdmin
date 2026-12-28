@@ -113,7 +113,10 @@ fn card_uses_code_points_and_rotates_after_modulo() {
 }
 
 use serde_json::{Value, json};
-use superadmin::crmpages::{CampaignLine, campaign_line, campaigns};
+use superadmin::crmpages::{
+    CampaignLine, Contact, ContactDates, StatusTab, Submission, campaign_line, campaigns, inbox,
+    request_card,
+};
 
 fn trace(tag: &str, props: Value, children: Vec<Value>) -> Value {
     json!({"tag":tag, "props":props, "children":children})
@@ -223,30 +226,238 @@ fn a_history_uses_the_same_columns_and_only_shows_supplied_failures() {
     }
 }
 
+type Draw<'a> = dyn FnMut(&'static str, Value, Vec<Value>) -> Result<Value, usize> + 'a;
+
+fn check_stops(minimum: usize, render: impl Fn(&mut Draw<'_>) -> Result<Value, usize>) {
+    let run = |stop| {
+        let mut visits = 0;
+        let result = render(&mut |_, _, _| {
+            visits += 1;
+            if visits == stop {
+                Err(stop)
+            } else {
+                Ok(Value::Null)
+            }
+        });
+        (result, visits)
+    };
+    let (result, count) = run(0);
+    assert_eq!(result, Ok(Value::Null));
+    assert!(count >= minimum);
+    for stop in 1..=count {
+        assert_eq!(run(stop), (Err(stop), stop));
+    }
+}
+
 #[test]
 fn rendering_stops_at_the_first_failed_component() {
     for mode in [0, 1, 2, 3] {
-        let run = |stop| {
-            let mut visits = 0;
-            let draw = |_: &str, _: Value, _: Vec<Value>| {
-                visits += 1;
-                if visits == stop {
-                    Err(stop)
-                } else {
-                    Ok(Value::Null)
-                }
-            };
-            let result = match mode {
-                0 | 1 => campaigns(true, true, f64::from(mode), "50", draw),
-                _ => campaign_line(line((mode == 3).then_some(json!(1))), draw),
-            };
-            (result, visits)
-        };
-        let (result, count) = run(0);
-        assert_eq!(result, Ok(Value::Null));
-        assert!(count > 5);
-        for stop in 1..=count {
-            assert_eq!(run(stop), (Err(stop), stop));
+        check_stops(6, |draw| match mode {
+            0 | 1 => campaigns(true, true, f64::from(mode), "50", draw),
+            _ => campaign_line(line((mode == 3).then_some(json!(1))), draw),
+        });
+    }
+}
+
+fn tab(active: bool) -> StatusTab<Value> {
+    StatusTab {
+        key: "closed".into(),
+        href: "/crm/requests?status=closed".into(),
+        active,
+        label: json!("Closed"),
+        count: active.then(|| json!(12)),
+    }
+}
+
+fn capture(tag: &str, props: Value, children: Vec<Value>) -> Result<Value, ()> {
+    Ok(if tag == "Text" {
+        props
+    } else {
+        trace(tag, props, children)
+    })
+}
+
+#[test]
+fn the_queue_keeps_counts_destinations_and_empty_results_independent() {
+    for active in [true, false] {
+        for more in [true, false] {
+            let view = inbox(
+                vec![tab(active)],
+                if active { 0. } else { 2. },
+                more,
+                capture,
+            )
+            .unwrap();
+            let parts = &view["children"];
+            assert_eq!(
+                parts[0]["children"][0]["props"]["children"],
+                "Contact requests"
+            );
+            assert_eq!(parts[1]["props"]["aria-label"], "Filter by status");
+            let filter = &parts[1]["children"][0];
+            assert_eq!(filter["tag"], "Link");
+            assert_eq!(filter["props"]["key"], "closed");
+            assert_eq!(filter["props"]["href"], "/crm/requests?status=closed");
+            assert_eq!(
+                filter["props"]["className"]
+                    .as_str()
+                    .unwrap()
+                    .contains("--btn-ink"),
+                active
+            );
+            assert_eq!(filter["children"][0], "Closed");
+            assert_eq!(
+                filter["children"].as_array().unwrap().len(),
+                if active { 2 } else { 1 }
+            );
+            if active {
+                assert_eq!(filter["children"][1]["children"], json!([12]));
+                assert_eq!(
+                    parts[2]["children"][0]["props"]["children"],
+                    "No contact requests here yet."
+                );
+            } else {
+                assert_eq!(parts[2]["children"][0]["tag"], "Rows");
+            }
+            assert_eq!(parts[3]["props"]["aria-label"], "Pagination");
+            assert_eq!(
+                parts[3]["children"].as_array().unwrap().len(),
+                usize::from(more)
+            );
+            if more {
+                assert_eq!(parts[3]["children"][0]["tag"], "Destination");
+                assert_eq!(parts[3]["children"][0]["props"]["children"], "Next ->");
+            }
         }
+    }
+}
+
+fn sender(status: &str, point: u32) -> Contact<Value> {
+    Contact {
+        points: vec![point],
+        initials: json!("MJ"),
+        name: json!("M. Jones"),
+        address: vec![
+            json!("mj@example.invalid"),
+            json!(" · Example"),
+            json!(" · 000"),
+        ],
+        status: status.to_owned(),
+        label: json!("status"),
+        control: json!("selection"),
+    }
+}
+
+fn submission(subject: bool, opted: bool, linked: bool) -> Submission<Value> {
+    Submission {
+        subject: subject.then(|| json!("Title")),
+        message: json!("First\nnext"),
+        flag: json!("notice"),
+        details: ContactDates {
+            stamp: "2026-03-12T10:11:12.000Z".into(),
+            date: json!("12 March"),
+            consent: opted.then(|| json!(" (yesterday)")),
+            signup: linked.then(|| json!("24 April")),
+        },
+    }
+}
+
+#[test]
+fn a_submission_keeps_the_address_control_and_optional_details() {
+    for (status, tone, point, color) in [
+        ("new", "--warn-text", 0, "violet"),
+        ("spam", "--danger-text", 1, "green"),
+        ("in_progress", "--blue-text", 2, "amber"),
+        ("closed", "--ink-faint", 255, "violet"),
+        ("other", "undefined", 256, "green"),
+    ] {
+        let card = request_card(
+            sender(status, point),
+            submission(true, false, false),
+            capture,
+        )
+        .unwrap();
+        assert_eq!(card["tag"], "article");
+        let body = &card["children"];
+        let header = &body[0]["children"];
+        let badge = &header[0]["children"][0];
+        assert_eq!(badge["props"]["aria-hidden"], true);
+        assert!(
+            badge["props"]["className"]
+                .as_str()
+                .unwrap()
+                .contains(color)
+        );
+        assert_eq!(badge["children"], json!(["MJ"]));
+        let identity = &header[0]["children"][1]["children"];
+        assert_eq!(identity[0]["children"], json!(["M. Jones"]));
+        assert_eq!(
+            identity[1]["children"],
+            json!(["mj@example.invalid", " · Example", " · 000"])
+        );
+        let controls = &header[1]["children"];
+        assert!(
+            controls[0]["props"]["className"]
+                .as_str()
+                .unwrap()
+                .contains(tone)
+        );
+        assert_eq!(controls[0]["children"], json!(["status"]));
+        assert_eq!(controls[1], "selection");
+        let text = &body[1]["children"];
+        assert_eq!(text[0]["children"], json!(["Title"]));
+        assert_eq!(text[1]["children"], json!(["First\nnext"]));
+        assert_eq!(body[2], "notice");
+    }
+}
+
+#[test]
+fn an_account_never_implies_newsletter_consent() {
+    for opted in [false, true] {
+        for linked in [false, true] {
+            let card = request_card(
+                sender("closed", 0),
+                submission(false, opted, linked),
+                capture,
+            )
+            .unwrap();
+            let parts = &card["children"];
+            assert_eq!(parts[1]["children"].as_array().unwrap().len(), 1);
+            let meta = &parts[3]["children"];
+            assert_eq!(meta[0]["props"]["dateTime"], "2026-03-12T10:11:12.000Z");
+            assert_eq!(meta[0]["children"], json!(["12 March"]));
+            if opted {
+                assert_eq!(
+                    meta[1]["children"],
+                    json!(["Newsletter opt-in", " (yesterday)"])
+                );
+            } else {
+                assert_eq!(meta[1]["props"]["children"], "No newsletter consent");
+            }
+            if linked {
+                assert_eq!(meta[2]["tag"], "Destination");
+                assert_eq!(meta[2]["props"]["href"], "/users/");
+                assert_eq!(
+                    meta[2]["children"],
+                    json!(["Signed up ", "24 April", " · View account"])
+                );
+            } else {
+                assert_eq!(meta[2]["props"]["children"], "Prospect (no account yet)");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_inbox_render_error_stops_before_the_next_element() {
+    for mode in 0..4 {
+        check_stops(8, |draw| match mode {
+            0 | 1 => inbox(vec![tab(mode == 0)], f64::from(mode), mode == 1, draw),
+            _ => request_card(
+                sender("new", 1),
+                submission(mode == 2, mode == 3, mode == 3),
+                draw,
+            ),
+        });
     }
 }

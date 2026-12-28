@@ -1549,6 +1549,45 @@ interface NativeApi {
   consentDecision(granted: boolean): 'granted' | 'withdrawn';
   consentPlan(valid: boolean): IntakeResponse | { action: 'append' };
   intakeFinish(conflict: boolean): IntakeReply;
+
+  crmInbox(
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    fields: {
+      tabs: {
+        key: RequestStatus | 'all';
+        href: string;
+        active: boolean;
+        label: string;
+        count: number | undefined;
+      }[];
+      size: number;
+      more: boolean;
+      readonly rows: React.ReactElement[];
+      destination: () => string;
+    }
+  ): React.ReactElement;
+  crmSubmission(
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    fields: {
+      points: number[];
+      initials: string;
+      name: string;
+      address: [string, string, string];
+      status: RequestStatus;
+      label: string;
+      control: React.ReactElement;
+      subject: string | undefined;
+      message: string;
+      flag: React.ReactElement;
+      stamp: string;
+      date: string;
+      consent: string | undefined;
+      destination: (prefix: string) => string;
+      signup: string | undefined;
+    }
+  ): React.ReactElement;
   crmCampaigns(
     mail: boolean,
     chat: boolean,
@@ -2435,6 +2474,8 @@ export const {
   consentDecision,
   consentPlan,
   intakeFinish,
+  crmInbox,
+  crmSubmission,
   crmCampaigns,
   crmCampaignRow,
   crmOverview,
