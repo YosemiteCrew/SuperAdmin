@@ -135,3 +135,82 @@ pub fn signing_key(configured: bool) -> SigningKey {
         }
     }
 }
+
+pub const SUMMARY_LABELS: [&str; 3] = ["Total issued", "Active", "Revoked"];
+
+pub fn overview<T, E>(
+    total: u32,
+    counts: Counts,
+    labels: [T; 3],
+    table: T,
+    mut element: impl FnMut(&'static str, serde_json::Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    use serde_json::json;
+
+    let title = element(
+        "h1",
+        json!({
+            "className": "font-[family-name:var(--font-serif-display)] text-[28px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]",
+            "children": "AP Federation",
+        }),
+        vec![],
+    )?;
+    let description = element(
+        "p",
+        json!({
+            "className": "text-[13.5px] text-[color:var(--ink-muted)]",
+            "children": "Manage ActivityPub license tokens for verified self-hosted PIMS instances",
+        }),
+        vec![],
+    )?;
+    let heading = element(
+        "div",
+        json!({"className":"flex flex-col gap-1"}),
+        vec![title, description],
+    )?;
+    let metrics = [
+        (
+            total,
+            "border-[var(--hairline)] bg-[var(--pill-raised)] text-[color:var(--ink-faint)]",
+            "text-[color:var(--ink)]",
+        ),
+        (
+            counts.active,
+            "border-[var(--success)]/40 bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)]",
+            "",
+        ),
+        (
+            counts.revoked,
+            "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]",
+            "",
+        ),
+    ];
+    let mut pills = Vec::with_capacity(metrics.len());
+    for (label, (count, tone, ink)) in labels.into_iter().zip(metrics) {
+        let value = element(
+            "span",
+            json!({"className": format!("font-bold tabular-nums {ink}"), "children": count}),
+            vec![],
+        )?;
+        pills.push(element(
+            "span",
+            json!({"className": format!("inline-flex h-[34px] flex-none items-center gap-[7px] rounded-full border px-[14px] text-[12px] font-semibold {tone}")}),
+            vec![label, value],
+        )?);
+    }
+    let summary = element(
+        "div",
+        json!({"className":"flex flex-wrap items-center gap-2"}),
+        pills,
+    )?;
+    let header = element(
+        "header",
+        json!({"className":"flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"}),
+        vec![heading, summary],
+    )?;
+    element(
+        "div",
+        json!({"className":"flex flex-col gap-[22px]"}),
+        vec![header, table],
+    )
+}

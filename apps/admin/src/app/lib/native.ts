@@ -328,6 +328,12 @@ interface NativeApi {
     rows: readonly { expiresAt: Date; revokedAt: Date | null }[],
     now: () => number
   ): { active: number; revoked: number };
+  apOverview(
+    rows: readonly import('@/app/(routes)/(dashboard)/ap/InstancesTable').LicenseTokenRow[],
+    now: () => number,
+    table: typeof import('@/app/(routes)/(dashboard)/ap/InstancesTable').InstancesTable,
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   apRevocations(): {
     query: {
       where: { revokedAt: { not: null } };
@@ -1968,6 +1974,7 @@ export const {
   analyticsVerification,
   apListing,
   apCounts,
+  apOverview,
   apRevocations,
   apRevokedIds,
   apSigningKey,

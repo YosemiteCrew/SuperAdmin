@@ -82,6 +82,38 @@ describe('AP Federation page license-token query', () => {
     expect(screen.getByTestId('instances-table')).toBeInTheDocument();
   });
 
+  it('keeps the heading and ordered counts next to the original table rows', async () => {
+    const rows = [
+      { ...ROW, id: 'expired', expiresAt: new Date(0) },
+      { ...ROW, id: 'active', expiresAt: new Date('2999-01-01') },
+      { ...ROW, id: 'revoked', revokedAt: ROW.issuedAt },
+      { ...ROW, id: 'also-revoked', revokedAt: ROW.issuedAt },
+    ];
+    findManyMock.mockResolvedValueOnce(rows);
+    render(await APFederationPage());
+
+    const title = screen.getByRole('heading', { level: 1, name: 'AP Federation' });
+    const header = title.closest('header');
+    expect(header).toHaveTextContent(
+      'Manage ActivityPub license tokens for verified self-hosted PIMS instances'
+    );
+    expect(header).toHaveTextContent('Total issued4Active1Revoked2');
+    expect(screen.getByText('Total issued')).toHaveClass('bg-[var(--pill-raised)]');
+    expect(screen.getByText('Active')).toHaveClass('bg-[var(--avatar-green-bg)]');
+    expect(screen.getByText('Revoked')).toHaveClass('bg-[var(--danger-bg)]');
+    expect(header?.nextElementSibling).toBe(screen.getByTestId('instances-table'));
+    expect(instancesTableMock.mock.calls[0][0].tokens).toBe(rows);
+  });
+
+  it('keeps all three counts visible when there are no licenses', async () => {
+    findManyMock.mockResolvedValueOnce([]);
+    render(await APFederationPage());
+    expect(screen.getByText('Total issued')).toHaveTextContent('Total issued0');
+    expect(screen.getByText('Active')).toHaveTextContent('Active0');
+    expect(screen.getByText('Revoked')).toHaveTextContent('Revoked0');
+    expect(instancesTableMock).toHaveBeenCalledWith({ tokens: [] });
+  });
+
   it('compares each unrevoked license with its own observation time', async () => {
     const expiry = ROW.expiresAt.getTime();
     findManyMock.mockResolvedValueOnce([

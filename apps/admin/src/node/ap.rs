@@ -8,8 +8,7 @@ fn ap_listing() -> Json<ap::Listing> {
     Json(ap::listing())
 }
 
-#[neon::export]
-fn ap_counts(cx: &mut FunctionContext) -> NeonResult<Json<ap::Counts>> {
+fn read_counts(cx: &mut FunctionContext) -> NeonResult<ap::Counts> {
     let rows = cx.argument::<JsArray>(0)?;
     let clock = cx.argument::<JsFunction>(1)?;
     let mut counts = ap::Counts::default();
@@ -32,7 +31,30 @@ fn ap_counts(cx: &mut FunctionContext) -> NeonResult<Json<ap::Counts>> {
             Ok(())
         })?;
     }
-    Ok(Json(counts))
+    Ok(counts)
+}
+
+#[neon::export]
+fn ap_counts(cx: &mut FunctionContext) -> NeonResult<Json<ap::Counts>> {
+    read_counts(cx).map(Json)
+}
+
+#[neon::export]
+fn ap_overview<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let counts = read_counts(cx)?;
+    let rows = cx.argument::<JsArray>(0)?;
+    let total = rows.len(cx);
+    let component = cx.argument::<JsValue>(2)?;
+    let create = cx.argument::<JsFunction>(3)?;
+    let props = cx.empty_object();
+    props.set(cx, "tokens", rows)?;
+    let receiver = cx.undefined();
+    let table = create.call(cx, receiver, [component, props.upcast()])?;
+    let labels = ap::SUMMARY_LABELS.map(|label| cx.string(label).upcast());
+    ap::overview(total, counts, labels, table, |tag, props, children| {
+        let component = cx.string(tag).upcast();
+        super::views::render(cx, create, component, props, None, children)
+    })
 }
 
 #[neon::export]

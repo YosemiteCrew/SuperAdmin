@@ -64,3 +64,60 @@ fn only_successful_key_discovery_is_cacheable() {
         })
     );
 }
+
+#[test]
+fn the_summary_reports_issued_active_and_revoked_before_the_table() {
+    let labels = ap::SUMMARY_LABELS.map(serde_json::Value::from);
+    let render =
+        |tag, props: serde_json::Value, children| Ok::<_, ()>(json!([tag, props, children]));
+    let page = ap::overview(
+        12,
+        ap::Counts {
+            active: 3,
+            revoked: 4,
+        },
+        labels,
+        json!("instances"),
+        render,
+    )
+    .unwrap();
+    let header = &page[2][0];
+    assert_eq!(header[0], "header");
+    let heading = &header[2][0][2];
+    assert_eq!(heading[0][0], "h1");
+    assert_eq!(heading[0][1]["children"], "AP Federation");
+    assert_eq!(heading[1][0], "p");
+    let pills = header[2][1][2].as_array().unwrap();
+    let expected = [
+        ("Total issued", 12, "bg-[var(--pill-raised)]"),
+        ("Active", 3, "bg-[var(--avatar-green-bg)]"),
+        ("Revoked", 4, "bg-[var(--danger-bg)]"),
+    ];
+    assert_eq!(pills.len(), expected.len());
+    for (pill, (label, count, tint)) in pills.iter().zip(expected) {
+        assert_eq!(pill[0], "span");
+        assert!(
+            pill[1]["className"]
+                .as_str()
+                .unwrap()
+                .split_ascii_whitespace()
+                .any(|token| token == tint)
+        );
+        assert_eq!(pill[2][0], label);
+        assert_eq!(pill[2][1][1]["children"], count);
+    }
+    assert_eq!(page[2][1], "instances");
+}
+
+#[test]
+fn an_unavailable_element_stops_the_overview_at_that_element() {
+    for failed in 1..=12 {
+        let mut calls = 0;
+        let result = ap::overview(0, ap::Counts::default(), [(); 3], (), |_, _, _| {
+            calls += 1;
+            if calls == failed { Err(failed) } else { Ok(()) }
+        });
+        assert_eq!(result, Err(failed));
+        assert_eq!(calls, failed);
+    }
+}
