@@ -134,6 +134,7 @@ it('preserves the reviewed filter, cursor and UTC timestamps on a subsequent pag
   );
   expect(listMock).toHaveBeenCalledWith({ status: 'closed', cursor: 'cursor_2' });
   const card = screen.getByRole('article');
+  expect(screen.getByRole('navigation', { name: 'Filter by status' })).toHaveClass('flex-wrap');
   for (const name of ['Filter by status', 'Pagination']) {
     const nav = screen.getByRole('navigation', { name });
     expect(nav.getAttributeNames()).toEqual(['class', 'aria-label']);

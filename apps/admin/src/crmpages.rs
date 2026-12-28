@@ -494,7 +494,7 @@ pub fn inbox<T, E>(
         .collect::<Result<_, _>>()?;
     let nav = draw(
         "nav",
-        json!({"className":"flex items-center gap-2","aria-label":"Filter by status"}),
+        json!({"className":"flex flex-wrap items-center gap-2","aria-label":"Filter by status"}),
         filters,
     )?;
     let list = if let Some(empty) = empty_message("requests", size) {

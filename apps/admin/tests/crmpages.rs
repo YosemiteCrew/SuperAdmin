@@ -294,6 +294,13 @@ fn the_queue_keeps_counts_destinations_and_empty_results_independent() {
                 "Contact requests"
             );
             assert_eq!(parts[1]["props"]["aria-label"], "Filter by status");
+            assert!(
+                parts[1]["props"]["className"]
+                    .as_str()
+                    .unwrap()
+                    .split_ascii_whitespace()
+                    .any(|token| token == "flex-wrap")
+            );
             let filter = &parts[1]["children"][0];
             assert_eq!(filter["tag"], "Link");
             assert_eq!(filter["props"]["key"], "closed");
