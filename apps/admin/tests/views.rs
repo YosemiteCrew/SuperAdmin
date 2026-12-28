@@ -429,3 +429,38 @@ fn the_register_propagates_each_failed_element_without_continuing() {
         }
     }
 }
+
+#[test]
+fn consent_badges_keep_each_label_and_palette() {
+    let result = superadmin::views::consent_badges(|tag, props| {
+        assert_eq!(tag, "span");
+        Ok::<_, ()>(props)
+    })
+    .unwrap();
+    let expected = [
+        ("granted", "Granted", "avatar-green-bg"),
+        ("withdrawn", "Withdrawn", "danger-bg"),
+        ("unset", "Not set", "inset"),
+    ];
+    assert_eq!(result.len(), expected.len());
+    for ((key, props), (state, text, background)) in result.into_iter().zip(expected) {
+        assert_eq!(key, state);
+        assert_eq!(props["children"], text);
+        let class = props["className"].as_str().unwrap();
+        assert!(class.contains("inline-flex rounded-full border "));
+        assert!(class.contains(&format!("bg-[var(--{background})]")));
+    }
+}
+
+#[test]
+fn consent_badges_stop_at_the_first_render_error() {
+    for stop in 1..=3 {
+        let mut calls = 0;
+        let result = superadmin::views::consent_badges(|_, _| {
+            calls += 1;
+            if calls == stop { Err(stop) } else { Ok(calls) }
+        });
+        assert_eq!(result, Err(stop));
+        assert_eq!(calls, stop);
+    }
+}

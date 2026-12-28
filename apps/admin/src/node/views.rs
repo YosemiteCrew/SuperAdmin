@@ -73,6 +73,16 @@ fn note_history<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
 }
 
 #[neon::export]
+fn consent_badges<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+    let create = cx.argument::<JsFunction>(0)?;
+    let fields = crate::views::consent_badges(|tag, props| {
+        let component = cx.string(tag).upcast();
+        render(cx, create, component, props, None, vec![])
+    })?;
+    super::export_row(cx, fields)
+}
+
+#[neon::export]
 fn consent_trail<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     let source = cx.argument::<JsArray>(0)?;
     let create = cx.argument::<JsFunction>(1)?;

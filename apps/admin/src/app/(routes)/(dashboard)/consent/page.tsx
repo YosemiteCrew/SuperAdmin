@@ -4,10 +4,10 @@ import { createElement } from 'react';
 import { IoArrowForward, IoSearchOutline } from 'react-icons/io5';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
-import { StateBadge } from '@/app/features/consent/StateBadge';
 import { normalizeCursor } from '@/app/features/contact/store';
 import { listConsentSubjects } from '@/app/features/consent/store';
 import {
+  consentBadges,
   consentEmpty,
   consentLayout,
   consentNextPrefix,
@@ -46,6 +46,7 @@ export default async function ConsentPage({
   const { trimmed, params } = consentQuery(search, cursor, normalizeCursor);
   const { subjects, nextCursor } = await listConsentSubjects(params);
   const layout = consentLayout();
+  const badges = consentBadges(createElement);
   const empty = consentEmpty(subjects.length, Boolean(trimmed));
 
   return consentRegister(
@@ -71,8 +72,8 @@ export default async function ConsentPage({
         id: s.id,
         name: s.email ?? truncate(s.consentId),
         reference: s.email ? truncate(s.consentId, true) : null,
-        analytics: <StateBadge state={s.state.analytics} labels={layout.states} />,
-        marketing: <StateBadge state={s.state.marketing} labels={layout.states} />,
+        analytics: badges[s.state.analytics],
+        marketing: badges[s.state.marketing],
         updated: (
           <time dateTime={s.updatedAt.toISOString()}>{formatDate(s.updatedAt.getTime())}</time>
         ),

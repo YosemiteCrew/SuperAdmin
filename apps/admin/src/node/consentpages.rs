@@ -5,10 +5,14 @@ use serde_json::{Value, json};
 
 #[neon::export]
 fn consent_layout() -> Json<Value> {
+    let states = crate::views::CONSENT_STATES
+        .into_iter()
+        .map(|(key, label, _)| (key.to_owned(), Value::from(label)))
+        .collect::<serde_json::Map<_, _>>();
     Json(json!({
         "categories":page::CATEGORIES,
         "labels":{"analytics":page::LABELS[0],"marketing":page::LABELS[1]},
-        "states":{"granted":"Granted","withdrawn":"Withdrawn","unset":"Not set"},
+        "states":states,
         "register":page::REGISTER,
         "latestIndex":0,
         "accountPrefix":"/users/",

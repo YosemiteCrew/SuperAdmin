@@ -5,10 +5,15 @@ import { notFound } from 'next/navigation';
 import { IoArrowBack, IoArrowForward, IoLockClosedOutline } from 'react-icons/io5';
 
 import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
-import { StateBadge } from '@/app/features/consent/StateBadge';
 import { emailInitials } from '@/app/lib/emailInitials';
 import { getSubjectDetail } from '@/app/features/consent/store';
-import { consentDecision, consentEventSuffix, consentLayout, consentTrail } from '@/app/lib/native';
+import {
+  consentBadges,
+  consentDecision,
+  consentEventSuffix,
+  consentLayout,
+  consentTrail,
+} from '@/app/lib/native';
 import { displayLabel } from '@/app/lib/utils';
 
 export const metadata: Metadata = { title: 'Consent history' };
@@ -101,6 +106,7 @@ export default async function ConsentDetailPage({
   // the trail at its newest 500 and the oldest row fetched is not necessarily
   // the first one that ever landed.
   const latest = history[layout.latestIndex];
+  const badges = consentBadges(createElement);
 
   return (
     <div className="flex flex-col gap-[22px]">
@@ -126,7 +132,7 @@ export default async function ConsentDetailPage({
                   <span className="text-[13.5px] font-semibold text-[color:var(--ink)]">
                     {layout.labels[c]}
                   </span>
-                  <StateBadge labels={layout.states} state={subject.state[c]} />
+                  {badges[subject.state[c]]}
                 </div>
               ))}
             </div>
@@ -167,9 +173,7 @@ export default async function ConsentDetailPage({
                 </time>
               ),
               category: displayLabel(layout.labels, e.category),
-              decision: (
-                <StateBadge labels={layout.states} state={consentDecision(Boolean(e.granted))} />
-              ),
+              decision: badges[consentDecision(Boolean(e.granted))],
               source: e.source,
               policyVersion: e.policyVersion,
             })),

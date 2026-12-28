@@ -169,6 +169,43 @@ const CONSENT_HEADER: &str = "px-[18px] py-3 text-[10.5px] font-bold uppercase t
 const CONSENT_ROW: &str = "border-b border-[color:var(--hairline)] transition-colors last:border-b-0 hover:bg-[var(--surface-soft)]";
 const EMPTY_CONSENT: &str = "p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]";
 
+pub const CONSENT_STATES: [(&str, &str, &str); 3] = [
+    (
+        "granted",
+        "Granted",
+        "border-[var(--avatar-green-ink)]/30 bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)]",
+    ),
+    (
+        "withdrawn",
+        "Withdrawn",
+        "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[color:var(--danger-text)]",
+    ),
+    (
+        "unset",
+        "Not set",
+        "border-[var(--hairline)] bg-[var(--inset)] text-[color:var(--ink-faint)]",
+    ),
+];
+
+pub fn consent_badges<T, E>(
+    mut element: impl FnMut(&'static str, Value) -> Result<T, E>,
+) -> Result<Vec<(&'static str, T)>, E> {
+    const BADGE: &str = "inline-flex rounded-full border px-[10px] py-[3px] text-[10px] font-bold uppercase tracking-[0.08em]";
+    CONSENT_STATES
+        .into_iter()
+        .map(|(key, label, style)| {
+            let span = element(
+                "span",
+                json!({
+                    "className":format!("{BADGE} {style}"),
+                    "children":label
+                }),
+            )?;
+            Ok((key, span))
+        })
+        .collect()
+}
+
 fn consent_head<T, E>(
     titles: [&str; 5],
     last_class: &str,

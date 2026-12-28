@@ -1246,6 +1246,9 @@ interface NativeApi {
   intakeRetrySeconds(remainingMs: number): number;
   intakeInvalidJson(): IntakeReply;
   contactPlan(trapped: boolean, valid: boolean): IntakeResponse | { action: 'record' };
+  consentBadges(
+    create: typeof import('react').createElement
+  ): Readonly<Record<CategoryState, React.ReactElement>>;
   consentRegister(
     register: {
       icon: React.ReactElement;
@@ -2117,6 +2120,7 @@ export const {
   intakeRetrySeconds,
   intakeInvalidJson,
   contactPlan,
+  consentBadges,
   consentRegister,
   consentTrail,
   consentLayout,

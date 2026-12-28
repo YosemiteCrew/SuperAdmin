@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 
-import { ledgerHistoryEntry } from '@/app/lib/native';
+import { createElement } from 'react';
+import { consentBadges, consentLayout, ledgerHistoryEntry } from '@/app/lib/native';
 
 const requireSuperAdminMock = jest.fn();
 const getSubjectDetailMock = jest.fn();
@@ -165,4 +166,21 @@ describe('Consent history', () => {
         .map((cell) => cell.textContent)
     ).toEqual(['Marketing', 'Withdrawn', 'web', '—']);
   });
+});
+
+test('status labels remain distinct after an interrupted render', () => {
+  const interruption = new Error('render interrupted');
+  expect(() =>
+    consentBadges(() => {
+      throw interruption;
+    })
+  ).toThrow(interruption);
+  const badges = consentBadges(createElement);
+  const { states } = consentLayout();
+  expect(Object.keys(badges)).toEqual(['granted', 'withdrawn', 'unset']);
+  for (const key of ['granted', 'withdrawn', 'unset'] as const) {
+    const { container, unmount } = render(badges[key]);
+    expect(container.querySelector('span')).toHaveTextContent(states[key]);
+    unmount();
+  }
 });
