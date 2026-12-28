@@ -634,7 +634,7 @@ pub fn consent_heading<T, E>(
     )?;
     let heading = draw(
         "h1",
-        json!({"className":"font-[family-name:var(--font-serif-display)] text-[27px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]"}),
+        json!({"className":"[overflow-wrap:anywhere] font-[family-name:var(--font-serif-display)] text-[27px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]"}),
         vec![title],
     )?;
     let id = draw(

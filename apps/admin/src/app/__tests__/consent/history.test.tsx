@@ -74,6 +74,22 @@ describe('Consent history', () => {
     expect(getSubjectDetailMock).toHaveBeenCalledWith(subject.id);
   });
 
+  it('wraps a long email without changing the consent identifier or the account link', async () => {
+    const email = 'a'.repeat(64) + '@example.test';
+    getSubjectDetailMock.mockResolvedValueOnce({ subject: { ...subject, email }, history: [] });
+    await renderHistory();
+
+    const banner = within(screen.getByRole('banner'));
+    expect(banner.getByRole('heading', { level: 1, name: email })).toHaveClass(
+      '[overflow-wrap:anywhere]'
+    );
+    expect(banner.getByText(subject.consentId)).toBeVisible();
+    expect(banner.getByRole('link', { name: 'Linked account' })).toHaveAttribute(
+      'href',
+      '/users/account-1'
+    );
+  });
+
   it('keeps an anonymous subject with no decisions unlinked', async () => {
     getSubjectDetailMock.mockResolvedValueOnce({
       subject: { ...subject, email: null, userId: null },

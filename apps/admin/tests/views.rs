@@ -582,7 +582,18 @@ fn the_subject_heading_keeps_the_account_link_distinct_from_the_identifier() {
             json!("title"),
             json!("record"),
             account,
-            |tag, props, children| Ok::<_, ()>(json!([tag, props["aria-hidden"], children])),
+            |tag, props, children| {
+                if tag == "h1" {
+                    assert!(
+                        props["className"]
+                            .as_str()
+                            .unwrap()
+                            .split_whitespace()
+                            .any(|class| class == "[overflow-wrap:anywhere]")
+                    );
+                }
+                Ok::<_, ()>(json!([tag, props["aria-hidden"], children]))
+            },
         )
         .unwrap();
         let status = if linked {
