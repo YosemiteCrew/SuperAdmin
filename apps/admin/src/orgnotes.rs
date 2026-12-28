@@ -1,6 +1,17 @@
 pub use crate::query::Query;
 use serde_json::json;
 
+#[derive(serde::Serialize)]
+pub struct Limits {
+    pub history: i64,
+    pub characters: usize,
+}
+
+pub const LIMITS: Limits = Limits {
+    history: 50,
+    characters: 2_000,
+};
+
 const PREFIX: &str = "superadmin:org-notes:";
 const FIELDS: [&str; 4] = ["id", "actorId", "actorEmail", "content"];
 

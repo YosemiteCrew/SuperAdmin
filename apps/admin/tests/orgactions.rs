@@ -67,3 +67,16 @@ fn note_checks_blank_before_raw_length() {
         ("org.note_add", "organization", "/organizations/")
     );
 }
+
+#[test]
+fn the_note_length_includes_both_units_of_a_surrogate_pair() {
+    let max = superadmin::orgnotes::LIMITS.characters;
+    let org = [u16::from(b'x')];
+    let mut content = "🐾".repeat(1_000).encode_utf16().collect::<Vec<_>>();
+    assert_eq!(validate_note(&org, &content, max), Ok(()));
+    content.push(32);
+    assert_eq!(
+        validate_note(&org, &content, max).unwrap_err(),
+        "Note too long (max 2000 characters)"
+    );
+}

@@ -33,7 +33,10 @@ describe('OrgNotes', () => {
 
   it('renders a textarea for adding a note', () => {
     render(<OrgNotes orgId="org-1" notes={[]} />);
-    expect(screen.getByPlaceholderText(/Add an internal note/i)).toBeInTheDocument();
+    const input = screen.getByPlaceholderText(/Add an internal note/i);
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveAttribute('maxlength', '2000');
+    expect(input).toBeRequired();
   });
 
   it('renders existing notes', () => {

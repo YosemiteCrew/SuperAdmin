@@ -25,5 +25,9 @@
     "icon": "Business",
     "background": "var(--screen-2)",
     "color": "var(--ink-faint)"
+  },
+  "notes": {
+    "history": 50,
+    "characters": 2000
   }
 }

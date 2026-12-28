@@ -2,6 +2,7 @@ mod labels;
 
 use labels::Ordered;
 use serde::Serialize;
+use superadmin::orgnotes;
 
 #[derive(Serialize)]
 enum Icon {
@@ -22,6 +23,7 @@ struct Visual {
 struct Visuals {
     types: Ordered<Visual>,
     fallback: Visual,
+    notes: orgnotes::Limits,
 }
 
 const VISUALS: Visuals = Visuals {
@@ -64,6 +66,7 @@ const VISUALS: Visuals = Visuals {
         background: "var(--screen-2)",
         color: "var(--ink-faint)",
     },
+    notes: orgnotes::LIMITS,
 };
 
 fn main() -> std::io::Result<()> {
@@ -80,6 +83,14 @@ mod tests {
         assert_eq!(
             labels::projection(&VISUALS).unwrap(),
             include_str!("../app/features/organizations/visuals.json")
+        );
+    }
+
+    #[test]
+    fn note_form_and_history_follow_the_organization_limits() {
+        assert_eq!(
+            json!(VISUALS.notes),
+            json!({"history": 50, "characters": 2000})
         );
     }
 
