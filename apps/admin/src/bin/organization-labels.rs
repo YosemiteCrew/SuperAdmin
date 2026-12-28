@@ -20,10 +20,18 @@ struct Visual {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Badge {
+    label: &'static str,
+    badge_class: &'static str,
+}
+
+#[derive(Serialize)]
 struct Visuals {
     types: Ordered<Visual>,
     fallback: Visual,
     notes: orgnotes::Limits,
+    verification: Ordered<Badge>,
 }
 
 const VISUALS: Visuals = Visuals {
@@ -67,6 +75,29 @@ const VISUALS: Visuals = Visuals {
         color: "var(--ink-faint)",
     },
     notes: orgnotes::LIMITS,
+    verification: Ordered(&[
+        (
+            "pending",
+            Badge {
+                label: "Pending verification",
+                badge_class: "bg-[var(--warn-bg)] text-[color:var(--warn-text)] border border-[var(--warn-border)]",
+            },
+        ),
+        (
+            "verified",
+            Badge {
+                label: "Verified",
+                badge_class: "bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)] border border-[var(--success)]/40",
+            },
+        ),
+        (
+            "suspended",
+            Badge {
+                label: "Suspended",
+                badge_class: "bg-[var(--danger-bg)] text-[color:var(--danger-text)] border border-[var(--danger-border)]",
+            },
+        ),
+    ]),
 };
 
 fn main() -> std::io::Result<()> {
@@ -92,6 +123,55 @@ mod tests {
             json!(VISUALS.notes),
             json!({"history": 50, "characters": 2000})
         );
+    }
+
+    #[test]
+    fn badges_follow_the_verification_decision_even_for_an_inactive_verified_organization() {
+        let badges = json!(VISUALS.verification);
+        assert_eq!(badges.as_object().unwrap().len(), 3);
+        for (active, verified, label, background, ink, border) in [
+            (
+                true,
+                false,
+                "Pending verification",
+                "warn-bg",
+                "warn-text",
+                "border-[var(--warn-border)]",
+            ),
+            (
+                true,
+                true,
+                "Verified",
+                "avatar-green-bg",
+                "avatar-green-ink",
+                "border-[var(--success)]/40",
+            ),
+            (
+                false,
+                true,
+                "Suspended",
+                "danger-bg",
+                "danger-text",
+                "border-[var(--danger-border)]",
+            ),
+            (
+                false,
+                false,
+                "Suspended",
+                "danger-bg",
+                "danger-text",
+                "border-[var(--danger-border)]",
+            ),
+        ] {
+            let state = superadmin::organizations::state(active, verified);
+            assert_eq!(
+                badges[state],
+                json!({
+                  "label": label,
+                  "badgeClass": format!("bg-[var(--{background})] text-[color:var(--{ink})] border {border}")
+                })
+            );
+        }
     }
 
     #[test]

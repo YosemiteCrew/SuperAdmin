@@ -16,6 +16,21 @@ describe('verificationState', () => {
 });
 
 describe('VERIFICATION_META', () => {
+  it('keeps badge order and status colors for active and inactive organizations', () => {
+    expect(Object.keys(VERIFICATION_META)).toEqual(['pending', 'verified', 'suspended']);
+    for (const [isActive, isVerified, label, background] of [
+      [true, false, 'Pending verification', '--warn-bg'],
+      [true, true, 'Verified', '--avatar-green-bg'],
+      [false, true, 'Suspended', '--danger-bg'],
+      [false, false, 'Suspended', '--danger-bg'],
+    ] as const) {
+      const status = verificationState({ isActive, isVerified });
+      const badge = VERIFICATION_META[status];
+      expect(badge.label).toBe(label);
+      expect(badge.badgeClass).toContain(background);
+    }
+  });
+
   it('provides a label and badge class for every state', () => {
     expect(VERIFICATION_META.pending.label).toMatch(/pending/i);
     expect(VERIFICATION_META.verified.label).toMatch(/verified/i);

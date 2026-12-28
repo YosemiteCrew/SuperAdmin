@@ -29,5 +29,19 @@
   "notes": {
     "history": 50,
     "characters": 2000
+  },
+  "verification": {
+    "pending": {
+      "label": "Pending verification",
+      "badgeClass": "bg-[var(--warn-bg)] text-[color:var(--warn-text)] border border-[var(--warn-border)]"
+    },
+    "verified": {
+      "label": "Verified",
+      "badgeClass": "bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)] border border-[var(--success)]/40"
+    },
+    "suspended": {
+      "label": "Suspended",
+      "badgeClass": "bg-[var(--danger-bg)] text-[color:var(--danger-text)] border border-[var(--danger-border)]"
+    }
   }
 }
