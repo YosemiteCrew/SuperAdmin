@@ -628,3 +628,218 @@ pub fn request_table<T, E>(
         vec![form, card],
     )
 }
+
+pub mod fields {
+    pub const TYPES: &[(&str, &str)] = &[
+        ("access", "Access"),
+        ("erasure", "Erasure"),
+        ("rectification", "Rectification"),
+        ("objection", "Objection"),
+    ];
+    pub const STATUSES: &[(&str, &str)] = &[
+        ("received", "Received"),
+        ("in_progress", "In progress"),
+        ("fulfilled", "Fulfilled"),
+        ("rejected", "Rejected"),
+    ];
+
+    const FIELD: &str = "h-[38px] rounded-[11px] border-[1.5px] border-[color:var(--hairline)] bg-[var(--field-bg)] px-3 text-[13px] text-[color:var(--ink)] outline-none transition-colors placeholder:text-[color:var(--ink-faint)] focus:border-[color:var(--blue)]";
+    const LABEL: &str = "text-[11px] font-semibold text-[color:var(--ink-soft)]";
+
+    #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+    pub enum Prop<T> {
+        Text(&'static str, &'static str),
+        Bound(&'static str, T),
+        Required,
+    }
+    use Prop::{Bound, Required, Text};
+
+    type Draw<'a, T, E> = dyn FnMut(&'static str, &[Prop<T>], Vec<T>) -> Result<T, E> + 'a;
+
+    fn choices<T, E>(
+        options: &[(&'static str, &'static str)],
+        draw: &mut Draw<'_, T, E>,
+    ) -> Result<Vec<T>, E> {
+        options
+            .iter()
+            .map(|&(key, label)| {
+                draw(
+                    "option",
+                    &[
+                        Text("key", key),
+                        Text("value", key),
+                        Text("children", label),
+                    ],
+                    vec![],
+                )
+            })
+            .collect()
+    }
+
+    fn group<T, E>(
+        id: &'static str,
+        name: &'static str,
+        class: &'static str,
+        field: T,
+        draw: &mut Draw<'_, T, E>,
+    ) -> Result<T, E> {
+        let label = draw(
+            "label",
+            &[
+                Text("htmlFor", id),
+                Text("className", LABEL),
+                Text("children", name),
+            ],
+            vec![],
+        )?;
+        draw("div", &[Text("className", class)], vec![label, field])
+    }
+
+    pub fn intake<T, E>(
+        email: T,
+        kind: T,
+        latest: T,
+        draw: &mut Draw<'_, T, E>,
+    ) -> Result<[T; 4], E> {
+        let heading = draw(
+            "h2",
+            &[
+                Text(
+                    "className",
+                    "text-[11.5px] font-bold text-[color:var(--ink)]",
+                ),
+                Text("children", "Log a data-subject request"),
+            ],
+            vec![],
+        )?;
+        let label = draw(
+            "label",
+            &[
+                Text("htmlFor", "dr-email"),
+                Text("className", "sr-only"),
+                Text("children", "Subject email"),
+            ],
+            vec![],
+        )?;
+        let input = draw(
+            "input",
+            &[
+                Text("id", "dr-email"),
+                Text("name", "subjectEmail"),
+                Text("type", "email"),
+                Required,
+                Bound("defaultValue", email),
+                Text("placeholder", "person@example.com"),
+                Text("className", FIELD),
+            ],
+            vec![],
+        )?;
+        let email = draw(
+            "div",
+            &[Text("className", "flex w-[250px] flex-col gap-1")],
+            vec![heading, label, input],
+        )?;
+        let types = choices(TYPES, draw)?;
+        let select = draw(
+            "select",
+            &[
+                Text("id", "dr-type"),
+                Text("name", "type"),
+                Bound("defaultValue", kind),
+                Text("className", FIELD),
+            ],
+            types,
+        )?;
+        let kind = group(
+            "dr-type",
+            "Type",
+            "flex w-[150px] flex-col gap-1",
+            select,
+            draw,
+        )?;
+        let input = draw(
+            "input",
+            &[
+                Text("id", "dr-received-on"),
+                Text("name", "receivedOn"),
+                Text("type", "date"),
+                Bound("max", latest),
+                Required,
+                Text("className", FIELD),
+            ],
+            vec![],
+        )?;
+        let received = group(
+            "dr-received-on",
+            "Received on",
+            "flex w-[155px] flex-col gap-1",
+            input,
+            draw,
+        )?;
+        let input = draw(
+            "input",
+            &[
+                Text("id", "dr-notes"),
+                Text("name", "notes"),
+                Text("placeholder", "Context, verification status, ticket ref…"),
+                Text("className", FIELD),
+            ],
+            vec![],
+        )?;
+        let notes = group(
+            "dr-notes",
+            "Notes (optional)",
+            "flex min-w-[200px] flex-1 flex-col gap-1",
+            input,
+            draw,
+        )?;
+        Ok([email, kind, received, notes])
+    }
+
+    pub fn update<T: Copy, E>(
+        id: T,
+        status: T,
+        select_id: T,
+        label: [T; 2],
+        draw: &mut Draw<'_, T, E>,
+    ) -> Result<[T; 4], E> {
+        let request = draw(
+            "input",
+            &[
+                Text("type", "hidden"),
+                Text("name", "id"),
+                Bound("value", id),
+            ],
+            vec![],
+        )?;
+        let expected = draw(
+            "input",
+            &[
+                Text("type", "hidden"),
+                Text("name", "expectedStatus"),
+                Bound("value", status),
+            ],
+            vec![],
+        )?;
+        let label = draw(
+            "label",
+            &[Text("className", "sr-only"), Bound("htmlFor", select_id)],
+            label.into(),
+        )?;
+        let states = choices(STATUSES, draw)?;
+        let select = draw(
+            "select",
+            &[
+                Bound("id", select_id),
+                Text("name", "status"),
+                Bound("defaultValue", status),
+                Text(
+                    "className",
+                    "h-[28px] rounded-full border border-[color:var(--hairline)] bg-[var(--field-bg)] px-3 text-[11.5px] font-semibold text-[color:var(--ink)] outline-none transition-colors focus:border-[color:var(--blue)]",
+                ),
+            ],
+            states,
+        )?;
+        Ok([request, expected, label, select])
+    }
+}

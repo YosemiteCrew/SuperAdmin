@@ -808,3 +808,123 @@ fn an_empty_queue_keeps_the_log_form_and_every_failed_element_stops_rendering() 
         }
     }
 }
+
+use superadmin::privacypages::fields::{
+    self, Prop,
+    Prop::{Bound, Required, Text},
+};
+
+#[test]
+fn the_received_date_has_a_limit_but_never_a_default() {
+    let mut nodes = Vec::new();
+    let roots = fields::intake(
+        "a@example.test",
+        "objection",
+        "2027-01-03",
+        &mut |tag, props, children| {
+            nodes.push((tag, props.to_vec(), children));
+            Ok::<_, ()>(tag)
+        },
+    )
+    .unwrap();
+    assert_eq!(roots, ["div"; 4]);
+    assert_eq!(nodes[3].2, ["h2", "label", "input"]);
+    assert!(nodes[1].1.contains(&Text("htmlFor", "dr-email")));
+    assert!(
+        nodes[2]
+            .1
+            .contains(&Bound("defaultValue", "a@example.test"))
+    );
+    assert!(nodes[2].1.contains(&Required));
+    assert!(nodes[8].1.contains(&Bound("defaultValue", "objection")));
+    assert_eq!(nodes[8].2, ["option"; 4]);
+    assert_eq!(nodes[11].0, "input");
+    let date = &nodes[11].1;
+    assert!(date.contains(&Bound("max", "2027-01-03")));
+    assert!(date.contains(&Required));
+    assert!(!date.iter().any(|prop| matches!(
+        prop,
+        Bound("defaultValue" | "value", _) | Text("defaultValue" | "value", _)
+    )));
+    assert!(nodes[14].1.contains(&Text("name", "notes")));
+    assert!(!nodes[14].1.contains(&Required));
+    assert_eq!(nodes[15].1[0], Text("htmlFor", "dr-notes"));
+}
+
+#[test]
+fn row_updates_bind_the_selected_request_and_the_persisted_status() {
+    let mut nodes = Vec::new();
+    let roots = fields::update(
+        "r27",
+        "fulfilled",
+        "status-r27",
+        ["Status for ", "subject@example.test"],
+        &mut |tag, props, children| {
+            nodes.push((tag, props.to_vec(), children));
+            Ok::<_, ()>(tag)
+        },
+    )
+    .unwrap();
+    assert_eq!(roots, ["input", "input", "label", "select"]);
+    assert_eq!(
+        nodes[0].1,
+        [
+            Text("type", "hidden"),
+            Text("name", "id"),
+            Bound("value", "r27")
+        ]
+    );
+    assert_eq!(
+        nodes[1].1,
+        [
+            Text("type", "hidden"),
+            Text("name", "expectedStatus"),
+            Bound("value", "fulfilled")
+        ]
+    );
+    assert!(nodes[2].1.contains(&Bound("htmlFor", "status-r27")));
+    assert_eq!(nodes[2].2, ["Status for ", "subject@example.test"]);
+    assert!(nodes[7].1.contains(&Bound("id", "status-r27")));
+    assert!(nodes[7].1.contains(&Bound("defaultValue", "fulfilled")));
+    assert_eq!(nodes[7].2, ["option"; 4]);
+    for ((_, attrs, _), (value, label)) in nodes[3..7].iter().zip([
+        ("received", "Received"),
+        ("in_progress", "In progress"),
+        ("fulfilled", "Fulfilled"),
+        ("rejected", "Rejected"),
+    ]) {
+        assert_eq!(
+            *attrs,
+            [
+                Text("key", value),
+                Text("value", value),
+                Text("children", label)
+            ]
+        );
+    }
+}
+
+#[test]
+fn field_errors_stop_before_any_later_control() {
+    for (intake, steps) in [(true, 17), (false, 8)] {
+        for stop in 0..=steps {
+            let mut visits = 0;
+            let mut draw = |_: &'static str, _: &[Prop<usize>], _: Vec<usize>| {
+                let current = visits;
+                visits += 1;
+                if current == stop {
+                    Err(current)
+                } else {
+                    Ok(current)
+                }
+            };
+            let result = if intake {
+                fields::intake(1, 2, 3, &mut draw)
+            } else {
+                fields::update(1, 2, 3, [4, 5], &mut draw)
+            };
+            assert_eq!(visits, (stop + 1).min(steps));
+            assert_eq!(result.err(), (stop < steps).then_some(stop));
+        }
+    }
+}

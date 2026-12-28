@@ -230,6 +230,70 @@ describe('RequestsTable', () => {
     expect(screen.queryByText(/Overdue/)).not.toBeInTheDocument();
   });
 
+  it('keeps form choices in order and includes only the selected update fields', () => {
+    const id = 'id:μ/42';
+    const subjectEmail = 'forms+one@example.test';
+    const request = makeRequest({ id, subjectEmail, status: 'rejected' });
+    render(
+      <RequestsTable
+        requests={[request]}
+        nowMs={NOW_MS}
+        prefill={{ subjectEmail, type: 'rectification' }}
+      />
+    );
+    const type = screen.getByLabelText<HTMLSelectElement>('Type');
+    const status = screen.getByLabelText<HTMLSelectElement>(`Status for ${subjectEmail}`);
+    expect(Array.from(type.options, (option) => [option.value, option.text])).toEqual([
+      ['access', 'Access'],
+      ['erasure', 'Erasure'],
+      ['rectification', 'Rectification'],
+      ['objection', 'Objection'],
+    ]);
+    expect(Array.from(status.options, (option) => [option.value, option.text])).toEqual([
+      ['received', 'Received'],
+      ['in_progress', 'In progress'],
+      ['fulfilled', 'Fulfilled'],
+      ['rejected', 'Rejected'],
+    ]);
+    expect(screen.getByLabelText('Subject email')).toBeRequired();
+    expect(status).toHaveValue('rejected');
+    expect(type).toHaveValue('rectification');
+    fireEvent.change(status, { target: { value: 'received' } });
+    expect(status.form).not.toBe(type.form);
+    expect(Array.from(new FormData(status.form ?? undefined).entries())).toEqual([
+      ['id', id],
+      ['expectedStatus', 'rejected'],
+      ['status', 'received'],
+    ]);
+    expect(Array.from(new FormData(type.form ?? undefined).entries())).toEqual([
+      ['subjectEmail', subjectEmail],
+      ['type', 'rectification'],
+      ['receivedOn', ''],
+      ['notes', ''],
+    ]);
+  });
+
+  it('keeps an update pending on its own row while a second request stays editable', async () => {
+    const saved = Promise.withResolvers<{ ok: true }>();
+    mockUpdate.mockReturnValueOnce(saved.promise);
+    const second = makeRequest({ id: 'r-2', subjectEmail: 'other@example.test' });
+    render(<RequestsTable requests={[makeRequest(), second]} nowMs={NOW_MS} />);
+    const [first, other] = screen.getAllByRole('button', { name: 'Update' });
+    fireEvent.click(first);
+    await waitFor(() => expect(first).toHaveTextContent('Saving...'));
+    expect(first).toBeDisabled();
+    expect(other).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Log request' })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Status for other@example.test'), {
+      target: { value: 'in_progress' },
+    });
+    saved.resolve({ ok: true });
+    await waitFor(() => expect(first).toHaveTextContent('Update'));
+    expect(first).toBeEnabled();
+    expect(screen.getByLabelText('Status for other@example.test')).toHaveValue('in_progress');
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+  });
+
   it('renders the log form fields', () => {
     render(<RequestsTable requests={[]} nowMs={NOW_MS} />);
     expect(screen.getByLabelText(/Subject email/i)).toBeInTheDocument();

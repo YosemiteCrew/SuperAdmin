@@ -137,6 +137,13 @@ type InvitationRow = NewInvitation & {
   revokedBy: string | null;
   revokedAt: Date | null;
 };
+type RequestFields = readonly [
+  React.ReactElement,
+  React.ReactElement,
+  React.ReactElement,
+  React.ReactElement,
+];
+
 type InvitationOrder = [{ createdAt: 'desc' }, { id: 'desc' }];
 type PendingInvitation = { usedAt: null; revokedAt: null; expiresAt: { gt: Date } };
 
@@ -1149,6 +1156,16 @@ interface NativeApi {
     now: number,
     describe: (type: string) => string
   ): RequestRow;
+  privacyLogFields(
+    email: string | undefined,
+    kind: RequestType | undefined,
+    maxReceivedOn: string,
+    create: typeof import('react').createElement
+  ): RequestFields;
+  privacyUpdateFields(
+    request: Pick<RequestRow, 'id' | 'status' | 'subjectEmail'>,
+    create: typeof import('react').createElement
+  ): RequestFields;
   privacyRequestTable(
     form: React.ReactElement,
     rows: readonly (Pick<RequestRow, 'id' | 'type' | 'received' | 'deadline' | 'status'> & {
@@ -2186,6 +2203,8 @@ export const {
   privacySubject,
   privacyCanErase,
   privacyRequestRow,
+  privacyLogFields,
+  privacyUpdateFields,
   privacyRequestTable,
   privacyReceivedLimit,
   privacyDeadline,

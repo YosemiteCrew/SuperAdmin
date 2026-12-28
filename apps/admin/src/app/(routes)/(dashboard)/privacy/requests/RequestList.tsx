@@ -4,11 +4,34 @@ import { createElement } from 'react';
 import Link from 'next/link';
 
 import type { DataRequestPrefill } from '@/app/features/dataRequests/prefill';
-import { DATA_REQUEST_STATUS_LABELS } from '@/app/features/dataRequests/types';
-import { privacyRequestTable } from '@/app/lib/native';
-import { LogForm, StatusControl, type RequestRow } from './RequestControls';
+import {
+  DATA_REQUEST_STATUS_LABELS,
+  type DataRequestStatus,
+  type RequestDeadline,
+} from '@/app/features/dataRequests/types';
+import { privacyLogFields, privacyRequestTable, privacyUpdateFields } from '@/app/lib/native';
+import { LogForm, StatusControl } from './RequestControls';
 
-export type { RequestRow } from './RequestControls';
+export interface RequestRow {
+  id: string;
+  subjectEmail: string;
+  type: string;
+  status: DataRequestStatus;
+  received: string;
+  deadline: RequestDeadline;
+}
+
+function statusControl(request: RequestRow) {
+  const [identity, expected, label, status] = privacyUpdateFields(request, createElement);
+  return (
+    <StatusControl key={`${request.id}:${request.status}`}>
+      {identity}
+      {expected}
+      {label}
+      {status}
+    </StatusControl>
+  );
+}
 
 export function RequestList({
   requests,
@@ -19,12 +42,22 @@ export function RequestList({
   readonly maxReceivedOn: string;
   readonly prefill?: DataRequestPrefill;
 }) {
+  const [email, kind, received, notes] = privacyLogFields(
+    prefill?.subjectEmail,
+    prefill?.type,
+    maxReceivedOn,
+    createElement
+  );
   const form = (
     <LogForm
       key={`${prefill?.subjectEmail ?? ''}:${prefill?.type ?? ''}`}
-      maxReceivedOn={maxReceivedOn}
-      prefill={prefill}
-    />
+      prefilled={Boolean(prefill?.subjectEmail)}
+    >
+      {email}
+      {kind}
+      {received}
+      {notes}
+    </LogForm>
   );
   const rows = requests.map((request) => ({
     id: request.id,
@@ -38,7 +71,7 @@ export function RequestList({
     deadline: request.deadline,
     status: request.status,
     label: DATA_REQUEST_STATUS_LABELS[request.status],
-    control: <StatusControl key={`${request.id}:${request.status}`} request={request} />,
+    control: statusControl(request),
   }));
   return privacyRequestTable(form, rows, createElement);
 }

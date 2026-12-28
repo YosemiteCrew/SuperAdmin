@@ -676,3 +676,65 @@ fn privacy_request_table<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsVal
         draw_history(cx, create, tag, props, key, children)
     })
 }
+
+use crate::privacypages::fields::{self, Prop};
+
+fn form_element<'a>(
+    cx: &mut FunctionContext<'a>,
+    create: Handle<'a, JsFunction>,
+    tag: &str,
+    props: &[Prop<Val<'a>>],
+    children: Vec<Val<'a>>,
+) -> JsResult<'a, JsValue> {
+    let attributes = cx.empty_object();
+    for &prop in props {
+        let (key, value) = match prop {
+            Prop::Bound(key, value) => (key, value),
+            Prop::Text(key, value) => (key, cx.string(value).upcast()),
+            Prop::Required => ("required", cx.boolean(true).upcast()),
+        };
+        attributes.set(cx, key, value)?;
+    }
+    let receiver = cx.undefined();
+    let mut args: Vec<Val<'a>> = vec![cx.string(tag).upcast(), attributes.upcast()];
+    args.extend(children);
+    create.call(cx, receiver, args)
+}
+
+fn field_set<'a>(cx: &mut FunctionContext<'a>, fields: [Val<'a>; 4]) -> JsResult<'a, JsArray> {
+    let result = JsArray::new(cx, fields.len());
+    for (index, field) in fields.into_iter().enumerate() {
+        result.set(cx, index as u32, field)?;
+    }
+    Ok(result)
+}
+
+#[neon::export]
+fn privacy_log_fields<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray> {
+    let email = cx.argument::<JsValue>(0)?;
+    let kind = cx.argument::<JsValue>(1)?;
+    let latest = cx.argument::<JsString>(2)?.upcast();
+    let create = cx.argument::<JsFunction>(3)?;
+    let values = fields::intake(email, kind, latest, &mut |tag, props, children| {
+        form_element(cx, create, tag, props, children)
+    })?;
+    field_set(cx, values)
+}
+
+#[neon::export]
+fn privacy_update_fields<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray> {
+    let request = cx.argument::<JsObject>(0)?;
+    let create = cx.argument::<JsFunction>(1)?;
+    let id = request.get_value(cx, "id")?;
+    let status = request.get_value(cx, "status")?;
+    let prefix = cx.string("status-");
+    let select_id = string_concat(cx)?.call(cx, prefix, [id])?;
+    let label = [
+        cx.string("Status for ").upcast(),
+        request.get_value(cx, "subjectEmail")?,
+    ];
+    let values = fields::update(id, status, select_id, label, &mut |tag, props, children| {
+        form_element(cx, create, tag, props, children)
+    })?;
+    field_set(cx, values)
+}

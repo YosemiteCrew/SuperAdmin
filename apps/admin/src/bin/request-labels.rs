@@ -2,6 +2,7 @@ mod labels;
 
 use labels::Ordered;
 use serde::Serialize;
+use superadmin::privacypages::fields::{STATUSES, TYPES};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -12,18 +13,8 @@ struct RequestLabels {
 }
 
 const LABELS: RequestLabels = RequestLabels {
-    request_types: Ordered(&[
-        ("access", "Access"),
-        ("erasure", "Erasure"),
-        ("rectification", "Rectification"),
-        ("objection", "Objection"),
-    ]),
-    data_statuses: Ordered(&[
-        ("received", "Received"),
-        ("in_progress", "In progress"),
-        ("fulfilled", "Fulfilled"),
-        ("rejected", "Rejected"),
-    ]),
+    request_types: Ordered(TYPES),
+    data_statuses: Ordered(STATUSES),
     contact_statuses: Ordered(&[
         ("new", "New"),
         ("in_progress", "In progress"),
