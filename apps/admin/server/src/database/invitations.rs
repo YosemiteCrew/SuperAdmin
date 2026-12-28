@@ -2,7 +2,7 @@ use super::time::{milliseconds, timestamp};
 use super::{Database, TIMEOUT};
 use deadpool_postgres::Client;
 use sha2::{Digest, Sha256};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 use subtle::ConstantTimeEq;
 use superadmin::invitations::{CAP, POLICY, TTL_MS};
 use tokio::time::timeout;
@@ -110,6 +110,23 @@ fn lifetime(now: i64) -> Result<(SystemTime, SystemTime), StoreError> {
     Ok((date(now)?, date(end)?))
 }
 
+struct NewLink {
+    id: String,
+    token: String,
+    start: SystemTime,
+    end: SystemTime,
+}
+
+fn new_link(now: Option<i64>) -> Result<NewLink, StoreError> {
+    let (start, end) = lifetime(now.ok_or(InvalidRecord)?)?;
+    Ok(NewLink {
+        id: Uuid::new_v4().to_string(),
+        token: Uuid::new_v4().to_string(),
+        start,
+        end,
+    })
+}
+
 fn event_times(
     mut clock: impl FnMut() -> Option<i64>,
 ) -> Result<(SystemTime, SystemTime), StoreError> {
@@ -117,15 +134,22 @@ fn event_times(
     Ok((sample()?, sample()?))
 }
 
-fn limit() -> Result<i64, StoreError> {
-    i64::try_from(CAP).map_err(|_| InvalidRecord)
-}
+const LIMIT: i64 = {
+    assert!(CAP <= i64::MAX as usize);
+    CAP as i64
+};
 
-async fn connect(db: &Database) -> Result<Client, StoreError> {
-    timeout(TIMEOUT, db.0.get())
+async fn write_within<C, E, T>(
+    budget: Duration,
+    acquire: impl Future<Output = Result<C, E>>,
+    operation: impl AsyncFnOnce(C) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    let Ok(Ok(client)) = timeout(budget, acquire).await else {
+        return Err(Unavailable);
+    };
+    timeout(budget, operation(client))
         .await
-        .map_err(|_| Unavailable)?
-        .map_err(|_| Unavailable)
+        .unwrap_or(Err(Unconfirmed))
 }
 
 async fn copy_rows(client: &mut Client, rows: Vec<Invitation>) -> Result<(), StoreError> {
@@ -158,7 +182,9 @@ async fn copy_rows(client: &mut Client, rows: Vec<Invitation>) -> Result<(), Sto
     tx.commit().await.map_err(|_| Unconfirmed)
 }
 
-pub struct Store<'a>(&'a Database);
+pub struct Store<'a> {
+    db: &'a Database,
+}
 
 impl Database {
     pub async fn invitations<F>(
@@ -176,19 +202,17 @@ impl Database {
             .is_empty()
         {
             let rows = legacy(POLICY.store_id, POLICY.key).await?;
-            let mut client = connect(self).await?;
-            timeout(TIMEOUT, async {
+            write_within(TIMEOUT, self.0.get(), async |mut client| {
                 copy_rows(&mut client, rows).await?;
                 client
                     .execute(MARK, &[&marker])
                     .await
-                    .map_err(|_| Unconfirmed)?;
-                Ok::<(), StoreError>(())
+                    .map(|_| ())
+                    .map_err(|_| Unconfirmed)
             })
-            .await
-            .map_err(|_| Unconfirmed)??;
+            .await?;
         }
-        Ok(Store(self))
+        Ok(Store { db: self })
     }
 }
 
@@ -202,8 +226,8 @@ fn changed(count: u64) -> Result<bool, StoreError> {
 
 impl Store<'_> {
     pub async fn recent(&self) -> Result<Vec<Invitation>, StoreError> {
-        self.0
-            .query_with(RECENT, &[&limit()?])
+        self.db
+            .query_with(RECENT, &[&LIMIT])
             .await
             .map_err(|_| Unavailable)?
             .into_iter()
@@ -213,7 +237,7 @@ impl Store<'_> {
 
     pub async fn find(&self, candidate: &str) -> Result<Option<Invitation>, StoreError> {
         let expected = Sha256::digest(candidate.as_bytes());
-        let rows = self.0.query(ALL).await.map_err(|_| Unavailable)?;
+        let rows = self.db.query(ALL).await.map_err(|_| Unavailable)?;
         for row in rows {
             let stored: &str = row.try_get("token").map_err(|_| InvalidRecord)?;
             if bool::from(expected.ct_eq(&Sha256::digest(stored.as_bytes()))) {
@@ -229,39 +253,37 @@ impl Store<'_> {
         created_by: &str,
         created_by_email: &str,
     ) -> Result<Invitation, StoreError> {
-        let mut client = connect(self.0).await?;
-        timeout(TIMEOUT, async {
+        write_within(TIMEOUT, self.db.0.get(), async |mut client| {
             let tx = client.transaction().await.map_err(|_| Unavailable)?;
             tx.query_one(LOCK, &[&i64::from(POLICY.lock_id)])
                 .await
                 .map_err(|_| Unavailable)?;
-            let (start, end) = lifetime(super::time::now().ok_or(InvalidRecord)?)?;
-            let id = Uuid::new_v4().to_string();
-            let token = Uuid::new_v4().to_string();
+            let link = new_link(super::time::now())?;
             let row = tx
                 .query_one(
                     CREATE,
                     &[
-                        &id,
-                        &token,
+                        &link.id,
+                        &link.token,
                         &email,
                         &created_by,
                         &created_by_email,
-                        &start,
-                        &end,
+                        &link.start,
+                        &link.end,
                     ],
                 )
                 .await
                 .map_err(|_| Unavailable)?;
             let invitation = Invitation::try_from(row)?;
-            tx.execute(PRUNE, &[&limit()?])
+            tx.execute(PRUNE, &[&LIMIT])
                 .await
                 .map_err(|_| Unavailable)?;
-            tx.commit().await.map_err(|_| Unconfirmed)?;
-            Ok(invitation)
+            tx.commit()
+                .await
+                .map(|()| invitation)
+                .map_err(|_| Unconfirmed)
         })
         .await
-        .map_err(|_| Unconfirmed)?
     }
 
     async fn change(
@@ -269,12 +291,11 @@ impl Store<'_> {
         sql: &'static str,
         values: &[&(dyn ToSql + Sync)],
     ) -> Result<bool, StoreError> {
-        let client = connect(self.0).await?;
-        let count = timeout(TIMEOUT, client.execute(sql, values))
-            .await
-            .map_err(|_| Unconfirmed)?
-            .map_err(|_| Unconfirmed)?;
-        changed(count)
+        write_within(TIMEOUT, self.db.0.get(), async |client| {
+            let count = client.execute(sql, values).await.map_err(|_| Unconfirmed)?;
+            changed(count)
+        })
+        .await
     }
 
     pub async fn claim(&self, token: &str, user: &str, email: &str) -> Result<bool, StoreError> {
@@ -296,7 +317,7 @@ impl Store<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, UNIX_EPOCH};
+    use std::time::UNIX_EPOCH;
 
     #[tokio::test]
     async fn a_closed_pool_does_not_turn_invitation_failures_into_rejected_actions() {
@@ -305,7 +326,7 @@ mod tests {
             .invitations(|_, _| async { panic!("import before reading its marker") })
             .await;
         assert!(matches!(unopened, Err(Unavailable)));
-        let store = Store(&db);
+        let store = Store { db: &db };
         assert!(matches!(store.recent().await, Err(Unavailable)));
         assert!(matches!(store.find("missing").await, Err(Unavailable)));
         assert!(matches!(
@@ -322,6 +343,77 @@ mod tests {
         assert_eq!(store.revoke("missing", "author").await, Err(Unavailable));
     }
 
+    #[tokio::test]
+    async fn a_timeout_before_and_after_acquiring_the_writer_has_distinct_outcomes() {
+        use std::future::pending;
+
+        for (pool, expected) in [
+            (None, Unavailable),
+            (Some(Err(())), Unavailable),
+            (Some(Ok("writer")), Unconfirmed),
+        ] {
+            let started = std::cell::Cell::new(false);
+            let acquire = async {
+                match pool {
+                    Some(result) => result,
+                    None => pending().await,
+                }
+            };
+            let result = timeout(
+                Duration::from_secs(1),
+                write_within(Duration::ZERO, acquire, async |writer| {
+                    assert_eq!(writer, "writer");
+                    started.set(true);
+                    pending::<Result<(), StoreError>>().await
+                }),
+            )
+            .await
+            .unwrap();
+            assert_eq!(started.get(), pool == Some(Ok("writer")));
+            assert_eq!(result, Err(expected));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_completed_write_returns_its_receipt_or_the_original_failure() {
+        async fn complete(result: Result<u64, StoreError>) -> Result<u64, StoreError> {
+            write_within(
+                TIMEOUT,
+                std::future::ready(Ok::<_, ()>(result)),
+                async |outcome| outcome,
+            )
+            .await
+        }
+        assert_eq!(complete(Ok(47)).await, Ok(47));
+        assert_eq!(complete(Err(InvalidRecord)).await, Err(InvalidRecord));
+        assert_eq!(complete(Err(Unavailable)).await, Err(Unavailable));
+        assert_eq!(complete(Err(Unconfirmed)).await, Err(Unconfirmed));
+    }
+
+    #[test]
+    fn simultaneously_issued_links_have_separate_identities_and_the_same_expiry() {
+        let first = new_link(Some(-1)).unwrap();
+        let other = new_link(Some(-1)).unwrap();
+        let values = [&first.id, &first.token, &other.id, &other.token];
+        for (index, value) in values.iter().enumerate() {
+            let parsed = Uuid::parse_str(value).unwrap();
+            assert_eq!(parsed.get_version_num(), 4);
+            assert_eq!(&parsed.to_string(), *value);
+            assert!(!values[..index].contains(value));
+        }
+        assert_eq!(first.start, UNIX_EPOCH - Duration::from_millis(1));
+        assert_eq!(first.end, UNIX_EPOCH + Duration::from_millis(86_399_999));
+        assert_eq!(first.start, other.start);
+        assert_eq!(first.end, other.end);
+    }
+
+    #[test]
+    fn a_missing_or_invalid_clock_cannot_issue_a_link() {
+        for now in [None, Some(i64::MAX), Some(-8_640_000_000_000_001)] {
+            assert!(matches!(new_link(now), Err(InvalidRecord)));
+        }
+    }
+
     #[test]
     fn new_invites_expire_after_one_day_at_millisecond_precision() {
         let start = 1_786_499_099_123;
@@ -332,6 +424,23 @@ mod tests {
             expires.duration_since(created).unwrap(),
             Duration::from_secs(86_400)
         );
+    }
+
+    #[test]
+    fn both_ends_of_the_invitation_must_fit_the_calendar() {
+        let last = 8_640_000_000_000_000;
+        let day = 86_400_000;
+        for start in [-last, -day, last - day] {
+            let (issued, expires) = lifetime(start).unwrap();
+            assert_eq!(read_millis(issued), Ok(start));
+            assert_eq!(read_millis(expires), Ok(start + day));
+        }
+        assert_eq!(lifetime(last - day + 1), Err(InvalidRecord));
+        assert_eq!(lifetime(-last - 1), Err(InvalidRecord));
+        let outside = Duration::from_millis(last as u64 + 1);
+        for at in [UNIX_EPOCH - outside, UNIX_EPOCH + outside] {
+            assert_eq!(read_millis(at), Err(InvalidRecord));
+        }
     }
 
     #[test]

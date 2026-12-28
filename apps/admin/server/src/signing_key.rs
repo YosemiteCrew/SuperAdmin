@@ -218,7 +218,7 @@ impl Settings {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use openssl::{pkey::Private, sign::Signer};
     use serde_json::{Value, json};
@@ -311,6 +311,12 @@ mod tests {
         ] {
             assert_eq!(ready.authenticate_license(&db, header, 0).await, rejected());
         }
+    }
+
+    pub(crate) fn directory_sample() -> (Settings, String) {
+        let (ready, key) = key_pair();
+        let header = json!({"alg":"RS256","typ":"JWT","kid":"edition"});
+        (ready, signed(&key, &header, &sample()))
     }
 
     #[tokio::test]

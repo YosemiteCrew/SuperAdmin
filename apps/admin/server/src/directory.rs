@@ -88,14 +88,12 @@ fn listing(body: &Value, domain: &str) -> Result<Option<Listing>, Failure> {
             .collect()
     };
     let expected = domain.to_lowercase();
-    directory::listing(
+    let Ok(result) = directory::listing::<_, std::convert::Infallible>(
         &mut (),
         field("orgName"),
         field("handle"),
         field("actorUri"),
-        |_, units| {
-            Ok::<_, Failure>(String::from_utf16(units).is_ok_and(|s| s.to_lowercase() == expected))
-        },
+        |_, units| Ok(String::from_utf16(units).is_ok_and(|s| s.to_lowercase() == expected)),
         |_, units| {
             let parsed = String::from_utf16(units)
                 .ok()
@@ -107,8 +105,8 @@ fn listing(body: &Value, domain: &str) -> Result<Option<Listing>, Failure> {
                 )
             }))
         },
-    )?
-    .map(Some)
+    );
+    result.map(Some)
 }
 
 impl Settings {
@@ -125,7 +123,10 @@ impl Settings {
             .map_err(|_| DirectoryUnavailable)?
         {
             LicenseAccess::Denied { status, error } => failure(Failure(status, error)),
-            LicenseAccess::Active { .. } => Ok(db.clinic_directory(clock()).await?.into_response()),
+            LicenseAccess::Active { .. } => db
+                .clinic_directory(clock())
+                .await
+                .map(IntoResponse::into_response),
         }
     }
 
@@ -154,12 +155,12 @@ impl Settings {
         if body.is_null() {
             return Err(DirectoryUnavailable);
         }
-        let result = match listing(&body, &domain) {
+        match listing(&body, &domain) {
             Err(error) => return failure(error),
-            Ok(None) => db.hide_clinic(&org).await?,
-            Ok(Some(entry)) => db.publish_clinic(&org, &domain, entry, create_id).await?,
-        };
-        Ok(result.into_response())
+            Ok(None) => db.hide_clinic(&org).await,
+            Ok(Some(entry)) => db.publish_clinic(&org, &domain, entry, create_id).await,
+        }
+        .map(IntoResponse::into_response)
     }
 }
 
@@ -188,24 +189,86 @@ mod tests {
         assert_eq!(&body[..], br#"{"error":"AP signing not configured"}"#);
 
         let settings = settings.with_signing_key("invalid", None);
+        let response = blocked_update(&settings, &db, "Bearer a.b.c", 0)
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let body = to_bytes(response.into_body(), 256).await.unwrap();
+        assert_eq!(&body[..], br#"{"error":"Unauthorized"}"#);
+    }
+
+    async fn blocked_update(settings: &Settings, db: &Database, value: &str, now: i64) -> Reply {
         let consumed = std::cell::Cell::new(false);
         let response = settings
             .update_clinic(
-                &db,
-                Some("Bearer a.b.c"),
-                0,
+                db,
+                Some(value),
+                now,
                 async || {
                     consumed.set(true);
                     None
                 },
                 || panic!("unexpected identifier"),
             )
-            .await
-            .unwrap();
+            .await;
         assert!(!consumed.get());
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-        let body = to_bytes(response.into_body(), 256).await.unwrap();
+        response
+    }
+
+    #[tokio::test]
+    async fn a_failed_record_read_stops_both_directory_operations() {
+        let db = Database::closed_pool();
+        let (settings, value) = crate::signing_key::tests::directory_sample();
+        let reads = std::cell::Cell::new(0);
+        let read = settings
+            .read_clinics(&db, Some(&value), || {
+                reads.set(reads.get() + 1);
+                UNIX_EPOCH + Duration::from_millis(3999)
+            })
+            .await;
+        assert!(read.is_err());
+        assert_eq!(reads.get(), 1);
+        assert!(blocked_update(&settings, &db, &value, 3999).await.is_err());
+        let expired = blocked_update(&settings, &db, &value, 4000).await.unwrap();
+        assert_eq!(expired.status(), StatusCode::UNAUTHORIZED);
+        let body = to_bytes(expired.into_body(), 256).await.unwrap();
         assert_eq!(&body[..], br#"{"error":"Unauthorized"}"#);
+    }
+
+    #[tokio::test]
+    async fn directory_errors_preserve_the_status_and_message_without_caching() {
+        for status in [400, 401, 403, 503] {
+            let response = failure(Failure(status, "No listing for \"北\"")).unwrap();
+            assert_eq!(response.status().as_u16(), status);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+            assert!(!response.headers().contains_key(header::CACHE_CONTROL));
+            let body = to_bytes(response.into_body(), 128).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                json!({"error":"No listing for \"北\""})
+            );
+        }
+        for status in [0, 99, 1000, u16::MAX] {
+            assert!(failure(Failure(status, "invalid response")).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_invalid_clock_cannot_turn_into_a_directory_response() {
+        let settings = Settings::new("test".into(), None, false, false, None);
+        let db = Database::closed_pool();
+        let beyond = Duration::from_millis(8_640_000_000_000_001);
+        for at in [UNIX_EPOCH - beyond, UNIX_EPOCH + beyond] {
+            let reads = std::cell::Cell::new(0);
+            let result = settings
+                .read_clinics(&db, None, || {
+                    reads.set(reads.get() + 1);
+                    at
+                })
+                .await;
+            assert!(result.is_err());
+            assert_eq!(reads.get(), 1);
+        }
     }
 
     #[test]

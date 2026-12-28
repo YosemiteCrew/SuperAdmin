@@ -7,7 +7,7 @@ use superadmin::{
     orgnotes::{LIMITS, legacy_prefix},
     trim,
 };
-use tokio_postgres::Row;
+use tokio_postgres::{Row, types::ToSql};
 use uuid::Uuid;
 
 const IMPORTED: &str = r#"
@@ -115,47 +115,66 @@ pub struct Notes<'a> {
     org: &'a str,
 }
 
+async fn prior_notes(
+    org: &str,
+    existing: bool,
+    load: impl AsyncFnOnce(String) -> Result<Value, NoteError>,
+) -> Result<Option<Value>, NoteError> {
+    match legacy_prefix(existing) {
+        Some(prefix) => load(format!("{prefix}{org}")).await.map(Some),
+        None => Ok(None),
+    }
+}
+
 impl<'a> Notes<'a> {
+    async fn exists(&self, sql: &'static str) -> Result<bool, NoteError> {
+        self.db
+            .query_with(sql, &[&self.org])
+            .await
+            .map(|rows| !rows.is_empty())
+            .map_err(|_| Unavailable)
+    }
+
+    async fn change(
+        &self,
+        sql: &'static str,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> Result<Vec<Row>, NoteError> {
+        self.db
+            .query_with(sql, params)
+            .await
+            .map_err(|_| Unconfirmed)
+    }
+
     pub async fn open(
         db: &'a Database,
         org: &'a str,
         load: impl AsyncFnOnce(String) -> Result<Value, NoteError>,
     ) -> Result<Self, NoteError> {
         let notes = Self { db, org };
-        if !db
-            .query_with(IMPORTED, &[&org])
-            .await
-            .map_err(|_| Unavailable)?
-            .is_empty()
-        {
+        if notes.exists(IMPORTED).await? {
             return Ok(notes);
         }
-        let existing = db
-            .query_with(PRESENT, &[&org])
-            .await
-            .map_err(|_| Unavailable)?;
-        if let Some(prefix) = legacy_prefix(!existing.is_empty()) {
-            let legacy = load(format!("{prefix}{org}")).await?;
+        let existing = notes.exists(PRESENT).await?;
+        if let Some(legacy) = prior_notes(org, existing, load).await? {
             let rows = legacy_batch(&legacy)?;
             if !rows.ids.is_empty() {
-                db.query_with(
-                    COPY,
-                    &[
-                        &org,
-                        &rows.ids,
-                        &rows.actors,
-                        &rows.emails,
-                        &rows.contents,
-                        &rows.dates,
-                    ],
-                )
-                .await
-                .map_err(|_| Unconfirmed)?;
+                notes
+                    .change(
+                        COPY,
+                        &[
+                            &org,
+                            &rows.ids,
+                            &rows.actors,
+                            &rows.emails,
+                            &rows.contents,
+                            &rows.dates,
+                        ],
+                    )
+                    .await?;
             }
         }
-        db.query_with(MARK, &[&org])
-            .await
-            .map_err(|_| Unconfirmed)?;
+        notes.change(MARK, &[&org]).await?;
         Ok(notes)
     }
 
@@ -172,26 +191,19 @@ impl<'a> Notes<'a> {
     pub async fn add(&self, actor: &str, email: &str, content: &str) -> Result<(), NoteError> {
         let id = Uuid::new_v4().to_string();
         let at = super::time::current_timestamp().ok_or(InvalidRecord)?;
-        self.db
-            .query_with(
-                APPEND,
-                &[&self.org, &id, &actor, &email, &trim(content), &at],
-            )
-            .await
-            .map_err(|_| Unconfirmed)?;
+        self.change(
+            APPEND,
+            &[&self.org, &id, &actor, &email, &trim(content), &at],
+        )
+        .await?;
         let stale = self
-            .db
-            .query_with(STALE, &[&self.org, &LIMITS.history])
-            .await
-            .map_err(|_| Unconfirmed)?
+            .change(STALE, &[&self.org, &LIMITS.history])
+            .await?
             .into_iter()
             .map(|row| row.try_get::<_, String>("id").map_err(|_| Unconfirmed))
             .collect::<Result<Vec<_>, _>>()?;
         if !stale.is_empty() {
-            self.db
-                .query_with(PRUNE, &[&self.org, &stale])
-                .await
-                .map_err(|_| Unconfirmed)?;
+            self.change(PRUNE, &[&self.org, &stale]).await?;
         }
         Ok(())
     }
@@ -220,6 +232,34 @@ mod tests {
 
     fn sample() -> Value {
         json!({"id":"x","actorId":"author","actorEmail":"author@example.invalid","content":"  原文  ","at":-1.8})
+    }
+
+    #[tokio::test]
+    async fn only_an_empty_history_can_read_prior_notes_for_the_requested_organization() {
+        let mut keys = Vec::new();
+        for existing in [true, false] {
+            let result = prior_notes("東京:North/2", existing, async |key| {
+                keys.push(key);
+                Ok(json!([sample()]))
+            })
+            .await
+            .unwrap();
+            if existing {
+                assert!(result.is_none());
+                assert!(keys.is_empty());
+            } else {
+                assert_eq!(keys, ["superadmin:org-notes:東京:North/2"]);
+                assert_eq!(result, Some(json!([sample()])));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_history_read_cannot_look_like_a_completed_empty_import() {
+        let result = prior_notes("North", false, async |_| Err(Unavailable)).await;
+        assert_eq!(result, Err(Unavailable));
+        let result = prior_notes("North", false, async |_| Ok(json!([]))).await;
+        assert_eq!(result, Ok(Some(json!([]))));
     }
 
     #[test]

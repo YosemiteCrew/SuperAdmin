@@ -162,20 +162,37 @@ impl<'a> TryFrom<&'a Row> for Binding<'a> {
     }
 }
 
+fn check_record(
+    check: Check,
+    stored: Option<&Binding<'_>>,
+    org: &str,
+    domain: &str,
+) -> Result<bool, Error> {
+    let binding = stored.ok_or(Error::Invalid)?;
+    match check {
+        Check::Unrevoked => Ok(binding.unrevoked),
+        Check::Organization => Ok(!org.is_empty() && binding.org == org),
+        Check::Domain => Ok(!domain.is_empty() && binding.domain == domain),
+        Check::Bearer | Check::Verify => Err(Error::Invalid),
+    }
+}
+
 fn compare_binding(
     stored: Option<Binding<'_>>,
     org: &str,
     domain: &str,
 ) -> Result<Decision, Error> {
     authorize(stored.is_some(), |check| {
-        let binding = stored.as_ref().ok_or(Error::Invalid)?;
-        match check {
-            Check::Unrevoked => Ok(binding.unrevoked),
-            Check::Organization => Ok(!org.is_empty() && binding.org == org),
-            Check::Domain => Ok(!domain.is_empty() && binding.domain == domain),
-            _ => Err(Error::Invalid),
-        }
+        check_record(check, stored.as_ref(), org, domain)
     })
+}
+
+fn single<T>(rows: &[T], ambiguous: Error) -> Result<Option<&T>, Error> {
+    match rows {
+        [] => Ok(None),
+        [row] => Ok(Some(row)),
+        _ => Err(ambiguous),
+    }
 }
 
 impl Database {
@@ -192,11 +209,10 @@ impl Database {
             .query_with(BINDING, &[&id])
             .await
             .map_err(|_| Error::Unavailable)?;
-        let stored = match rows.as_slice() {
-            [] => None,
-            [row] => Some(Binding::try_from(row).map_err(|_| Error::Unavailable)?),
-            _ => return Err(Error::Unavailable),
-        };
+        let stored = single(&rows, Error::Unavailable)?
+            .map(Binding::try_from)
+            .transpose()
+            .map_err(|_| Error::Unavailable)?;
         compare_binding(stored, org, domain)
     }
 
@@ -227,10 +243,7 @@ impl Database {
             )
             .await
             .map_err(|_| Error::Unconfirmed)?;
-        let saved_id = match saved.as_slice() {
-            [row] => row.try_get("id").ok(),
-            _ => None,
-        };
+        let saved_id = single(&saved, Error::Unconfirmed)?.and_then(|row| row.try_get("id").ok());
         issue.confirmation(saved_id)
     }
 
@@ -248,11 +261,9 @@ impl Database {
             .query_with(REVOKE, &[&at, &caller, &active.id])
             .await
             .map_err(|_| Error::Unconfirmed)?;
-        match result.as_slice() {
-            [] => Ok(None),
-            [row] => revoked(active.id, row).map(Some).ok_or(Error::Unconfirmed),
-            _ => Err(Error::Unconfirmed),
-        }
+        single(&result, Error::Unconfirmed)?
+            .map(|row| revoked(active.id, row).ok_or(Error::Unconfirmed))
+            .transpose()
     }
 }
 
@@ -260,6 +271,16 @@ impl Database {
 mod tests {
     use super::*;
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn ambiguous_records_never_select_a_license_or_confirm_a_change() {
+        assert_eq!(single::<&str>(&[], Error::Unavailable), Ok(None));
+        assert_eq!(single(&["north"], Error::Unconfirmed), Ok(Some(&"north")));
+        for rows in [["north", "south"], ["north", "north"]] {
+            assert_eq!(single(&rows, Error::Unavailable), Err(Error::Unavailable));
+            assert_eq!(single(&rows, Error::Unconfirmed), Err(Error::Unconfirmed));
+        }
+    }
 
     #[tokio::test]
     async fn a_closed_pool_keeps_unconfirmed_changes_distinct_from_a_missing_license() {
@@ -291,6 +312,25 @@ mod tests {
             db.compare_license_record("one", "north", "example.invalid")
                 .await,
             Err(Error::Unavailable)
+        );
+    }
+
+    #[test]
+    fn record_fields_cannot_substitute_for_verification() {
+        let binding = Binding {
+            org: "North",
+            domain: "north.invalid",
+            unrevoked: true,
+        };
+        for check in [Check::Bearer, Check::Verify] {
+            assert_eq!(
+                check_record(check, Some(&binding), binding.org, binding.domain),
+                Err(Error::Invalid)
+            );
+        }
+        assert_eq!(
+            check_record(Check::Unrevoked, None, binding.org, binding.domain),
+            Err(Error::Invalid)
         );
     }
 
