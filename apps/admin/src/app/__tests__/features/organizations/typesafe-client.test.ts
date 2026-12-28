@@ -135,6 +135,62 @@ describe('judgeOfficialSite', () => {
     expect(result).toBeNull();
   });
 
+  it('does not send a question if configuration disappears during a cache miss', async () => {
+    nextCacheMock.unstable_cache.mockImplementationOnce((read: () => Promise<unknown>) => {
+      return async () => {
+        delete process.env.TYPE_SAFE_API_KEY;
+        return read();
+      };
+    });
+
+    await expect(judgeOfficialSite('Clinic', 'https://clinic.invalid', 'text')).resolves.toBeNull();
+    expect(nextCacheMock.unstable_cache).toHaveBeenCalledTimes(1);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('aborts an unfinished judgment at the exact deadline', async () => {
+    jest.useFakeTimers();
+    try {
+      mockFetch.mockImplementation(
+        (_url: string, { signal }: RequestInit) =>
+          new Promise((_, reject) => {
+            signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+          })
+      );
+      const pending = judgeOfficialSite('Clinic', 'https://clinic.invalid', 'text');
+      await jest.advanceTimersByTimeAsync(1499);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const signal: AbortSignal = mockFetch.mock.calls[0][1].signal;
+      expect(signal.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(signal.aborted).toBe(true);
+      await expect(pending).resolves.toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('cancels the deadline when the response cannot be decoded', async () => {
+    jest.useFakeTimers();
+    try {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => {
+          throw new Error('incomplete');
+        },
+      });
+      await expect(
+        judgeOfficialSite('Clinic', 'https://clinic.invalid', 'text')
+      ).resolves.toBeNull();
+      const signal: AbortSignal = mockFetch.mock.calls[0][1].signal;
+      await jest.advanceTimersByTimeAsync(1500);
+      expect(signal.aborted).toBe(false);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('returns null on network error', async () => {
     mockFetch.mockRejectedValue(new Error('network'));
     const result = await judgeOfficialSite('Acme', 'https://network-error.com', 'Acme Veterinary');
