@@ -4,13 +4,18 @@ mod ui;
 use serde::Deserialize;
 use std::{env, io, process::ExitCode};
 
-const REQUIRED: [&str; 6] = [
+const REQUIRED: [&str; 11] = [
     "web-tests",
     "ui-analysis",
     "browser",
     "package",
     "runtime",
     "code-quality",
+    "behavior-0/4",
+    "behavior-1/4",
+    "behavior-2/4",
+    "behavior-3/4",
+    "behavior-server",
 ];
 
 #[derive(Deserialize)]
@@ -33,6 +38,8 @@ struct Job {
     artifact: Option<String>,
     staged: Option<String>,
     packaged: Option<String>,
+    expected: Option<u64>,
+    unviable: Option<u64>,
 }
 
 fn digest(value: &str, width: usize) -> bool {
@@ -70,6 +77,17 @@ impl Job {
         }
         if self.skipped != 0 {
             return Some("skipped cases");
+        }
+        match (
+            self.name.starts_with("behavior-"),
+            self.expected,
+            self.unviable,
+        ) {
+            (true, Some(total), Some(unviable))
+                if self.executed.checked_add(unviable) == Some(total) => {}
+            (true, _, _) => return Some("incomplete case totals"),
+            (false, None, None) => {}
+            (false, _, _) => return Some("unexpected case totals"),
         }
         if !self.has_artifact(revision) {
             return Some("missing or inconsistent artifact");
@@ -157,6 +175,11 @@ mod tests {
             "package",
             "runtime",
             "code-quality",
+            "behavior-0/4",
+            "behavior-1/4",
+            "behavior-2/4",
+            "behavior-3/4",
+            "behavior-server",
         ]
         .map(|name| {
             let artifact = match name {
@@ -169,6 +192,11 @@ mod tests {
             if matches!(name, "browser" | "package") {
                 job["staged"] = json!(artifact);
                 job["packaged"] = json!(artifact);
+            }
+            if name.starts_with("behavior-") {
+                job["executed"] = json!(2);
+                job["unviable"] = json!(1);
+                job["expected"] = json!(3);
             }
             job
         });
@@ -292,6 +320,72 @@ mod tests {
         assert_eq!(
             assess(&receipt, &sha).unwrap(),
             ["package - missing or inconsistent artifact"]
+        );
+    }
+
+    #[test]
+    fn one_successful_summary_cannot_replace_the_partition_results() {
+        let sha = "a".repeat(40);
+        let mut receipt = fixture();
+        receipt
+            .jobs
+            .retain(|job| !job.name.starts_with("behavior-"));
+        assert_eq!(
+            assess(&receipt, &sha).unwrap(),
+            [
+                "behavior-0/4 - missing job",
+                "behavior-1/4 - missing job",
+                "behavior-2/4 - missing job",
+                "behavior-3/4 - missing job",
+                "behavior-server - missing job",
+            ]
+        );
+    }
+
+    #[test]
+    fn behavior_must_account_for_every_expected_case() {
+        let sha = "a".repeat(40);
+        let mut receipt = fixture();
+        for job in &mut receipt.jobs {
+            match job.name.as_str() {
+                "behavior-0/4" => job.expected = None,
+                "behavior-1/4" => job.unviable = None,
+                "behavior-2/4" => job.executed += 1,
+                "behavior-3/4" => job.executed -= 1,
+                "behavior-server" => {
+                    job.executed = u64::MAX;
+                    job.unviable = Some(2);
+                    job.expected = Some(1);
+                }
+                _ => {}
+            }
+        }
+        let failures = assess(&receipt, &sha).unwrap();
+        assert_eq!(failures.len(), 5);
+        for (error, part) in failures.iter().zip(["0/4", "1/4", "2/4", "3/4", "server"]) {
+            assert_eq!(error, &format!("behavior-{part} - incomplete case totals"));
+        }
+    }
+
+    #[test]
+    fn unviable_cases_cannot_replace_execution_or_describe_other_jobs() {
+        let mut receipt = fixture();
+        receipt.jobs[0].expected = Some(1);
+        receipt.jobs[1].unviable = Some(0);
+        let server = receipt
+            .jobs
+            .iter_mut()
+            .find(|job| job.name == "behavior-server")
+            .unwrap();
+        server.executed = 0;
+        server.unviable = server.expected;
+        assert_eq!(
+            assess(&receipt, &"a".repeat(40)).unwrap(),
+            [
+                "web-tests - unexpected case totals",
+                "ui-analysis - unexpected case totals",
+                "behavior-server - no execution evidence",
+            ]
         );
     }
 }

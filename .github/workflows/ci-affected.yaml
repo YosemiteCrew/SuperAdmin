@@ -270,9 +270,10 @@ jobs:
             select(length == 1) | .[0] |
             select(.total_mutants == $expected and
               .missed == 0 and .timeout == 0 and
+              all((.caught, .unviable); type == "number" and floor == .) and
               .caught > 0 and .unviable >= 0 and .caught + .unviable == $expected) |
             "\($part) at \($sha) — \(.caught) caught, \(.unviable) unviable, \($expected) expected"
-          ' "$RUNNER_TEMP/mutants.out/outcomes.json" >> "$GITHUB_STEP_SUMMARY"
+          ' "$RUNNER_TEMP/mutants.out/outcomes.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
   ci:
     name: Lint + Type-check + Test + Build

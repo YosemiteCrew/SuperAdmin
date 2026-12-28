@@ -225,7 +225,7 @@ fn each_partition_reports_all_expected_cases() {
     };
 
     let report = CI.split_once(r#"jq -ser --argjson expected "$expected" --arg part "$PART" --arg sha "$GITHUB_SHA" '"#)
-        .unwrap().1.split_once(r#"' "$RUNNER_TEMP/mutants.out/outcomes.json" >> "$GITHUB_STEP_SUMMARY""#).unwrap().0;
+        .unwrap().1.split_once(r#"' "$RUNNER_TEMP/mutants.out/outcomes.json" | tee -a "$GITHUB_STEP_SUMMARY""#).unwrap().0;
     let check = |input: &str| {
         let mut child = Command::new("jq")
             .env_clear()
@@ -264,6 +264,11 @@ fn each_partition_reports_all_expected_cases() {
     for invalid in [
         String::new(),
         complete.repeat(2),
+        complete
+            .replace("caught\":2", "caught\":2.5")
+            .replace("unviable\":1", "unviable\":0.5"),
+        complete.replace("caught\":2", "caught\":\"2\""),
+        complete.replace("unviable\":1", "unviable\":null"),
         complete.replace("mutants\":3", "mutants\":4"),
         complete.replace("caught\":2", "caught\":1"),
         complete.replace("missed\":0", "missed\":1"),
