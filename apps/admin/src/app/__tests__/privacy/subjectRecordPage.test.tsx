@@ -386,6 +386,63 @@ describe('SubjectRecordPage', () => {
     expect(screen.queryByText(/not-for-display/)).not.toBeInTheDocument();
   });
 
+  it('keeps the original source and literal contact text with each submission', async () => {
+    const lead = dossier().lead;
+    const message = lead.requests[0];
+    collectSubjectDataMock.mockResolvedValue(
+      dossier({
+        lead: {
+          ...lead,
+          requests: [
+            { ...message, sourceUrl: 'source <one>', message: 'First\nrow' },
+            {
+              ...message,
+              id: 'second',
+              status: 'custom',
+              subject: '',
+              sourceUrl: null,
+              message: 'No <b>markup</b>',
+            },
+          ],
+        },
+      })
+    );
+    await renderPage();
+    const group = screen.getByRole('heading', { name: 'Contact submissions (2)' }).parentElement;
+    if (!group) throw new Error('Missing contact submissions');
+    const [first, second] = within(group).getAllByRole('listitem');
+    expect(first).toHaveTextContent('Closed · source <one>');
+    expect(first).toHaveTextContent(message.subject);
+    expect(first.lastElementChild?.textContent).toBe('First\nrow');
+    expect(second).not.toHaveTextContent('source <one>');
+    expect(second).toHaveTextContent('custom');
+    expect(second.querySelectorAll('p')).toHaveLength(2);
+    expect(second.lastElementChild?.textContent).toBe('No <b>markup</b>');
+    expect(second.querySelector('b')).toBeNull();
+  });
+
+  it('keeps an empty company distinct from a missing phone and a lead without submissions', async () => {
+    collectSubjectDataMock.mockResolvedValue(
+      dossier({
+        lead: {
+          ...dossier().lead,
+          company: '',
+          phone: null,
+          requests: [],
+          newsletterConsent: false,
+        },
+      })
+    );
+    await renderPage();
+    expect(screen.getByText('Company').nextElementSibling).toBeEmptyDOMElement();
+    expect(screen.getByText('Phone').nextElementSibling).toHaveTextContent('—');
+    expect(screen.getByText('Newsletter').nextElementSibling).toHaveTextContent('Not subscribed');
+    expect(screen.getByRole('heading', { name: 'Contact submissions (0)' })).toBeVisible();
+    expect(
+      screen.getByText('Nothing held: no contact-form submissions from this address.')
+    ).toBeVisible();
+  });
+
   it('has no detectable accessibility violations', async () => {
     const { container } = await renderPage();
 

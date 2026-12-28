@@ -326,3 +326,104 @@ pub fn consent_ledger<T: Copy, E>(
     }
     draw("ul", json!({"className":"space-y-4"}), None, records)
 }
+
+pub struct Submission<T> {
+    pub id: T,
+    pub summary: [T; 4],
+    pub subject: Option<T>,
+    pub message: T,
+}
+
+pub enum Submissions<T> {
+    Empty([T; 3]),
+    Entries(Vec<Submission<T>>),
+}
+
+fn submission_list<T, E>(
+    submissions: Submissions<T>,
+    draw: &mut impl FnMut(&'static str, serde_json::Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    use serde_json::json;
+    let entries = match submissions {
+        Submissions::Empty(text) => {
+            return draw(
+                "p",
+                json!({"className":"text-sm text-[color:var(--ink-muted)]"}),
+                None,
+                text.into(),
+            );
+        }
+        Submissions::Entries(entries) => entries,
+    };
+    let mut list = Vec::with_capacity(entries.len());
+    for row in entries {
+        let summary = draw(
+            "p",
+            json!({"className":"text-xs text-[color:var(--ink-muted)]"}),
+            None,
+            row.summary.into(),
+        )?;
+        let mut lines = vec![summary];
+        if let Some(subject) = row.subject {
+            lines.push(draw(
+                "p",
+                json!({"className":"text-sm font-medium text-[color:var(--ink)]"}),
+                None,
+                vec![subject],
+            )?);
+        }
+        lines.push(draw(
+            "p",
+            json!({"className":"whitespace-pre-wrap text-sm text-[color:var(--ink-muted)]"}),
+            None,
+            vec![row.message],
+        )?);
+        list.push(draw("li",json!({"className":"rounded-[11px] border border-[var(--hairline)] bg-[var(--inset)] px-3 py-2"}),Some(row.id),lines)?);
+    }
+    draw("ul", json!({"className":"space-y-3"}), None, list)
+}
+
+pub fn contact_record<T, E>(
+    fields: [(&'static str, T); 7],
+    heading: [T; 3],
+    submissions: Submissions<T>,
+    mut draw: impl FnMut(&'static str, serde_json::Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    use serde_json::json;
+    let mut pairs = Vec::with_capacity(fields.len());
+    for (name, value) in fields {
+        let label = draw(
+            "dt",
+            json!({"className":"text-xs uppercase tracking-wide text-[color:var(--ink-faint)]","children":name}),
+            None,
+            vec![],
+        )?;
+        let data = draw(
+            "dd",
+            json!({"className":"text-sm text-[color:var(--ink)]"}),
+            None,
+            vec![value],
+        )?;
+        pairs.push(draw("div", json!({}), None, vec![label, data])?);
+    }
+    let details = draw(
+        "dl",
+        json!({"className":"grid grid-cols-2 gap-3 md:grid-cols-4"}),
+        None,
+        pairs,
+    )?;
+    let title = draw(
+        "h3",
+        json!({"className":"mb-2 text-xs font-semibold uppercase tracking-wide text-[color:var(--ink-faint)]"}),
+        None,
+        heading.into(),
+    )?;
+    let list = submission_list(submissions, &mut draw)?;
+    let contacts = draw("div", json!({}), None, vec![title, list])?;
+    draw(
+        "div",
+        json!({"className":"space-y-4"}),
+        None,
+        vec![details, contacts],
+    )
+}

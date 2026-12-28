@@ -1151,6 +1151,12 @@ interface NativeApi {
   ): RequestRow;
   privacyReceivedLimit(nowMs: number): string;
   privacyDeadline(status: DataRequestStatus, now: number, dueAt: Date): RequestDeadline;
+  privacyLead(
+    lead: SubjectLead,
+    date: (iso: string) => string,
+    status: (status: string) => string,
+    create: typeof import('react').createElement
+  ): React.ReactElement;
   privacyLedger(
     records: SubjectConsentRecord[],
     date: (iso: string) => string,
@@ -2160,6 +2166,7 @@ export const {
   privacyRequestRow,
   privacyReceivedLimit,
   privacyDeadline,
+  privacyLead,
   privacyLedger,
   privacyHistory,
   privacyCurrent,

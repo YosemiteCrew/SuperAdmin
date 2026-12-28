@@ -24,7 +24,7 @@ import {
   privacyRecord,
   privacyLedger,
   privacyHistory,
-  privacyLeadFields,
+  privacyLead,
   privacySection,
   privacySectionCount,
   privacySubject,
@@ -54,59 +54,8 @@ function Empty({ what }: Readonly<{ what: string }>) {
   return <p className="text-sm text-[color:var(--ink-muted)]">Nothing held: {what}.</p>;
 }
 
-function Field({ label, value }: Readonly<{ label: string; value: string | null }>) {
-  return (
-    <div>
-      <dt className="text-xs uppercase tracking-wide text-[color:var(--ink-faint)]">{label}</dt>
-      <dd className="text-sm text-[color:var(--ink)]">{value ?? '—'}</dd>
-    </div>
-  );
-}
-
 function LeadSection({ lead }: Readonly<{ lead: SubjectLead }>) {
-  const fields = privacyLeadFields(lead, formatDate);
-  return (
-    <div className="space-y-4">
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Field {...fields[0]} />
-        <Field {...fields[1]} />
-        <Field {...fields[2]} />
-        <Field {...fields[3]} />
-        <Field {...fields[4]} />
-        <Field {...fields[5]} />
-        <Field {...fields[6]} />
-      </dl>
-
-      <div>
-        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[color:var(--ink-faint)]">
-          Contact submissions ({lead.requests.length})
-        </h3>
-        {lead.requests.length === 0 ? (
-          <Empty what="no contact-form submissions from this address" />
-        ) : (
-          <ul className="space-y-3">
-            {lead.requests.map((r) => (
-              <li
-                key={r.id}
-                className="rounded-[11px] border border-[var(--hairline)] bg-[var(--inset)] px-3 py-2"
-              >
-                <p className="text-xs text-[color:var(--ink-muted)]">
-                  {formatDate(r.createdAt)} · {describeContactRequestStatus(r.status)}
-                  {r.sourceUrl ? ` · ${r.sourceUrl}` : ''}
-                </p>
-                {r.subject && (
-                  <p className="text-sm font-medium text-[color:var(--ink)]">{r.subject}</p>
-                )}
-                <p className="whitespace-pre-wrap text-sm text-[color:var(--ink-muted)]">
-                  {r.message}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
+  return privacyLead(lead, formatDate, describeContactRequestStatus, createElement);
 }
 
 function ConsentSection({ records }: Readonly<{ records: SubjectConsentRecord[] }>) {

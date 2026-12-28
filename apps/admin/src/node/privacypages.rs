@@ -185,10 +185,11 @@ fn privacy_section<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
     super::export_row(cx, fields)
 }
 
-#[neon::export]
-fn privacy_lead_fields<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray> {
-    let lead = cx.argument::<JsObject>(0)?;
-    let format = cx.argument::<JsFunction>(1)?;
+fn lead_fields<'a>(
+    cx: &mut FunctionContext<'a>,
+    lead: Handle<'a, JsObject>,
+    format: Handle<'a, JsFunction>,
+) -> NeonResult<[(&'static str, Val<'a>); 7]> {
     let receiver = cx.undefined();
     let name = lead.get_value(cx, "name")?;
     let company = lead.get_value(cx, "company")?;
@@ -214,6 +215,14 @@ fn privacy_lead_fields<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray
         ("Consent captured", captured),
         ("Consent source", lead.get_value(cx, "consentSource")?),
     ];
+    Ok(fields)
+}
+
+#[neon::export]
+fn privacy_lead_fields<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray> {
+    let lead = cx.argument::<JsObject>(0)?;
+    let format = cx.argument::<JsFunction>(1)?;
+    let fields = lead_fields(cx, lead, format)?;
     let rows = JsArray::new(cx, fields.len());
     for (index, (label, value)) in fields.into_iter().enumerate() {
         let label = cx.string(label);
@@ -427,6 +436,12 @@ fn draw_history<'a>(
     super::views::render(cx, create, element, props, key, children)
 }
 
+fn string_concat<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsFunction> {
+    cx.global::<JsFunction>("String")?
+        .get::<JsObject, _, _>(cx, "prototype")?
+        .get::<JsFunction, _, _>(cx, "concat")
+}
+
 fn detail_suffix<'a>(
     cx: &mut FunctionContext<'a>,
     concat: Handle<'a, JsFunction>,
@@ -478,10 +493,7 @@ fn privacy_ledger<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     let source = cx.argument::<JsArray>(0)?;
     let date = cx.argument::<JsFunction>(1)?;
     let create = cx.argument::<JsFunction>(2)?;
-    let concat = cx
-        .global::<JsFunction>("String")?
-        .get::<JsObject, _, _>(cx, "prototype")?
-        .get::<JsFunction, _, _>(cx, "concat")?;
+    let concat = string_concat(cx)?;
     let mut receipts = Vec::new();
     let prefix = cx.string("Consent id ").upcast();
     let seen = cx.string(" · first seen ").upcast();
@@ -504,6 +516,75 @@ fn privacy_ledger<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     }
     let separator = cx.string(" · ").upcast();
     privacypages::consent_ledger(receipts, separator, |tag, props, key, children| {
+        draw_history(cx, create, tag, props, key, children)
+    })
+}
+
+fn contact_submissions<'a>(
+    cx: &mut FunctionContext<'a>,
+    lead: Handle<'a, JsObject>,
+    date: Handle<'a, JsFunction>,
+    status: Handle<'a, JsFunction>,
+) -> NeonResult<privacypages::Submissions<Val<'a>>> {
+    if lead.get::<JsArray, _, _>(cx, "requests")?.len(cx) == 0 {
+        return Ok(privacypages::Submissions::Empty([
+            cx.string("Nothing held: ").upcast(),
+            cx.string("no contact-form submissions from this address")
+                .upcast(),
+            cx.string(".").upcast(),
+        ]));
+    }
+    let source = lead.get::<JsArray, _, _>(cx, "requests")?;
+    let concat = string_concat(cx)?;
+    let mut entries = Vec::new();
+    let separator = cx.string(" · ").upcast();
+    for index in 0..source.len(cx) {
+        let row = source.get::<JsObject, _, _>(cx, index)?;
+        let summary = [
+            labeled_field(cx, row, "createdAt", date)?,
+            separator,
+            labeled_field(cx, row, "status", status)?,
+            detail_suffix(cx, concat, row, "sourceUrl", " · ")?,
+        ];
+        let subject = row.get_value(cx, "subject")?;
+        let subject = if truthy(cx, subject)? {
+            Some(row.get_value(cx, "subject")?)
+        } else {
+            None
+        };
+        let message = row.get_value(cx, "message")?;
+        let id = row.get_value(cx, "id")?;
+        entries.push(privacypages::Submission {
+            id,
+            summary,
+            subject,
+            message,
+        });
+    }
+    Ok(privacypages::Submissions::Entries(entries))
+}
+
+#[neon::export]
+fn privacy_lead<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let lead = cx.argument::<JsObject>(0)?;
+    let date = cx.argument::<JsFunction>(1)?;
+    let status = cx.argument::<JsFunction>(2)?;
+    let create = cx.argument::<JsFunction>(3)?;
+    let mut fields = lead_fields(cx, lead, date)?;
+    let placeholder = cx.string("—").upcast();
+    for (_, value) in &mut fields {
+        if value.is_a::<JsNull, _>(cx) || value.is_a::<JsUndefined, _>(cx) {
+            *value = placeholder;
+        }
+    }
+    let count = lead.get::<JsArray, _, _>(cx, "requests")?.len(cx);
+    let heading = [
+        cx.string("Contact submissions (").upcast(),
+        cx.number(count).upcast(),
+        cx.string(")").upcast(),
+    ];
+    let submissions = contact_submissions(cx, lead, date, status)?;
+    privacypages::contact_record(fields, heading, submissions, |tag, props, key, children| {
         draw_history(cx, create, tag, props, key, children)
     })
 }

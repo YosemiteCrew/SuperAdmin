@@ -491,3 +491,105 @@ fn an_interrupted_ledger_stops_at_the_failed_element() {
         assert_eq!(result, Err(stop));
     }
 }
+
+fn contact_fields() -> [(&'static str, &'static str); 7] {
+    [
+        ("Name", "a"),
+        ("Company", "b"),
+        ("Phone", "c"),
+        ("First seen", "d"),
+        ("Newsletter", "e"),
+        ("Consent captured", "f"),
+        ("Consent source", "g"),
+    ]
+}
+
+fn contact_messages() -> superadmin::privacypages::Submissions<&'static str> {
+    use superadmin::privacypages::{Submission, Submissions};
+    Submissions::Entries(vec![
+        Submission {
+            id: "first",
+            summary: ["day", " · ", "Closed", " · page"],
+            subject: Some("Subject"),
+            message: "first message",
+        },
+        Submission {
+            id: "second",
+            summary: ["hour", " · ", "New", ""],
+            subject: None,
+            message: "next message",
+        },
+    ])
+}
+
+#[test]
+fn the_contact_record_pairs_all_seven_fields_and_groups_each_message_with_its_source() {
+    let mut nodes = Vec::new();
+    superadmin::privacypages::contact_record(
+        contact_fields(),
+        ["Contact submissions (", "2", ")"],
+        contact_messages(),
+        |tag, props, key, children| {
+            nodes.push((tag, props, key, children));
+            Ok::<_, ()>(key.unwrap_or(tag))
+        },
+    )
+    .unwrap();
+    assert_eq!(nodes.len(), 33);
+    for ((name, value), group) in contact_fields().iter().zip(nodes[..21].as_chunks::<3>().0) {
+        assert_eq!(group[0].0, "dt");
+        assert_eq!(group[0].1["children"], *name);
+        assert_eq!(group[1].0, "dd");
+        assert_eq!(group[1].3, [*value]);
+        assert_eq!(group[2].3, ["dt", "dd"]);
+    }
+    assert_eq!(nodes[21].3, ["div"; 7]);
+    assert_eq!(nodes[22].3, ["Contact submissions (", "2", ")"]);
+    assert_eq!(nodes[23].3, ["day", " · ", "Closed", " · page"]);
+    assert_eq!(nodes[24].3, ["Subject"]);
+    assert_eq!(nodes[25].3, ["first message"]);
+    assert!(
+        nodes[25].1["className"]
+            .as_str()
+            .unwrap()
+            .contains("whitespace-pre-wrap")
+    );
+    assert_eq!(nodes[26].3, ["p", "p", "p"]);
+    assert_eq!(nodes[27].3, ["hour", " · ", "New", ""]);
+    assert_eq!(nodes[28].3, ["next message"]);
+    assert_eq!(nodes[29].3, ["p", "p"]);
+    assert_eq!(nodes[30].3, ["first", "second"]);
+    assert_eq!(nodes[31].3, ["h3", "ul"]);
+    assert_eq!(nodes[32].3, ["dl", "div"]);
+}
+
+#[test]
+fn contact_submission_failures_stop_without_replacing_a_failed_list_with_an_empty_message() {
+    use superadmin::privacypages::{Submissions, contact_record};
+    for (count, total) in [("0", 26), ("2", 33)] {
+        for stop in 0..=total {
+            let submissions = if count == "0" {
+                Submissions::Empty(["Nothing held: ", "empty", "."])
+            } else {
+                contact_messages()
+            };
+            let mut visits = 0;
+            let result = contact_record(
+                contact_fields(),
+                ["Contact submissions (", count, ")"],
+                submissions,
+                |tag, _, _, children| {
+                    let index = visits;
+                    visits += 1;
+                    if count == "0" && index == 23 {
+                        assert_eq!(tag, "p");
+                        assert_eq!(children, ["Nothing held: ", "empty", "."]);
+                    }
+                    if index == stop { Err(stop) } else { Ok(tag) }
+                },
+            );
+            assert_eq!(visits, (stop + 1).min(total));
+            assert_eq!(result, if stop < total { Err(stop) } else { Ok("div") });
+        }
+    }
+}
