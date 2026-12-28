@@ -176,3 +176,98 @@ fn a_failed_note_element_stops_before_later_elements() {
         assert_eq!(calls, step);
     }
 }
+
+fn event(id: &str, policy: Option<&str>) -> superadmin::views::ConsentRow<Value> {
+    superadmin::views::ConsentRow {
+        id: json!(id),
+        time: json!("2026-03-01T10:00:00.001Z"),
+        category: json!(format!("Category {id}")),
+        decision: json!(format!("Decision {id}")),
+        source: json!("mobile"),
+        policy: policy.map(Value::from),
+    }
+}
+
+#[test]
+fn the_consent_trail_preserves_tied_rows_and_distinguishes_empty_and_missing_policies() {
+    let events = vec![
+        event("c", Some("v3")),
+        event("a", None),
+        event("b", Some("")),
+    ];
+    let wrapper = superadmin::views::consent_trail(events, |tag, props, key, children| {
+        Ok::<_, ()>(json!({"tag":tag, "props":props, "key":key, "children":children}))
+    })
+    .unwrap();
+    assert_eq!(wrapper["tag"], "div");
+    assert_eq!(wrapper["props"]["className"], "overflow-x-auto");
+    let table = &wrapper["children"][0];
+    assert_eq!(table["tag"], "table");
+    assert_eq!(table["props"]["className"], "min-w-[760px] border-collapse");
+    let parts = table["children"].as_array().unwrap();
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0]["tag"], "thead");
+    let titles = &parts[0]["children"][0];
+    assert_eq!(titles["tag"], "tr");
+    let headers = titles["children"].as_array().unwrap();
+    assert_eq!(headers.len(), 5);
+    for (header, expected) in headers
+        .iter()
+        .zip(["When", "Category", "Decision", "Source", "Policy"])
+    {
+        assert_eq!(header["tag"], "th");
+        assert_eq!(header["props"]["children"], expected);
+    }
+    assert_eq!(parts[1]["tag"], "tbody");
+    let rows = parts[1]["children"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for (id, row) in ["c", "a", "b"].into_iter().zip(rows) {
+        assert_eq!(row["tag"], "tr");
+        assert_eq!(row["key"], id);
+        let cells = row["children"].as_array().unwrap();
+        assert_eq!(cells.len(), 5);
+        assert!(cells.iter().all(|cell| cell["tag"] == "td"));
+        assert_eq!(cells[0]["children"][0], "2026-03-01T10:00:00.001Z");
+        assert_eq!(cells[1]["children"][0], format!("Category {id}"));
+        assert_eq!(cells[2]["children"][0], format!("Decision {id}"));
+        assert_eq!(cells[3]["children"][0], "mobile");
+    }
+    assert_eq!(rows[0]["children"][4]["children"], json!(["v3"]));
+    assert_eq!(rows[1]["children"][4]["children"], json!([]));
+    assert_eq!(rows[1]["children"][4]["props"]["children"], "—");
+    assert_eq!(rows[2]["children"][4]["children"], json!([""]));
+}
+
+#[test]
+fn no_consent_decisions_render_a_single_message() {
+    let mut count = 0;
+    let message =
+        superadmin::views::consent_trail(vec![], |tag, props, key, children: Vec<Value>| {
+            count += 1;
+            assert_eq!(tag, "p");
+            assert!(key.is_none() && children.is_empty());
+            Ok::<_, ()>(props)
+        })
+        .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(message["children"], "No consent events for this subject.");
+}
+
+#[test]
+fn failures_in_any_consent_column_or_container_stop_rendering() {
+    for step in 1..=16 {
+        let mut calls = 0;
+        let result = superadmin::views::consent_trail(vec![event("a", None)], |_, _, _, _| {
+            calls += 1;
+            if calls == step {
+                Err(step)
+            } else {
+                Ok(Value::Null)
+            }
+        });
+        assert_eq!(result, Err(step));
+        assert_eq!(calls, step);
+    }
+    let empty = superadmin::views::consent_trail(vec![], |_, _, _, _: Vec<Value>| Err("message"));
+    assert_eq!(empty, Err("message"));
+}

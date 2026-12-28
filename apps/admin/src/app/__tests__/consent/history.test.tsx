@@ -129,4 +129,40 @@ describe('Consent history', () => {
     const table = within(screen.getByRole('table'));
     for (const name of categories) expect(table.getByText(name)).toBeInTheDocument();
   });
+
+  it('associates the five column headings with the original decision details', async () => {
+    const recorded = entry('analytics', true, '');
+    getSubjectDetailMock.mockResolvedValueOnce({
+      subject,
+      history: [{ ...recorded, source: 'mobile' }, entry('marketing', false, null)],
+    });
+
+    await renderHistory();
+
+    const table = within(screen.getByRole('table'));
+    expect(table.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
+      'When',
+      'Category',
+      'Decision',
+      'Source',
+      'Policy',
+    ]);
+    const [, first, second] = table.getAllByRole('row');
+    const cells = within(first).getAllByRole('cell');
+    expect(cells).toHaveLength(5);
+    expect(cells[0].querySelector('time')).toHaveAttribute('dateTime', '2025-12-31T23:59:58.000Z');
+    expect(cells[0]).toHaveTextContent('Dec 31, 2025, 11:59:58 PM');
+    expect(cells.slice(1).map((cell) => cell.textContent)).toEqual([
+      'Analytics',
+      'Granted',
+      'mobile',
+      '',
+    ]);
+    expect(
+      within(second)
+        .getAllByRole('cell')
+        .slice(1)
+        .map((cell) => cell.textContent)
+    ).toEqual(['Marketing', 'Withdrawn', 'web', '—']);
+  });
 });

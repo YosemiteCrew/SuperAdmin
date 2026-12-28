@@ -71,3 +71,27 @@ fn note_history<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
         render(cx, create, component, props, key, children)
     })
 }
+
+#[neon::export]
+fn consent_trail<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let source = cx.argument::<JsArray>(0)?;
+    let create = cx.argument::<JsFunction>(1)?;
+    let mut events = Vec::new();
+    for index in 0..source.len(cx) {
+        let row = source.get::<JsObject, _, _>(cx, index)?;
+        let policy = row.get_value(cx, "policyVersion")?;
+        let missing = policy.is_a::<JsNull, _>(cx) || policy.is_a::<JsUndefined, _>(cx);
+        events.push(crate::views::ConsentRow {
+            id: row.get_value(cx, "id")?,
+            time: row.get_value(cx, "time")?,
+            category: row.get_value(cx, "category")?,
+            decision: row.get_value(cx, "decision")?,
+            source: row.get_value(cx, "source")?,
+            policy: (!missing).then_some(policy),
+        });
+    }
+    crate::views::consent_trail(events, |tag, props, key, children| {
+        let component = cx.string(tag).upcast();
+        render(cx, create, component, props, key, children)
+    })
+}

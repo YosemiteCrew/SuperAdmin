@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -7,12 +8,7 @@ import { ensureSuperTokensInit, requireSuperAdmin } from '@/app/config/backend';
 import { StateBadge } from '@/app/features/consent/StateBadge';
 import { emailInitials } from '@/app/lib/emailInitials';
 import { getSubjectDetail } from '@/app/features/consent/store';
-import {
-  consentDecision,
-  consentEventSuffix,
-  consentLayout,
-  consentNoEvents,
-} from '@/app/lib/native';
+import { consentDecision, consentEventSuffix, consentLayout, consentTrail } from '@/app/lib/native';
 import { displayLabel } from '@/app/lib/utils';
 
 export const metadata: Metadata = { title: 'Consent history' };
@@ -23,9 +19,6 @@ const CARD_HEAD =
   'border-b border-[var(--hairline)] bg-[var(--screen-2)] px-[18px] py-[11px] text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]';
 const BACK_LINK =
   'inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[color:var(--ink-muted)] transition-colors hover:text-[color:var(--ink)]';
-const TH =
-  'px-[18px] py-3 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]';
-const TD = 'px-[18px] py-3 text-[13.5px] text-[color:var(--ink-muted)]';
 const FOOTER_NOTE =
   'border-t border-[var(--hairline)] px-5 py-3 text-[12px] text-[color:var(--ink-faint)]';
 
@@ -165,51 +158,22 @@ export default async function ConsentDetailPage({
           <h2 className={CARD_HEAD}>
             Audit trail ({history.length} event{consentEventSuffix(history.length)})
           </h2>
-          {consentNoEvents(history.length) ? (
-            <p className="p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]">
-              No consent events for this subject.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-[760px] border-collapse">
-                <thead>
-                  <tr className="border-b border-[color:var(--hairline)] bg-[var(--screen-2)] text-left">
-                    <th className={TH}>When</th>
-                    <th className={TH}>Category</th>
-                    <th className={TH}>Decision</th>
-                    <th className={TH}>Source</th>
-                    <th className={TH}>Policy</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {history.map((e) => (
-                    <tr
-                      key={e.id}
-                      className="border-b border-[color:var(--hairline)] transition-colors last:border-b-0 hover:bg-[var(--surface-soft)]"
-                    >
-                      <td className={`${TD} tabular-nums`}>
-                        <time dateTime={e.createdAt.toISOString()}>
-                          {formatDate(e.createdAt.getTime())}
-                        </time>
-                      </td>
-                      <td className="px-[18px] py-3 text-[13.5px] font-semibold text-[color:var(--ink)]">
-                        {displayLabel(layout.labels, e.category)}
-                      </td>
-                      <td className="px-[18px] py-3">
-                        <StateBadge
-                          labels={layout.states}
-                          state={consentDecision(Boolean(e.granted))}
-                        />
-                      </td>
-                      <td className={`${TD} capitalize`}>{e.source}</td>
-                      <td className="px-[18px] py-3 text-[13.5px] text-[color:var(--ink-faint)]">
-                        {e.policyVersion ?? '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          {consentTrail(
+            history.map((e) => ({
+              id: e.id,
+              time: (
+                <time dateTime={e.createdAt.toISOString()}>
+                  {formatDate(e.createdAt.getTime())}
+                </time>
+              ),
+              category: displayLabel(layout.labels, e.category),
+              decision: (
+                <StateBadge labels={layout.states} state={consentDecision(Boolean(e.granted))} />
+              ),
+              source: e.source,
+              policyVersion: e.policyVersion,
+            })),
+            createElement
           )}
           <p className={FOOTER_NOTE}>
             Ordered by sequence, newest first. Sequence order is exact even within the same

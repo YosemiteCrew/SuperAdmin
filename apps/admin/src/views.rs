@@ -164,3 +164,98 @@ pub fn note_history<T, E>(
         items,
     )
 }
+
+pub struct ConsentRow<T> {
+    pub id: T,
+    pub time: T,
+    pub category: T,
+    pub decision: T,
+    pub source: T,
+    pub policy: Option<T>,
+}
+
+pub fn consent_trail<T, E>(
+    events: Vec<ConsentRow<T>>,
+    mut element: impl FnMut(&'static str, Value, Option<T>, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    if crate::consentpages::no_events(events.len() as f64) {
+        return element(
+            "p",
+            json!({
+                "className": "p-10 text-center text-[13.5px] text-[color:var(--ink-muted)]",
+                "children": "No consent events for this subject.",
+            }),
+            None,
+            vec![],
+        );
+    }
+
+    let mut titles = Vec::new();
+    for label in ["When", "Category", "Decision", "Source", "Policy"] {
+        titles.push(element(
+            "th",
+            json!({
+                "className": "px-[18px] py-3 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]",
+                "children": label,
+            }),
+            None,
+            vec![],
+        )?);
+    }
+    let heading = element(
+        "tr",
+        json!({"className":"border-b border-[color:var(--hairline)] bg-[var(--screen-2)] text-left"}),
+        None,
+        titles,
+    )?;
+    let head = element("thead", json!({}), None, vec![heading])?;
+
+    let mut rows = Vec::with_capacity(events.len());
+    for event in events {
+        let mut cells = Vec::with_capacity(5);
+        for (class, content) in [
+            (
+                "px-[18px] py-3 text-[13.5px] text-[color:var(--ink-muted)] tabular-nums",
+                Some(event.time),
+            ),
+            (
+                "px-[18px] py-3 text-[13.5px] font-semibold text-[color:var(--ink)]",
+                Some(event.category),
+            ),
+            ("px-[18px] py-3", Some(event.decision)),
+            (
+                "px-[18px] py-3 text-[13.5px] text-[color:var(--ink-muted)] capitalize",
+                Some(event.source),
+            ),
+            (
+                "px-[18px] py-3 text-[13.5px] text-[color:var(--ink-faint)]",
+                event.policy,
+            ),
+        ] {
+            let mut props = json!({"className": class});
+            if content.is_none() {
+                props["children"] = json!("—");
+            }
+            cells.push(element("td", props, None, content.into_iter().collect())?);
+        }
+        rows.push(element(
+            "tr",
+            json!({"className": "border-b border-[color:var(--hairline)] transition-colors last:border-b-0 hover:bg-[var(--surface-soft)]"}),
+            Some(event.id),
+            cells,
+        )?);
+    }
+    let body = element("tbody", json!({}), None, rows)?;
+    let table = element(
+        "table",
+        json!({"className": "min-w-[760px] border-collapse"}),
+        None,
+        vec![head, body],
+    )?;
+    element(
+        "div",
+        json!({"className": "overflow-x-auto"}),
+        None,
+        vec![table],
+    )
+}
