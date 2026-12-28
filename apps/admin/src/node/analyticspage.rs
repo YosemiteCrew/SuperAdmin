@@ -1,5 +1,6 @@
 use crate::analyticspage as page;
 use neon::prelude::*;
+use neon::types::extract::{Json, TryIntoJs};
 
 #[neon::export]
 fn analytics_query<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
@@ -203,4 +204,50 @@ fn analytics_mfa<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
         cx,
         vec![("value", value.upcast()), ("sub", sub), ("hint", hint)],
     )
+}
+
+#[neon::export]
+fn analytics_method_row<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let row = cx.argument::<JsObject>(0)?;
+    let method = row.get::<JsString, _, _>(cx, "method")?;
+    let count = row.get::<JsNumber, _, _>(cx, "count")?.value(cx) as usize;
+    let share = row.get::<JsString, _, _>(cx, "share")?.value(cx);
+    let create = cx.argument::<JsFunction>(1)?;
+    let icons = cx.argument::<JsObject>(2)?;
+    let describe = cx.argument::<JsFunction>(3)?;
+    page::method_row(&method.value(cx), count, &share, |tag, props, children| {
+        let component = match tag {
+            "Method" => {
+                let receiver = cx.undefined();
+                return describe.call(cx, receiver, [method.upcast::<JsValue>()]);
+            }
+            "Mail" | "Google" | "Phone" | "Key" => icons.get_value(cx, tag)?,
+            _ => cx.string(tag).upcast(),
+        };
+        let key = (tag == "tr").then(|| method.upcast());
+        super::views::render(cx, create, component, props, key, children)
+    })
+}
+
+#[neon::export]
+fn analytics_panels<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let (Json(chart), rows, create, star) = cx.args::<(
+        Json<page::Chart>,
+        Handle<JsValue>,
+        Handle<JsFunction>,
+        Handle<JsValue>,
+    )>()?;
+    let rows = if rows.is_a::<JsNull, _>(cx) {
+        None
+    } else {
+        Some(rows.downcast_or_throw::<JsArray, _>(cx)?.upcast())
+    };
+    page::panels(chart, rows, |tag, props, children| {
+        let component = match tag {
+            "Text" => return Json(props).try_into_js(cx).map(|v| v.upcast()),
+            "Sparkles" => star,
+            _ => cx.string(tag).upcast(),
+        };
+        super::views::render(cx, create, component, props, None, children)
+    })
 }

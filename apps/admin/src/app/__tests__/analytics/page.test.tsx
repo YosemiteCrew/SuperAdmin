@@ -30,6 +30,77 @@ function makeUser(recipeId: string) {
 describe('AnalyticsPage sign-in methods', () => {
   beforeEach(() => jest.clearAllMocks());
 
+  it('keeps daily bar widths, counts and plural peak text aligned with the two-week window', async () => {
+    const noon = new Date(2026, 1, 7, 12);
+    jest.useFakeTimers().setSystemTime(noon);
+    try {
+      const users = [0, 1, 1, 1, 2, 2].map((days, index) => ({
+        ...makeUser('emailpassword'),
+        id: String(index),
+        timeJoined: noon.getTime() - days * 86400000,
+      }));
+      getUserCountMock.mockResolvedValue(users.length);
+      getUsersNewestFirstMock.mockResolvedValue({ users });
+      render(await AnalyticsPage());
+      const list = screen.getByRole('list');
+      expect(list.parentElement).toContainElement(
+        screen.getByRole('heading', { name: 'Signups · last 14 days', level: 2 })
+      );
+      const bars = within(list).getAllByRole('listitem');
+      expect(bars).toHaveLength(14);
+      expect(
+        bars
+          .slice(-4)
+          .map((item) => [
+            item.firstElementChild?.textContent,
+            item.querySelector<HTMLElement>('[style]')?.style.width,
+            item.lastElementChild?.textContent,
+          ])
+      ).toEqual([
+        ['Feb 4', '0%', '0'],
+        ['Feb 5', '66.66666666666666%', '2'],
+        ['Feb 6', '100%', '3'],
+        ['Feb 7', '33.33333333333333%', '1'],
+      ]);
+      const peak = screen.getByRole('heading', { name: 'Peak day', level: 2 });
+      expect(peak.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+      expect(peak.nextElementSibling).toHaveTextContent(
+        'Feb 6: 3 signups, the busiest of the last 14 days.'
+      );
+      expect(peak.nextElementSibling?.querySelector('em')).toHaveTextContent(/^3 signups$/);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('preserves distinct unfamiliar method names, the scroll area and a singular peak', async () => {
+    const names = ['solo\uD800', 'solo\uD801', 'thumbs 👍'];
+    getUserCountMock.mockResolvedValue(1);
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [
+        {
+          ...makeUser(names[0]),
+          loginMethods: names.map((recipeId) => ({ recipeId, verified: false })),
+        },
+      ],
+    });
+    render(await AnalyticsPage());
+    const table = screen.getByRole('table');
+    expect(table.parentElement).toHaveClass('overflow-x-auto');
+    expect(table).toHaveClass('min-w-[360px]');
+    const rows = within(table).getAllByRole('row');
+    expect(rows).toHaveLength(3);
+    for (const [index, row] of rows.entries()) {
+      const cells = within(row).getAllByRole('cell');
+      expect(cells[0].textContent).toBe(names[index]);
+      expect(cells[0].querySelector('svg')?.parentElement).toHaveAttribute('aria-hidden', 'true');
+      expect(cells[1].textContent).toBe('1');
+      expect(cells[2].textContent).toBe('100%');
+    }
+    const peak = screen.getByRole('heading', { name: 'Peak day' });
+    expect(peak.nextElementSibling?.querySelector('em')).toHaveTextContent(/^1 signup$/);
+  });
+
   it('keeps each ratio next to its own sample and below the signup windows', async () => {
     const { getMFAStats } = await import('@/app/features/analytics');
     jest.mocked(getMFAStats).mockResolvedValueOnce({ mfaEnabled: 3, total: 4, adoptionPct: 75 });

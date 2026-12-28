@@ -210,7 +210,10 @@ const GROWTH: Style = Style {
     note: "text-[11.5px]",
 };
 
-const CARD: &str = "rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]";
+pub(crate) const CARD: &str = "rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]";
+pub(crate) const PANEL_LABEL: &str =
+    "text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]";
+pub(crate) const PANELS: &str = "grid grid-cols-1 gap-4 sm:grid-cols-[1.35fr_1fr] sm:items-start";
 const PAGE: &str = "flex flex-col gap-[22px]";
 
 impl Style {
@@ -441,7 +444,7 @@ fn panel<T, E>(
 ) -> Result<T, E> {
     let title = draw(
         "h2",
-        json!({"className":"text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]","children":label}),
+        json!({"className":PANEL_LABEL,"children":label}),
         vec![],
     )?;
     let link = draw(
@@ -482,9 +485,5 @@ pub fn recent<T, E>(
         timeline,
         &mut draw,
     )?;
-    draw(
-        "div",
-        json!({"className":"grid grid-cols-1 gap-4 sm:grid-cols-[1.35fr_1fr] sm:items-start"}),
-        vec![people, activity],
-    )
+    draw("div", json!({"className":PANELS}), vec![people, activity])
 }

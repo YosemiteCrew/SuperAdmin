@@ -1,5 +1,7 @@
 import 'server-only';
 
+import type { IconType } from 'react-icons';
+
 import type { Avatar } from '@/app/ui/components/TableAvatar';
 
 import type { SignInView } from '@/app/auth/[[...path]]/SignIn';
@@ -310,6 +312,18 @@ interface NativeApi {
     size: number,
     some: (index: number, matches: (recipe: string, verified: () => boolean) => boolean) => boolean
   ): { value: string; sub?: string };
+  analyticsMethodRow(
+    row: NonNullable<ReturnType<NativeApi['analyticsMethods']>>[number],
+    create: typeof import('react').createElement,
+    icons: Record<'Mail' | 'Google' | 'Phone' | 'Key', IconType>,
+    describe: (method: string) => string
+  ): React.ReactElement;
+  analyticsPanels(
+    chart: ReturnType<NativeApi['analyticsTrend']> & { sample: string | undefined },
+    rows: React.ReactElement[] | null,
+    create: typeof import('react').createElement,
+    star: IconType
+  ): React.ReactElement;
   analyticsMethods(groups: string[][]): { method: string; count: number; share: string }[] | null;
   analyticsTrend(
     timestamps: number[],
@@ -2027,9 +2041,11 @@ export const recipientsRequireRoles: NativeApi['recipientsRequireRoles'] =
 
 export const {
   analyticsActivity,
+  analyticsMethodRow,
   analyticsMethods,
   analyticsMfa,
   analyticsOverview,
+  analyticsPanels,
   analyticsQuery,
   analyticsTrend,
   analyticsVerification,
