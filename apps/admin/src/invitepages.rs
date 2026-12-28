@@ -245,3 +245,100 @@ pub fn register<T, E>(
         vec![header, form, section],
     )
 }
+
+fn notice<T, E>(
+    title: &str,
+    message: &str,
+    capitalize: bool,
+    draw: &mut impl FnMut(&'static str, Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let extra = if capitalize { " capitalize" } else { "" };
+    let label = draw(
+        "p",
+        json!({
+            "className":format!("font-[family-name:var(--font-serif-display)] text-[20px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]{extra}"),
+            "children":title
+        }),
+        vec![],
+    )?;
+    let message = draw(
+        "p",
+        json!({"className":LETTER_COPY,"children":message}),
+        vec![],
+    )?;
+    draw(
+        "div",
+        json!({"className":format!("{LETTER_FRAME} p-8 text-center {LETTER_CARD}")}),
+        vec![label, message],
+    )
+}
+
+const LETTER_CARD: &str = "rounded-[18px] border border-[var(--hairline)] bg-[var(--screen)] shadow-[0_1px_2px_var(--sh03),0_8px_22px_var(--sh05)]";
+const LETTER_FRAME: &str = "mx-auto mt-12 max-w-md";
+const LETTER_COPY: &str = "mt-2 text-[13.5px] text-[color:var(--ink-muted)]";
+
+pub fn letter<T, E>(
+    status: Option<Status>,
+    mut draw: impl FnMut(&'static str, Value, Vec<T>) -> Result<T, E>,
+) -> Result<T, E> {
+    let Some(status) = status else {
+        return notice(
+            "Invite not found",
+            "This link is invalid or has already been used.",
+            false,
+            &mut draw,
+        );
+    };
+    let view = presentation(status);
+    if let Some(reason) = view.closed_message {
+        return notice(&view.label.to_ascii_lowercase(), reason, true, &mut draw);
+    }
+
+    let heading = draw(
+        "h1",
+        json!({
+            "className":"font-[family-name:var(--font-serif-display)] text-[28px] font-normal leading-tight tracking-[-0.015em] text-[color:var(--ink)]",
+            "children":"You're invited"
+        }),
+        vec![],
+    )?;
+    let emphasis = json!({"className":"font-semibold text-[color:var(--ink)]"});
+    let description = vec![
+        draw("Creator", emphasis.clone(), vec![])?,
+        draw("Text", json!({"children":" "}), vec![])?,
+        draw("Text", json!({"children":"has invited"}), vec![])?,
+        draw("Text", json!({"children":" "}), vec![])?,
+        draw("Email", emphasis, vec![])?,
+        draw(
+            "Text",
+            json!({"children":" to become a Super Admin."}),
+            vec![],
+        )?,
+    ];
+    let description = draw("p", json!({"className":LETTER_COPY}), description)?;
+    let expiry = vec![
+        draw("Text", json!({"children":"This link expires "}), vec![])?,
+        draw("Expiry", json!({}), vec![])?,
+        draw("Text", json!({"children":"."}), vec![])?,
+    ];
+    let expiry = draw(
+        "p",
+        json!({"className":"mt-1 text-[12px] text-[color:var(--ink-faint)]"}),
+        expiry,
+    )?;
+    let button = draw("Accept", json!({}), vec![])?;
+    let card = draw(
+        "div",
+        json!({"className":format!("p-8 {LETTER_CARD}")}),
+        vec![heading, description, expiry, button],
+    )?;
+    let help = draw(
+        "p",
+        json!({
+            "className":"mt-4 text-center text-[12px] text-[color:var(--ink-faint)]",
+            "children":"Sign in with the invited email address. Accepting grants super-admin privileges to that account."
+        }),
+        vec![],
+    )?;
+    draw("div", json!({"className":LETTER_FRAME}), vec![card, help])
+}

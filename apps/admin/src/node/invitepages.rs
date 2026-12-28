@@ -51,3 +51,13 @@ fn invitation_register<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue
         super::views::render(cx, create, component, props, None, children)
     })
 }
+
+#[neon::export]
+fn invitation_letter<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
+    let (Json(status), create) =
+        cx.args::<(Json<Option<invitepages::Status>>, Handle<JsFunction>)>()?;
+    invitepages::letter(status, |tag, props, children| {
+        let component = cx.string(tag).upcast();
+        super::views::render(cx, create, component, props, None, children)
+    })
+}

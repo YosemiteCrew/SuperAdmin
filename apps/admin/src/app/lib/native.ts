@@ -682,6 +682,14 @@ interface NativeApi {
     recorded: (field: 'revokedAt' | 'usedAt') => boolean,
     timing: () => [number, number]
   ): InviteStatus;
+  invitationLetter(
+    status: InviteStatus | null,
+    draw: (
+      tag: 'div' | 'p' | 'h1' | 'Creator' | 'Email' | 'Text' | 'Expiry' | 'Accept',
+      props: { className?: string; children?: string },
+      ...children: React.ReactNode[]
+    ) => React.ReactNode
+  ): React.ReactElement;
   invitationEntry(
     status: InviteStatus,
     draw: (
@@ -2075,6 +2083,7 @@ export const {
   documentView,
   skipLink,
   invitationStatus,
+  invitationLetter,
   invitationEntry,
   invitationRegister,
   invitePresentation,

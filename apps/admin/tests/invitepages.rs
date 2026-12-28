@@ -238,3 +238,100 @@ fn an_interrupted_invite_render_stops_at_the_first_error() {
         }
     }
 }
+
+#[test]
+fn unavailable_links_never_ask_for_recipient_details_or_an_action() {
+    for (state, title, explanation) in [
+        (
+            None,
+            "Invite not found",
+            "This link is invalid or has already been used.",
+        ),
+        (
+            Some(Status::Used),
+            "used",
+            "This invite has already been accepted.",
+        ),
+        (
+            Some(Status::Expired),
+            "expired",
+            "This invite link has expired. Ask a super-admin to generate a new one.",
+        ),
+        (
+            Some(Status::Revoked),
+            "revoked",
+            "This invite link has been revoked.",
+        ),
+    ] {
+        let mut calls = Vec::new();
+        let card = superadmin::invitepages::letter(state, |tag, props, children| {
+            calls.push(tag);
+            render(tag, props, children)
+        })
+        .unwrap();
+        assert_eq!(calls, ["p", "p", "div"]);
+        assert_eq!(card[2][0][1]["children"], title);
+        assert!(
+            card[1]["className"]
+                .as_str()
+                .unwrap()
+                .contains("text-center")
+        );
+        assert_eq!(
+            card[2][0][1]["className"]
+                .as_str()
+                .unwrap()
+                .ends_with(" capitalize"),
+            state.is_some()
+        );
+        assert_eq!(card[2][1][1]["children"], explanation);
+    }
+}
+
+#[test]
+fn a_pending_link_places_its_action_after_the_expiry() {
+    let letter = superadmin::invitepages::letter(Some(Status::Pending), render).unwrap();
+    let content = &letter[2][0][2];
+    assert_eq!(content[0][0], "h1");
+    assert_eq!(content[0][1]["children"], "You're invited");
+    let sentence = &content[1][2];
+    assert_eq!(sentence[0][0], "Creator");
+    assert_eq!(
+        sentence[0][1]["className"],
+        "font-semibold text-[color:var(--ink)]"
+    );
+    assert_eq!(sentence[1][1]["children"], " ");
+    assert_eq!(sentence[2][1]["children"], "has invited");
+    assert_eq!(sentence[3], sentence[1]);
+    assert_eq!(sentence[4][0], "Email");
+    assert_eq!(sentence[4][1], sentence[0][1]);
+    assert_eq!(sentence[5][1]["children"], " to become a Super Admin.");
+    let expiry = &content[2][2];
+    assert_eq!(expiry[0][1]["children"], "This link expires ");
+    assert_eq!(expiry[1][0], "Expiry");
+    assert_eq!(expiry[2][1]["children"], ".");
+    assert_eq!(content[3][0], "Accept");
+    assert_eq!(
+        letter[2][1][1]["children"],
+        "Sign in with the invited email address. Accepting grants super-admin privileges to that account."
+    );
+}
+
+#[test]
+fn a_failed_invitation_stops_requesting_content() {
+    for (state, expected) in [
+        (None, 3),
+        (Some(Status::Expired), 3),
+        (Some(Status::Pending), 16),
+    ] {
+        for stop in 1..=expected + 1 {
+            let mut visits = 0;
+            let result = superadmin::invitepages::letter(state, |_, _, _: Vec<()>| {
+                visits += 1;
+                if visits == stop { Err(stop) } else { Ok(()) }
+            });
+            assert_eq!(result, if stop <= expected { Err(stop) } else { Ok(()) });
+            assert_eq!(visits, stop.min(expected));
+        }
+    }
+}

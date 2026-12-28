@@ -97,6 +97,53 @@ describe('Invitation redemption', () => {
     expectNoEffects();
   });
 
+  it.each([
+    [
+      'expired',
+      { expiresAt: new Date(now - 1) },
+      'This invite link has expired. Ask a super-admin to generate a new one.',
+    ],
+    ['used', { usedAt: new Date(now) }, 'This invite has already been accepted.'],
+    ['revoked', { revokedAt: new Date(now) }, 'This invite link has been revoked.'],
+  ] as const)(
+    'shows only the %s notice without the invitation details',
+    async (title, state, message) => {
+      read.mockResolvedValue([{ ...entry(now), ...state }]);
+      await openLink();
+      expect(screen.getByText(title)).toHaveClass('capitalize');
+      expect(screen.getByText(message)).toBeVisible();
+      expect(screen.queryByText(address)).not.toBeInTheDocument();
+      expect(screen.queryByText('creator@example.test')).not.toBeInTheDocument();
+      expect(document.querySelector('form,input,time')).toBeNull();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(update).not.toHaveBeenCalled();
+      expectNoEffects();
+    }
+  );
+
+  it('keeps the sender, recipient and deadline in order before acceptance', async () => {
+    read.mockResolvedValue([entry(now + 1)]);
+    await openLink();
+    const card = screen.getByRole('heading', { name: "You're invited" }).parentElement!;
+    expect(Array.from(card.children, (el) => el.tagName)).toEqual(['H1', 'P', 'P', 'FORM']);
+    expect(Array.from(card.querySelectorAll('strong'), (el) => el.textContent)).toEqual([
+      'creator@example.test',
+      address,
+    ]);
+    expect(card.children[1]).toHaveTextContent(
+      'creator@example.test has invited member@example.test to become a Super Admin.'
+    );
+    expect(card.children[2]).toHaveTextContent(/^This link expires .+\.$/);
+    expect(
+      screen.getByText(
+        'Sign in with the invited email address. Accepting grants super-admin privileges to that account.'
+      )
+    ).toBeVisible();
+    expect(submission().get('token')).toBe('sample');
+    expect(update).not.toHaveBeenCalled();
+    expectNoEffects();
+  });
+
   it('displays the exact deadline but accepts only a strictly later expiry', async () => {
     read.mockResolvedValue([entry(now)]);
     update.mockResolvedValue({ count: 0 });
