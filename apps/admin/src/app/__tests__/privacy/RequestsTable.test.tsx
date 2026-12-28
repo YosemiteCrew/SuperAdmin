@@ -63,6 +63,65 @@ describe('RequestsTable', () => {
     ]);
   });
 
+  it('reads only the display fields in order and leaves a closed deadline untouched', () => {
+    const seen: string[] = [];
+    const dueAt = new Date(NOW_MS);
+    const readTime = jest.spyOn(dueAt, 'getTime');
+    const request = new Proxy(makeRequest({ status: 'rejected', dueAt }), {
+      get(row, field, receiver) {
+        seen.push(String(field));
+        return Reflect.get(row, field, receiver);
+      },
+    });
+
+    const list = RequestsTable({ requests: [request], nowMs: NOW_MS });
+    expect(seen).toEqual(['status', 'id', 'subjectEmail', 'type', 'receivedAt', 'dueAt']);
+    expect(readTime).not.toHaveBeenCalled();
+    expect(list.props.requests[0]).toMatchObject({ status: 'rejected', deadline: null });
+  });
+
+  it('stops at a failed calendar display and recovers for the next subject', () => {
+    const problem = new Error('Unavailable calendar');
+    const receivedAt = new Date(NOW_MS);
+    jest.spyOn(receivedAt, 'toLocaleDateString').mockImplementationOnce(() => {
+      throw problem;
+    });
+    const first = makeRequest({ receivedAt });
+    const second = makeRequest({ id: 'later' });
+    const due = jest.spyOn(first.dueAt, 'getTime');
+    const format = jest.spyOn(second.receivedAt, 'toLocaleDateString');
+    expect(() => RequestsTable({ requests: [first, second], nowMs: NOW_MS })).toThrow(problem);
+    expect(due).not.toHaveBeenCalled();
+    expect(format).not.toHaveBeenCalled();
+    const list = RequestsTable({ requests: [second], nowMs: NOW_MS });
+    expect(list.props.requests).toHaveLength(1);
+    expect(list.props.requests[0].id).toBe('later');
+    expect(format).toHaveBeenCalledTimes(1);
+  });
+
+  it('sets the input ceiling to the next UTC day without altering the prefill', () => {
+    const prefill = { subjectEmail: 'form@example.test', type: 'access' } as const;
+    for (const [nowMs, expected] of [
+      [Date.UTC(2024, 1, 28, 23, 59, 59, 999), '2024-02-29'],
+      [Date.UTC(2024, 1, 29), '2024-03-01'],
+      [Date.UTC(2026, 11, 31), '2027-01-01'],
+      [-86_400_000.9, '1970-01-01'],
+    ] as const) {
+      const list = RequestsTable({ requests: [], nowMs, prefill });
+      expect(list.props.maxReceivedOn).toBe(expected);
+      expect(list.props.prefill).toBe(prefill);
+    }
+  });
+
+  it('reports an invalid next day only after projecting the request rows', () => {
+    const request = makeRequest();
+    const format = jest.spyOn(request.receivedAt, 'toLocaleDateString');
+    expect(() => RequestsTable({ requests: [request], nowMs: 8.64e15 })).toThrow(
+      'Invalid time value'
+    );
+    expect(format).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps screen-reader status labels inside the scrolling table on narrow screens', () => {
     render(<RequestsTable requests={[makeRequest()]} nowMs={NOW_MS} />);
 

@@ -211,9 +211,18 @@ fn privacy_consent<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
 #[neon::export]
 fn privacy_deadline<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     let value = cx.argument::<JsValue>(0)?;
-    let status = super::string(cx, value);
     let now = cx.argument::<JsNumber>(1)?.value(cx);
     let due = cx.argument::<JsValue>(2)?;
+    deadline_badge(cx, value, now, due)
+}
+
+fn deadline_badge<'a>(
+    cx: &mut FunctionContext<'a>,
+    value: Val<'a>,
+    now: f64,
+    due: Val<'a>,
+) -> JsResult<'a, JsValue> {
+    let status = super::string(cx, value);
     let badge = privacypages::deadline(status.as_deref(), now, || {
         let date = due.downcast_or_throw::<JsObject, _>(cx)?;
         let millis = date
@@ -228,4 +237,45 @@ fn privacy_deadline<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     let tone = cx.string(badge.tone);
     let row = super::export_row(cx, vec![("days", days.upcast()), ("tone", tone.upcast())])?;
     Ok(row.upcast())
+}
+
+#[neon::export]
+fn privacy_received_limit<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsString> {
+    let now = cx.argument::<JsNumber>(0)?.value(cx);
+    match crate::deadlines::latest_received_day(now) {
+        Some(day) => Ok(cx.string(day)),
+        None => cx.throw_range_error("Invalid time value"),
+    }
+}
+
+#[neon::export]
+fn privacy_request_row<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsObject> {
+    let request = cx.argument::<JsObject>(0)?;
+    let now = cx.argument::<JsNumber>(1)?.value(cx);
+    let describe = cx.argument::<JsFunction>(2)?;
+    let status = request.get_value(cx, "status")?;
+    let id = request.get_value(cx, "id")?;
+    let email = request.get_value(cx, "subjectEmail")?;
+    let kind = request.get_value(cx, "type")?;
+    let receiver = cx.undefined();
+    let label = describe.call(cx, receiver, [kind])?;
+    let date = request.get::<JsObject, _, _>(cx, "receivedAt")?;
+    let format = date.get::<JsFunction, _, _>(cx, "toLocaleDateString")?;
+    let locale = cx.string("en-US");
+    let zone = cx.string("UTC");
+    let options = super::export_row(cx, vec![("timeZone", zone.upcast())])?;
+    let received = format.call(cx, date, [locale.upcast::<JsValue>(), options.upcast()])?;
+    let due = request.get_value(cx, "dueAt")?;
+    let deadline = deadline_badge(cx, status, now, due)?;
+    super::export_row(
+        cx,
+        vec![
+            ("id", id),
+            ("subjectEmail", email),
+            ("type", label),
+            ("status", status),
+            ("received", received),
+            ("deadline", deadline),
+        ],
+    )
 }

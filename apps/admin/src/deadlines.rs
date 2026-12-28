@@ -62,6 +62,20 @@ pub fn utc_label(timestamp: f64, seconds: bool) -> String {
     }
 }
 
+pub fn latest_received_day(now_ms: f64) -> Option<String> {
+    let next = now_ms + DAY as f64;
+    if !(-(LIMIT as f64)..=LIMIT as f64).contains(&next) {
+        return None;
+    }
+    let (year, month, day) = calendar_date(next as i64);
+    // The form uses the first ten characters of the ISO date, even for expanded years.
+    Some(if (0..=9999).contains(&year) {
+        format!("{year:04}-{month:02}-{day:02}")
+    } else {
+        format!("{year:+07}-{month:02}")
+    })
+}
+
 pub fn compute_due_at_ms(received_at: f64, months: f64) -> f64 {
     if received_at.abs() > LIMIT as f64 || !received_at.is_finite() {
         return f64::NAN;

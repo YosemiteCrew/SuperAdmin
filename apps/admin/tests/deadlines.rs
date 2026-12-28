@@ -1,4 +1,6 @@
-use superadmin::deadlines::{compute_due_at_ms, partition_data_requests, utc_label};
+use superadmin::deadlines::{
+    compute_due_at_ms, latest_received_day, partition_data_requests, utc_label,
+};
 
 const DAY: f64 = 86_400_000.0;
 const LIMIT: f64 = 100_000_000.0 * DAY;
@@ -160,5 +162,38 @@ fn display_years_are_not_padded_and_dates_outside_the_range_are_invalid() {
         f64::NEG_INFINITY,
     ] {
         assert_eq!(utc_label(time, true), "Invalid Date");
+    }
+}
+
+#[test]
+fn the_latest_received_date_advances_one_utc_day_before_truncation() {
+    for (time, date) in [
+        (-DAY - 1.0, "1969-12-31"),
+        (-DAY - 0.9, "1970-01-01"),
+        (0.0, "1970-01-02"),
+        (DAY - 1.0, "1970-01-02"),
+        (1_709_164_800_000.0 - DAY, "2024-02-29"),
+        (1_709_164_800_000.0, "2024-03-01"),
+        (-62_167_219_200_000.0 - DAY, "0000-01-01"),
+        (-62_167_219_200_000.0 - DAY - 1.0, "-000001-12"),
+        (253_402_300_800_000.0 - DAY - 1.0, "9999-12-31"),
+        (253_402_300_800_000.0 - DAY, "+010000-01"),
+        (-LIMIT - DAY, "-271821-04"),
+        (LIMIT - DAY, "+275760-09"),
+    ] {
+        assert_eq!(latest_received_day(time).as_deref(), Some(date));
+    }
+}
+
+#[test]
+fn the_received_date_limit_rejects_an_invalid_next_day() {
+    for time in [
+        -LIMIT - DAY - 1.0,
+        LIMIT - DAY + 1.0,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ] {
+        assert_eq!(latest_received_day(time), None);
     }
 }

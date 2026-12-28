@@ -4,6 +4,8 @@ import type { Avatar } from '@/app/ui/components/TableAvatar';
 
 import type { SignInView } from '@/app/auth/[[...path]]/SignIn';
 import type { DirectoryHit } from '@/app/ui/overlays/CommandPalette/searchAction';
+import type { DataRequest } from '@superadmin/database';
+import type { RequestRow } from '@/app/(routes)/(dashboard)/privacy/requests/RequestList';
 import type { AdminRow } from '@/app/(routes)/(dashboard)/admins/AdminsTable';
 import type { ApiEnvironment } from '@/app/config/apiEnvironment';
 import type { MFAStats } from '@/app/features/analytics';
@@ -1121,6 +1123,12 @@ interface NativeApi {
     missing: () => never
   ): { request: T; email: string };
   privacyCanErase(type: string): boolean;
+  privacyRequestRow(
+    request: DataRequest,
+    now: number,
+    describe: (type: string) => string
+  ): RequestRow;
+  privacyReceivedLimit(nowMs: number): string;
   privacyDeadline(status: DataRequestStatus, now: number, dueAt: Date): RequestDeadline;
   privacyCurrent(id: string, currentId: string): boolean;
   privacySectionCount(
@@ -2113,6 +2121,8 @@ export const {
   privacyStat,
   privacySubject,
   privacyCanErase,
+  privacyRequestRow,
+  privacyReceivedLimit,
   privacyDeadline,
   privacyCurrent,
   privacySectionCount,
