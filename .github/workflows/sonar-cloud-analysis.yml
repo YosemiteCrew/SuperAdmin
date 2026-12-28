@@ -132,15 +132,22 @@ jobs:
           RUSTFLAGS: -Cllvm-args=-runtime-counter-relocation
         run: |
           set -eo pipefail
+          cargo build --locked --manifest-path ../Cargo.toml --target-dir ../target --bin xtask
           cargo llvm-cov show-env --sh > "$RUNNER_TEMP/server-coverage-env"
           source "$RUNNER_TEMP/server-coverage-env"
           export LLVM_PROFILE_FILE="$PWD/target/server-%p%c.profraw"
+          result=0
           cargo test --locked --lib --tests
           cargo llvm-cov report --show-missing-lines
           cargo llvm-cov report --fail-under-lines 95 --fail-under-functions 95 --fail-under-regions 95 \
-            --lcov --output-path ../coverage/server.lcov
+            --lcov --output-path ../coverage/server.lcov || result=$?
+          if (( result != 0 )); then
+            echo "Aggregate service report failed with status $result" >&2
+          fi
           find "$PWD/src" -name '*.rs' -print0 > "$RUNNER_TEMP/server-sources"
-          cargo llvm-cov report --json --summary-only | jq -se --rawfile sources "$RUNNER_TEMP/server-sources" '
+          cargo llvm-cov report --json --summary-only > "$RUNNER_TEMP/server-summary.json"
+          ../target/debug/xtask service-report "$RUNNER_TEMP/server-sources" < "$RUNNER_TEMP/server-summary.json" || result=$?
+          jq -se --rawfile sources "$RUNNER_TEMP/server-sources" '
             def complete:
               (.count | type == "number" and . > 0 and . == floor) and
               (.covered | type == "number" and . == floor) and
@@ -153,7 +160,8 @@ jobs:
               [$files[] | select(.filename == $source)] |
               length == 1 and (.[0].summary | [.lines, .functions, .regions] |
                 all(complete)))
-          '
+          ' "$RUNNER_TEMP/server-summary.json"
+          exit "$result"
 
       - name: Sonar Scan
         uses: SonarSource/sonarqube-scan-action@ba9859eae8dd6bd29e412f25ddbbef3d032000f4 # v8.2.2

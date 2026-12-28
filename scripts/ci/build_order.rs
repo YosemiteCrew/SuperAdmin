@@ -356,17 +356,21 @@ fn server_tests_use_the_same_migrations_in_isolated_builds() {
     assert!(changed < server && server < migrations && migrations < nested && nested < check);
 }
 
+const SOURCE_LIST: &str = r#"find "$PWD/src" -name '*.rs' -print0 > "$RUNNER_TEMP/server-sources""#;
+
+const SUMMARY: &str =
+    r#"cargo llvm-cov report --json --summary-only > "$RUNNER_TEMP/server-summary.json""#;
+
+const DIAGNOSTICS: &str = r#"../target/debug/xtask service-report "$RUNNER_TEMP/server-sources" < "$RUNNER_TEMP/server-summary.json" || result=$?"#;
+
+const FILE_GATE: &str = r#"jq -se --rawfile sources "$RUNNER_TEMP/server-sources" '"#;
+
 #[test]
 fn nested_service_files_need_complete_results() {
     let workflow = include_str!("../../.github/workflows/sonar-cloud-analysis.yml");
-    let (setup, report) = workflow
-        .split_once(r#"cargo llvm-cov report --json --summary-only | jq -se --rawfile sources "$RUNNER_TEMP/server-sources" '"#)
-        .unwrap();
-    assert!(
-        setup
-            .trim_end()
-            .ends_with(r#"find "$PWD/src" -name '*.rs' -print0 > "$RUNNER_TEMP/server-sources""#)
-    );
+    let (setup, report) = workflow.split_once(FILE_GATE).unwrap();
+    let setup = lines(setup);
+    assert!(setup.ends_with(&[SOURCE_LIST, SUMMARY, DIAGNOSTICS]));
     let filter = report.split_once('\'').unwrap().0;
     let cases = r#"
         def file($name):
@@ -452,7 +456,32 @@ fn service_coverage_reports_the_missing_lines_before_enforcing_all_thresholds() 
         &commands,
         r#"cargo llvm-cov report --fail-under-lines 95 --fail-under-functions 95 --fail-under-regions 95 \"#,
     );
-    let output = position(&commands, "--lcov --output-path ../coverage/server.lcov");
+    let output = position(
+        &commands,
+        "--lcov --output-path ../coverage/server.lcov || result=$?",
+    );
+    let init = position(&commands, "result=0");
+    let build = position(
+        &commands,
+        "cargo build --locked --manifest-path ../Cargo.toml --target-dir ../target --bin xtask",
+    );
+    let instrumentation = position(
+        &commands,
+        r#"cargo llvm-cov show-env --sh > "$RUNNER_TEMP/server-coverage-env""#,
+    );
+    let inputs = position(&commands, SOURCE_LIST);
+    let report = position(&commands, SUMMARY);
+    let check = position(&commands, DIAGNOSTICS);
+    let inventory = position(&commands, FILE_GATE);
+    let read = position(&commands, r#"' "$RUNNER_TEMP/server-summary.json""#);
+    assert!(fail < build && build < instrumentation && instrumentation < init && init < tests);
+    assert!(output < inputs);
+    assert_eq!(
+        (report, check, inventory),
+        (inputs + 1, inputs + 2, inputs + 3)
+    );
+    assert!(inventory < read);
+    assert_eq!(&commands[read + 1..], [r#"exit "$result""#]);
     assert!(fail < tests);
     assert_eq!(
         (summary, thresholds, output),

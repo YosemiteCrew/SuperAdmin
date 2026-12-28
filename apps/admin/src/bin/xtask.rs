@@ -1,3 +1,5 @@
+#[path = "xtask/coverage.rs"]
+mod coverage;
 #[path = "xtask/ui.rs"]
 mod ui;
 
@@ -149,9 +151,12 @@ fn run() -> Result<(), &'static str> {
     let mut args = env::args().skip(1);
     let (Some(command), Some(argument), None) = (args.next(), args.next(), args.next()) else {
         return Err(
-            "Usage: cargo xtask doctor <revision> or cargo xtask ui-report <version> with JSON on stdin",
+            "Usage: cargo xtask doctor <revision>, ui-report <version> or service-report <inventory> with JSON on stdin",
         );
     };
+    if command == "service-report" {
+        return coverage::verify(io::stdin().lock(), &argument);
+    }
     if command == "ui-report" {
         return ui::verify(io::stdin().lock(), &argument);
     }
