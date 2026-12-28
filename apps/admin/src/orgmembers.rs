@@ -66,3 +66,48 @@ pub fn avatar_dimension(size: f64, icon: bool) -> u8 {
         (false, false) => 11,
     }
 }
+
+pub struct Member<T> {
+    pub key: T,
+    pub encoded_id: String,
+    pub user_id: T,
+    pub role: T,
+    pub prefix: T,
+    pub joined: T,
+}
+
+impl<T> Member<T> {
+    pub fn render<E>(
+        self,
+        mut draw: impl FnMut(&str, serde_json::Value, Option<T>, Vec<T>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        use serde_json::json;
+        let account = draw(
+            "Link",
+            json!({
+                "href": format!("/users/{}", self.encoded_id),
+                "className": "font-mono text-sm text-ink hover:underline"
+            }),
+            None,
+            vec![self.user_id],
+        )?;
+        let role = draw(
+            "span",
+            json!({"className": "text-sm text-ink-2"}),
+            None,
+            vec![self.role],
+        )?;
+        let date = draw(
+            "span",
+            json!({"className": "text-xs text-ink-3"}),
+            None,
+            vec![self.prefix, self.joined],
+        )?;
+        draw(
+            "li",
+            json!({"className": "flex flex-col gap-1 px-5 py-3 sm:flex-row sm:items-baseline sm:justify-between"}),
+            Some(self.key),
+            vec![account, role, date],
+        )
+    }
+}

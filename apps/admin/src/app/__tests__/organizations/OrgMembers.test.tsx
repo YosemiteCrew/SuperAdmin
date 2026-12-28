@@ -71,6 +71,63 @@ describe('OrgMembers', () => {
     consoleError.mockRestore();
   });
 
+  it('retains the right account and role when two memberships change order', () => {
+    const userId = 'München / 百?#';
+    const first = { ...MEMBERS[0], userId, roleDisplay: '' };
+    const second = { ...MEMBERS[1], userId };
+    const { rerender } = render(<OrgMembers members={[first, second]} memberCount={2} />);
+    const [doctor, nurse] = screen.getAllByRole('listitem');
+    expect(doctor).not.toHaveTextContent('doctor');
+    expect(nurse).toHaveTextContent('nurse');
+    for (const link of screen.getAllByRole('link', { name: userId })) {
+      expect(link).toHaveAttribute('href', '/users/M%C3%BCnchen%20%2F%20%E7%99%BE%3F%23');
+    }
+
+    rerender(<OrgMembers members={[second, first]} memberCount={2} />);
+    const reordered = screen.getAllByRole('listitem');
+    expect(reordered[0]).toBe(nurse);
+    expect(reordered[1]).toBe(doctor);
+  });
+
+  it('leaves membership dates and roles intact when a directory read recovers', () => {
+    const { rerender } = render(<OrgMembers members={null} memberCount={2} />);
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    rerender(<OrgMembers members={[]} memberCount={2} />);
+    expect(screen.getByText(/count above disagrees/i)).toBeInTheDocument();
+    rerender(
+      <OrgMembers members={[{ ...MEMBERS[0], since: 'invalid' }, MEMBERS[1]]} memberCount={2} />
+    );
+    expect(screen.queryByText(/count above disagrees/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/couldn't load/i)).not.toBeInTheDocument();
+    const [first, second] = screen.getAllByRole('listitem');
+    expect(first).toHaveTextContent('VeterinarianMember since —');
+    expect(second).toHaveTextContent('nurseMember since ');
+    expect(second).not.toHaveTextContent('—');
+  });
+
+  it('only converts the reported count when the member list is empty', () => {
+    const valueOf = jest.fn(() => '3');
+    const props = { memberCount: 0 };
+    Object.defineProperty(props, 'memberCount', { value: { valueOf } });
+    const { rerender } = render(<OrgMembers members={null} {...props} />);
+    rerender(<OrgMembers members={MEMBERS} {...props} />);
+    expect(valueOf).not.toHaveBeenCalled();
+    rerender(<OrgMembers members={[]} {...props} />);
+    expect(valueOf).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/count above disagrees/i)).toBeInTheDocument();
+  });
+
+  it('keeps the original order of populated slots in a sparse list', () => {
+    const sparse = new Array<SuperAdminOrganizationMember>(5);
+    sparse[1] = MEMBERS[1];
+    sparse[3] = MEMBERS[0];
+    render(<OrgMembers members={sparse} memberCount={2} />);
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'user-2',
+      'user-1',
+    ]);
+  });
+
   it('names no cause for a failed read', () => {
     // The page catches every failure, so copy that explains one of them is a
     // diagnosis for the rest - and naming the missing endpoint would go stale

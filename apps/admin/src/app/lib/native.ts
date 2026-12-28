@@ -60,6 +60,7 @@ import type {
   OrganizationStatusPatch,
   SuperAdminOrganization,
   SuperAdminOrganizationDetail,
+  SuperAdminOrganizationMember,
 } from '@/app/features/organizations/types';
 import type {
   PlausibilityLevel,
@@ -607,6 +608,15 @@ interface NativeApi {
         revoke: string;
       };
   sessionExpiry(remainingMs: number): string;
+  organizationRoster(
+    members: readonly SuperAdminOrganizationMember[] | null,
+    memberCount: number,
+    create: typeof import('react').createElement,
+    link: typeof import('next/link').default,
+    format: (iso: string) => string,
+    encode: typeof encodeURIComponent,
+    concat: typeof String.prototype.concat
+  ): React.ReactElement;
   organizationMembers(
     available: boolean,
     length: number,
@@ -2293,6 +2303,7 @@ export const {
   sessionBody,
   sessionExpiry,
   organizationMembers,
+  organizationRoster,
   memberUsesCode,
   memberJoinDate,
   organizationAvatarDimension,

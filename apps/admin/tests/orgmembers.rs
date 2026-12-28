@@ -64,3 +64,60 @@ fn avatar_switches_both_dimensions_at_boundary() {
         );
     }
 }
+
+fn member() -> superadmin::orgmembers::Member<&'static str> {
+    superadmin::orgmembers::Member {
+        key: "team/one\0nurse",
+        encoded_id: "team%2Fone".into(),
+        user_id: "team/one",
+        role: "Nurse",
+        prefix: "Member since ",
+        joined: "Mar 1, 2024",
+    }
+}
+
+#[test]
+fn roster_links_the_account_and_pairs_the_role_and_join_date() {
+    let mut elements = Vec::new();
+    let result = member().render(|tag, props, key, children| {
+        let handle = ["account", "role", "date", "row"][elements.len()];
+        elements.push((tag.to_owned(), props, key, children));
+        Ok::<_, ()>(handle)
+    });
+    assert_eq!(result, Ok("row"));
+    let [link, role, date, entry] = elements.as_slice() else {
+        panic!("Expected an account, role and date in one row")
+    };
+    assert_eq!(link.0, "Link");
+    assert_eq!(link.1["href"], "/users/team%2Fone");
+    assert_eq!(link.3, ["team/one"]);
+    assert_eq!(role.0, "span");
+    assert_eq!(role.3, ["Nurse"]);
+    assert_eq!(date.0, "span");
+    assert_eq!(date.3, ["Member since ", "Mar 1, 2024"]);
+    assert_eq!(entry.0, "li");
+    assert_eq!(entry.2, Some("team/one\0nurse"));
+    assert_eq!(entry.3, ["account", "role", "date"]);
+    assert!(entry.1["className"].as_str().unwrap().contains("flex-col"));
+    for child in [link, role, date] {
+        assert_eq!(child.2, None);
+        assert!(child.1["className"].as_str().unwrap().contains("text-"));
+    }
+}
+
+#[test]
+fn a_failed_member_element_stops_the_row() {
+    for fail in 1..=4 {
+        let mut calls = 0;
+        let result = member().render(|_, _, _, _| {
+            calls += 1;
+            if calls == fail {
+                Err(fail)
+            } else {
+                Ok("element")
+            }
+        });
+        assert_eq!(result, Err(fail));
+        assert_eq!(calls, fail);
+    }
+}
