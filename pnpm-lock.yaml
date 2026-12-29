@@ -41,6 +41,8 @@ overrides:
   tldts@6: '>=7.4.24 <8'
   set-cookie-parser@<2.7.3: '>=2.7.3 <3'
   twilio>axios: '>=1.21.0 <2'
+  nodemailer@10: 11.4.1
+  '@prisma/config>deepmerge-ts': 9.0.0
 
 importers:
 
@@ -2030,7 +2032,7 @@ packages:
     resolution: {integrity: sha512-Rcg828gIRE3HOQ3pOATFjV5d/P0U9OIobxhd/IMxlfWjA4vru0eGwb0AIwFw0rmcLMVShohZYWPixVxkBHsxUA==}
     dependencies:
       c12: 3.3.4
-      deepmerge-ts: 8.0.1
+      deepmerge-ts: 9.0.0
       effect: 3.22.6
       empathic: 2.0.0
     transitivePeerDependencies:
@@ -4400,9 +4402,9 @@ packages:
     resolution: {integrity: sha512-oIPzksmTg4/MriiaYGO+okXDT7ztn/w3Eptv/+gSIdMdKsJo0u4CfYNFJPy+4SKMuCqGw2wxnA+URMg3t8a/bQ==}
     dev: true
 
-  /deepmerge-ts@8.0.1:
-    resolution: {integrity: sha512-szCXE7YLCvLKR9bFPJcvsezOShdalctSvrgN/LM/QGUEPZQajwjmsMObZ6/DuANT5lxzM/wtO8Feubwdkz8myA==}
-    engines: {node: '>=16.0.0'}
+  /deepmerge-ts@9.0.0:
+    resolution: {integrity: sha512-7BQ3Z4lRn/RnUaMYFEr8o8kwpebOwNM/LApISRI8KQSlQ+ofj7oUh0jp4gYOC1sLI/Oy3b9vgAoJ4CeabWtpWQ==}
+    engines: {node: '>=16.9.0'}
 
   /deepmerge@4.3.1:
     resolution: {integrity: sha512-3sUqbMEc77XqpdNO7FRyRog+eW3ph+GYCbj+rK+uYyRMuwsVy0rMiVtPn+QJlKFvWP/1PYpapqYn0Me2knFn+A==}
@@ -7032,8 +7034,8 @@ packages:
     resolution: {integrity: sha512-kQK9LGGFiHtrWiNhZtA7Qbw17AQz+dmsEKODRIVTXA9+e5MS/2gZEBhYJt13GrAz5/IOZKddH/0Z3TP/Zgo+yw==}
     engines: {node: '>=18'}
 
-  /nodemailer@10.6.11:
-    resolution: {integrity: sha512-Y5u2wkYQx/PmCG7UdN35eBSbp6SZV4fk59TRmgSWtqDFgoSZyOJI1tbCeCmyTUQGq/tmlS4Wl2an/reKg/g71Q==}
+  /nodemailer@11.4.1:
+    resolution: {integrity: sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg==}
     engines: {node: '>=20.0.0'}
     dev: false
 
@@ -8322,7 +8324,7 @@ packages:
       debug: 4.4.3
       jose: 6.2.5
       libphonenumber-js: 1.13.10
-      nodemailer: 10.6.11
+      nodemailer: 11.4.1
       pako: 2.2.0
       pkce-challenge: 3.1.0
       process: 0.11.10
