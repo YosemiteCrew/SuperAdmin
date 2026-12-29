@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@source not '../../target';
+@source not '../../server/target';
 
 /* Self-hosted Satoshi Variable — matches the Yosemite Crew design system
    (apps/frontend/src/app/globals.css, apps/desktop/src/pages/tokens.css).
@@ -327,6 +329,13 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   outline: none;
+}
+
+main:has(
+  [aria-labelledby='tiktok-heading'] textarea,
+  [aria-labelledby='instagram-heading'] textarea
+) {
+  scroll-padding-block: 6rem;
 }
 
 .yc-primary-button {

@@ -2,6 +2,9 @@ jest.mock('next/cache', () => ({
   revalidatePath: jest.fn(),
 }));
 
+jest.mock('supertokens-node/recipe/session', () => ({}));
+jest.mock('supertokens-node/recipe/usermetadata', () => ({}));
+
 const removeUserRoleMock = jest.fn();
 const getUsersThatHaveRoleMock = jest.fn();
 jest.mock('supertokens-node/recipe/userroles', () => ({
@@ -138,6 +141,43 @@ describe('revokeAdminAction', () => {
       expect(revalidatePath).toHaveBeenCalledWith('/users/target-1');
     }
   );
+
+  it('reads the removal result once and refreshes the list before the user', async () => {
+    const status = jest.fn().mockReturnValueOnce('OK');
+    removeUserRoleMock.mockResolvedValueOnce({
+      get status() {
+        return status();
+      },
+      didUserHaveRole: true,
+    });
+    const { revokeAdminAction } = await import('@/app/(routes)/(dashboard)/admins/actions');
+    const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };
+    const { recordAuditEvent } = jest.requireMock('@/app/features/audit/store') as {
+      recordAuditEvent: jest.Mock;
+    };
+
+    await revokeAdminAction(makeForm({ userId: 'target-1' }));
+
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(recordAuditEvent).toHaveBeenCalledTimes(1);
+    expect(recordAuditEvent.mock.invocationCallOrder[0]).toBeLessThan(
+      revalidatePath.mock.invocationCallOrder[0]
+    );
+    expect(revalidatePath.mock.calls).toEqual([['/admins'], ['/users/target-1']]);
+  });
+
+  it('leaves both views untouched if recording the removal fails', async () => {
+    const { revokeAdminAction } = await import('@/app/(routes)/(dashboard)/admins/actions');
+    const { revalidatePath } = jest.requireMock('next/cache') as { revalidatePath: jest.Mock };
+    const { recordAuditEvent } = jest.requireMock('@/app/features/audit/store') as {
+      recordAuditEvent: jest.Mock;
+    };
+    recordAuditEvent.mockRejectedValueOnce(new Error('Could not record change'));
+    await expect(revokeAdminAction(makeForm({ userId: 'target-1' }))).rejects.toThrow(
+      'Could not record change'
+    );
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
 
   it('throws when the caller is not a super admin', async () => {
     requireSuperAdminMock.mockRejectedValueOnce(new Error('NEXT_REDIRECT'));

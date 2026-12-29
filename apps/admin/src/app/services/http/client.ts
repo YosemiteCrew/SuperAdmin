@@ -1,4 +1,5 @@
 import { config } from '@/app/config';
+import { platformErrorPrefix, platformRequest } from '@/app/lib/native';
 
 type RequestConfig = {
   headers?: Record<string, string>;
@@ -11,7 +12,7 @@ type RequestConfig = {
 };
 
 async function request<T>(
-  method: string,
+  verb: Parameters<typeof platformRequest>[0],
   url: string,
   body?: unknown,
   requestConfig?: RequestConfig
@@ -20,19 +21,22 @@ async function request<T>(
   const timer = setTimeout(() => controller.abort(), config.api.timeout);
 
   try {
-    const baseUrl = requestConfig?.baseUrl ?? config.api.baseUrl;
+    const override = requestConfig?.baseUrl;
+    const plan = platformRequest(verb, override != null, body !== undefined);
+    const baseUrl = plan.useDefault ? config.api.baseUrl : override;
     const response = await fetch(`${baseUrl}${url}`, {
-      method,
+      method: plan.method,
       headers: {
-        'Content-Type': 'application/json',
+        'Content-Type': plan.contentType,
         ...requestConfig?.headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: plan.serialize ? JSON.stringify(body) : undefined,
       signal: requestConfig?.signal ?? controller.signal,
     });
 
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+    const error = platformErrorPrefix(Boolean(response.ok));
+    if (error !== undefined) {
+      throw new Error(`${error}${response.status}`);
     }
 
     const data: T = await response.json();
@@ -43,10 +47,10 @@ async function request<T>(
 }
 
 export const httpClient = {
-  get: <T>(url: string, cfg?: RequestConfig) => request<T>('GET', url, undefined, cfg),
-  post: <T>(url: string, body?: unknown, cfg?: RequestConfig) => request<T>('POST', url, body, cfg),
-  put: <T>(url: string, body?: unknown, cfg?: RequestConfig) => request<T>('PUT', url, body, cfg),
+  get: <T>(url: string, cfg?: RequestConfig) => request<T>('get', url, undefined, cfg),
+  post: <T>(url: string, body?: unknown, cfg?: RequestConfig) => request<T>('post', url, body, cfg),
+  put: <T>(url: string, body?: unknown, cfg?: RequestConfig) => request<T>('put', url, body, cfg),
   patch: <T>(url: string, body?: unknown, cfg?: RequestConfig) =>
-    request<T>('PATCH', url, body, cfg),
-  delete: <T>(url: string, cfg?: RequestConfig) => request<T>('DELETE', url, undefined, cfg),
+    request<T>('patch', url, body, cfg),
+  delete: <T>(url: string, cfg?: RequestConfig) => request<T>('delete', url, undefined, cfg),
 };

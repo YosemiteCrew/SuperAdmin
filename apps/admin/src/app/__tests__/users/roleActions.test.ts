@@ -60,6 +60,35 @@ beforeEach(() => {
     .mockResolvedValue({ status: 'OK', users: ['admin-self', 'target-1'] });
 });
 
+it.each(['grant', 'revoke'])('uses a single status reading for a role %s', async (operation) => {
+  const actions = await import('@/app/(routes)/(dashboard)/users/[id]/actions');
+  const { recordAuditEvent } = jest.requireMock('@/app/features/audit/store') as {
+    recordAuditEvent: jest.Mock;
+  };
+  const grant = operation === 'grant';
+  const provider = grant ? addRoleToUserMock : removeUserRoleMock;
+  const change = grant ? actions.grantSuperAdminAction : actions.revokeSuperAdminAction;
+  const status = jest.fn().mockReturnValueOnce('OK').mockReturnValue('UNKNOWN_ROLE_ERROR');
+  provider.mockResolvedValueOnce({
+    get status() {
+      return status();
+    },
+    didUserAlreadyHaveRole: false,
+    didUserHaveRole: true,
+  });
+
+  await change(makeForm({ userId: 'target-1' }));
+
+  expect(status).toHaveBeenCalledTimes(1);
+  expect(recordAuditEvent).toHaveBeenCalledTimes(1);
+  expect(recordAuditEvent).toHaveBeenCalledWith({
+    action: grant ? 'role.grant' : 'role.revoke',
+    actorId: 'admin-self',
+    targetId: 'target-1',
+    targetType: 'user',
+  });
+});
+
 describe('grantSuperAdminAction', () => {
   it('skips when userId is missing', async () => {
     const { grantSuperAdminAction } = await import('@/app/(routes)/(dashboard)/users/[id]/actions');
@@ -131,6 +160,18 @@ describe('revokeSuperAdminAction', () => {
       canRevokeSuperAdminRole: jest.Mock;
     };
     canRevokeSuperAdminRole.mockReset().mockResolvedValue(true);
+  });
+
+  it('stops before checking roles when the target is missing', async () => {
+    const { canRevokeSuperAdminRole } = await import('@/app/features/users/adminRoleRevocation');
+    const { revokeSuperAdminAction } =
+      await import('@/app/(routes)/(dashboard)/users/[id]/actions');
+
+    await revokeSuperAdminAction(makeForm({}));
+
+    expect(requireSuperAdminMock).toHaveBeenCalledTimes(1);
+    expect(canRevokeSuperAdminRole).not.toHaveBeenCalled();
+    expect(removeUserRoleMock).not.toHaveBeenCalled();
   });
 
   it('refuses to remove the caller’s own role (self-lockout guard)', async () => {

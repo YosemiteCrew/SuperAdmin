@@ -3,34 +3,41 @@ import { withSession } from 'supertokens-node/nextjs';
 import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 
 import { ensureSuperTokensInit, isPanelSession } from '@/app/config/backend';
+import { profileInput, profileNames, profileSession } from '@/app/lib/native';
 
 ensureSuperTokensInit();
 
 export async function POST(request: NextRequest) {
   let body: unknown;
+  let parsed = true;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    parsed = false;
   }
 
-  // Cap stored name length to bound metadata size (defense against oversized input).
-  const MAX_NAME_LEN = 100;
-  const readName = (value: unknown): string =>
-    typeof value === 'string' ? value.trim().slice(0, MAX_NAME_LEN) : '';
-  const firstName = readName((body as { firstName?: unknown })?.firstName);
-  const lastName = readName((body as { lastName?: unknown })?.lastName);
-
-  if (!firstName) {
-    return NextResponse.json({ error: 'firstName is required' }, { status: 400 });
+  const input = body as { firstName?: unknown; lastName?: unknown } | null;
+  const names = parsed ? profileNames(input?.firstName, input?.lastName) : null;
+  const plan = profileInput(parsed, names !== null);
+  if (plan.action === 'reject') {
+    return NextResponse.json(plan.body, { status: plan.status });
+  }
+  if (plan.action !== 'session' || !Array.isArray(names) || names.length !== 2) {
+    throw new Error('Invalid profile input decision');
+  }
+  const [firstName, lastName] = names;
+  if (typeof firstName !== 'string' || !firstName || typeof lastName !== 'string') {
+    throw new Error('Invalid profile names');
   }
 
   return withSession(request, async (error, session) => {
-    if (error) {
-      return NextResponse.json({ error: 'Session error' }, { status: 500 });
+    const panel = !error && !!session && !!(await isPanelSession(session.getAccessTokenPayload()));
+    const decision = profileSession(!!error, !!session, panel);
+    if (decision.action === 'reject') {
+      return NextResponse.json(decision.body, { status: decision.status });
     }
-    if (!session || !(await isPanelSession(session.getAccessTokenPayload()))) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!panel || !session || decision.action !== 'update' || decision.body?.status !== 'OK') {
+      throw new Error('Invalid profile session decision');
     }
 
     const userId = session.getUserId();
@@ -39,6 +46,6 @@ export async function POST(request: NextRequest) {
       lastName,
     });
 
-    return NextResponse.json({ status: 'OK' });
+    return NextResponse.json(decision.body);
   });
 }

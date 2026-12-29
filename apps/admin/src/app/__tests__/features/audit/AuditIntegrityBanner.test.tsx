@@ -95,4 +95,52 @@ describe('AuditIntegrityBanner', () => {
     renderBanner({ ok: true, length: 4, total: 5 });
     expect(screen.getByText(/1 older entry predates tamper-evidence/)).toBeInTheDocument();
   });
+
+  it('keeps the marker decorative and announces the whole partial summary as one line', () => {
+    renderBanner({ ok: true, length: 1, total: 3 });
+    const panel = screen.getByRole('status');
+    expect(panel.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+    const line = screen.getByText(
+      '1 of 3 entries verified; 2 older entries predate tamper-evidence.'
+    );
+    expect(line.childNodes).toHaveLength(1);
+    expect(line).not.toHaveAttribute('aria-hidden');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('stops at the failing entry before looking up its explanation', () => {
+    const fault = new Error('unreadable entry');
+    const read = jest.fn(() => 'content-altered' as const);
+    const entry = jest
+      .fn()
+      .mockReturnValueOnce('event')
+      .mockImplementation(() => {
+        throw fault;
+      });
+    expect(() =>
+      AuditIntegrityBanner({
+        status: {
+          ok: false,
+          total: 2,
+          length: 1,
+          get reason() {
+            return read();
+          },
+          get brokenAtId() {
+            return entry();
+          },
+        },
+      })
+    ).toThrow(fault);
+    expect(entry).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the missing-entry explanation for an unrecognized reason', () => {
+    const status = { ok: false, length: 1, total: 3 };
+    renderBanner(Object.defineProperty(status, 'reason', { value: 'constructor' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The hash chain broke: an entry is missing or out of order. The log may have been tampered with.'
+    );
+  });
 });

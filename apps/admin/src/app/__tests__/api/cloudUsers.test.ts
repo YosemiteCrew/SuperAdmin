@@ -52,6 +52,41 @@ describe('getCachedStats', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the same result at the exact boundary until a refresh succeeds', async () => {
+    const stats = { totalUsers: 4, latestSignupAt: null };
+    await getCachedStats(NOW, async () => stats);
+    const refresh = jest.fn().mockRejectedValue(new Error('unavailable'));
+    await expect(getCachedStats(NOW + 60_000, refresh)).resolves.toBe(stats);
+    await expect(getCachedStats(NOW + 60_001, refresh)).rejects.toThrow('unavailable');
+    await expect(getCachedStats(NOW - 1, refresh)).resolves.toBe(stats);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the start time and result of the last refresh to finish', async () => {
+    const early = { totalUsers: 1, latestSignupAt: null };
+    const late = { totalUsers: 2, latestSignupAt: null };
+    let finish!: (value: CloudUsersStats) => void;
+    const pending = new Promise<CloudUsersStats>((resolve) => {
+      finish = resolve;
+    });
+    const slow = getCachedStats(NOW, () => pending);
+    await expect(getCachedStats(NOW + 500, async () => late)).resolves.toBe(late);
+    finish(early);
+    await expect(slow).resolves.toBe(early);
+    const refresh = jest.fn().mockResolvedValue(late);
+    await expect(getCachedStats(NOW + 60_000, refresh)).resolves.toBe(early);
+    await expect(getCachedStats(NOW + 60_001, refresh)).resolves.toBe(late);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('can clear a recent result so the next call reads the new value', async () => {
+    const refresh = jest.fn().mockResolvedValue({ totalUsers: 3, latestSignupAt: null });
+    await getCachedStats(NOW, refresh);
+    __resetCacheForTest();
+    await getCachedStats(NOW, refresh);
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
   it('refetches once the TTL has elapsed', async () => {
     const fetcher = jest.fn().mockResolvedValue({ totalUsers: 1, latestSignupAt: null });
     await getCachedStats(NOW, fetcher);

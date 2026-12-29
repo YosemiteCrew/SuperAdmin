@@ -296,6 +296,74 @@ describe('audit readers', () => {
     await expect(getAuditEventsForTarget('t')).resolves.toEqual([]);
   });
 
+  it('uses the same default window for recent, actor and target histories', async () => {
+    findManyMock.mockResolvedValue([row()]);
+    await getRecentAuditEvents();
+    await getAuditEventsForActor('admin-1');
+    await getAuditEventsForTarget('u-1');
+    await getAuditEventsForTarget('org-1', 50);
+
+    const orderBy = { seq: 'desc' };
+    expect(findManyMock.mock.calls).toEqual([
+      [{ orderBy, take: 20 }],
+      [{ orderBy, take: 20, where: { actorId: 'admin-1' } }],
+      [{ orderBy, take: 20, where: { targetId: 'u-1' } }],
+      [{ orderBy, take: 50, where: { targetId: 'org-1' } }],
+    ]);
+    expect(databaseFindFirstMock).not.toHaveBeenCalled();
+    expect(getUserMetadataMock).not.toHaveBeenCalled();
+  });
+
+  it('limits each legacy role after matching and retains events shared by both roles', async () => {
+    const target = event({ id: 'target', targetId: 'subject' });
+    const actor = event({ id: 'actor', actorId: 'subject' });
+    const both = event({ id: 'both', actorId: 'subject', targetId: 'subject' });
+    getUserMetadataMock.mockResolvedValue({
+      metadata: {
+        events: [
+          event({ id: 'other' }),
+          { targetId: 'subject' },
+          target,
+          actor,
+          both,
+          { ...both, id: 'older' },
+        ],
+      },
+    });
+
+    await expect(readAuditEventsInvolving('subject', 2)).resolves.toEqual({
+      asTarget: [target, both],
+      asActor: [actor, both],
+    });
+  });
+
+  it('starts both reads together and keeps an empty target history separate from actor events', async () => {
+    const actor = event({ id: 'actor', actorId: 'subject' });
+    findManyMock.mockResolvedValueOnce([]).mockResolvedValueOnce([row(actor)]);
+    databaseFindFirstMock.mockResolvedValue({ id: actor.id });
+
+    const result = readAuditEventsInvolving('subject', 10);
+    const orderBy = { seq: 'desc' };
+    expect(findManyMock.mock.calls).toEqual([
+      [{ where: { targetId: 'subject' }, orderBy, take: 10 }],
+      [{ where: { actorId: 'subject' }, orderBy, take: 10 }],
+    ]);
+    await expect(result).resolves.toEqual({ asTarget: [], asActor: [actor] });
+    expect(databaseFindFirstMock).toHaveBeenCalledTimes(1);
+    expect(databaseFindFirstMock).toHaveBeenCalledWith({ select: { id: true } });
+    expect(getUserMetadataMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a partial export when only the actor history lookup fails', async () => {
+    const failure = new Error('history unavailable');
+    findManyMock.mockResolvedValueOnce([row()]);
+    databaseFindFirstMock.mockRejectedValue(failure);
+
+    await expect(readAuditEventsInvolving('u-1', 10)).rejects.toBe(failure);
+    await expect(getAuditEventsForActor('u-1')).resolves.toEqual([]);
+    expect(getUserMetadataMock).not.toHaveBeenCalled();
+  });
+
   it('keeps export read failures observable', async () => {
     findManyMock.mockRejectedValue(new Error('down'));
     await expect(readAuditEventsInvolving('u-1', 10)).rejects.toThrow('down');
@@ -368,6 +436,68 @@ describe('audit readers', () => {
     });
   });
 
+  it('keeps the counted page when its rows disappear during a concurrent export', async () => {
+    const count = Promise.withResolvers<number>();
+    countMock.mockReturnValueOnce(count.promise);
+    findManyMock.mockResolvedValueOnce([row({ id: 'download', action: 'org.verify' })]);
+
+    const pendingPage = getAuditEventPage({ action: 'user.delete' }, 99);
+    await expect(getFilteredAuditEvents({ action: 'org.verify' })).resolves.toStrictEqual([
+      event({ id: 'download', action: 'org.verify' }),
+    ]);
+    expect(countMock.mock.calls).toEqual([[{ where: { action: 'user.delete' } }]]);
+    expect(findManyMock.mock.calls).toEqual([
+      [{ where: { action: 'org.verify' }, orderBy: { seq: 'desc' } }],
+    ]);
+
+    count.resolve(26);
+    await expect(pendingPage).resolves.toStrictEqual({
+      items: [],
+      page: 2,
+      totalPages: 2,
+      total: 26,
+      hasEvents: true,
+    });
+    expect(findManyMock).toHaveBeenLastCalledWith({
+      where: { action: 'user.delete' },
+      orderBy: { seq: 'desc' },
+      skip: 25,
+      take: 25,
+    });
+    expect(databaseFindFirstMock).not.toHaveBeenCalled();
+    expect(getUserMetadataMock).not.toHaveBeenCalled();
+  });
+
+  it('marks the page unavailable and rejects the export if the history lookup fails', async () => {
+    const failure = new Error('history unavailable');
+    databaseFindFirstMock.mockRejectedValue(failure);
+    await expect(getAuditEventPage({}, 4)).resolves.toStrictEqual({
+      items: [],
+      page: 1,
+      totalPages: 1,
+      total: 0,
+      hasEvents: false,
+      unavailable: true,
+    });
+    await expect(getFilteredAuditEvents({})).rejects.toBe(failure);
+    expect(databaseFindFirstMock).toHaveBeenCalledTimes(2);
+    expect(getUserMetadataMock).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes no matching history from having no valid history', async () => {
+    const invalid = { ...event(), action: 'unknown' };
+    getUserMetadataMock
+      .mockResolvedValueOnce({ metadata: { events: [invalid, event({ action: 'org.verify' })] } })
+      .mockResolvedValueOnce({ metadata: { events: [invalid] } });
+
+    const empty = { items: [], page: 1, totalPages: 1, total: 0 };
+    await expect(getAuditEventPage({ action: 'user.delete' }, 2)).resolves.toStrictEqual({
+      ...empty,
+      hasEvents: true,
+    });
+    await expect(getAuditEventPage({}, 2)).resolves.toStrictEqual({ ...empty, hasEvents: false });
+  });
+
   it('matches punctuation literally in audit searches', async () => {
     await getAuditEventPage({ search: 'a_b%\\c' }, 1);
     const literal = { contains: 'a\\_b\\%\\\\c', mode: 'insensitive' };
@@ -427,12 +557,80 @@ describe('audit readers', () => {
     });
   });
 
+  it('uses the same literal search and inclusive dates for a page and a full export', async () => {
+    countMock.mockResolvedValue(26);
+    findManyMock.mockResolvedValue([row()]);
+    const options = { action: 'all' as const, search: ' \uFEFFÅ_b%\\c ', from: 0, to: 86400000 };
+    const match = { contains: 'Å\\_b\\%\\\\c', mode: 'insensitive' };
+    const where = {
+      at: { gte: new Date(0), lte: new Date(86400000) },
+      OR: [{ actorEmail: match }, { targetLabel: match }, { targetId: match }],
+    };
+
+    await getAuditEventPage(options, 2);
+    await getFilteredAuditEvents(options);
+
+    expect(countMock.mock.calls).toStrictEqual([[{ where }]]);
+    expect(findManyMock.mock.calls).toStrictEqual([
+      [{ where, orderBy: { seq: 'desc' }, skip: 25, take: 25 }],
+      [{ where, orderBy: { seq: 'desc' } }],
+    ]);
+  });
+
+  it('omits empty conditions and propagates an export read failure without legacy fallback', async () => {
+    const failure = new Error('unavailable');
+    findManyMock.mockRejectedValueOnce(failure);
+    await expect(getFilteredAuditEvents({ action: 'all', search: '\t \n' })).rejects.toBe(failure);
+    expect(findManyMock.mock.calls).toStrictEqual([[{ where: {}, orderBy: { seq: 'desc' } }]]);
+    expect(getUserMetadataMock).not.toHaveBeenCalled();
+  });
+
   it('does not export stale legacy rows when the database has non-matching rows', async () => {
     databaseFindFirstMock.mockResolvedValue({ id: 'stored' });
     getUserMetadataMock.mockResolvedValue({ metadata: { events: [event({ id: 'legacy' })] } });
 
     await expect(getFilteredAuditEvents({ search: 'missing' })).resolves.toEqual([]);
     expect(getUserMetadataMock).not.toHaveBeenCalled();
+  });
+
+  it('reads recent legacy history without a second presence lookup', async () => {
+    databaseFindFirstMock.mockResolvedValue({ id: 'later' });
+    getUserMetadataMock.mockResolvedValue({
+      metadata: { events: [event({ id: 'first' }), event({ id: 'second' })] },
+    });
+
+    await expect(getRecentAuditEvents(1)).resolves.toEqual([event({ id: 'first' })]);
+    expect(databaseFindFirstMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps only public fields and preserves duplicate entries in legacy downloads', async () => {
+    const first = event({ id: 'same', at: 0 });
+    const second = event({ id: 'second', targetLabel: '' });
+    getUserMetadataMock.mockResolvedValue({
+      metadata: {
+        events: [
+          { ...first, hash: 'internal', extra: 'internal' },
+          { ...first, action: 'unknown' },
+          { ...second, prevHash: 'internal' },
+          { ...first, actorId: 12 },
+          first,
+        ],
+      },
+    });
+
+    const exported = await getFilteredAuditEvents({});
+    expect(exported).toEqual([first, { ...second, targetLabel: undefined }, first]);
+    expect(exported[1]).not.toHaveProperty('targetLabel');
+  });
+
+  it('distinguishes malformed legacy collections from unavailable downloads', async () => {
+    const failure = new Error('history unavailable');
+    getUserMetadataMock
+      .mockResolvedValueOnce({ metadata: { events: { 0: event(), length: 1 } } })
+      .mockRejectedValueOnce(failure);
+
+    await expect(getFilteredAuditEvents({})).resolves.toEqual([]);
+    await expect(getFilteredAuditEvents({})).rejects.toBe(failure);
   });
 
   it('filters legacy rows for export while the database is empty', async () => {

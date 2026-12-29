@@ -174,6 +174,14 @@ describe('describeAuditEvent', () => {
     const event = sample({ action: 'mystery' as AuditEvent['action'], targetLabel: 'X' });
     expect(describeAuditEvent(event)).toBe('mystery X');
   });
+
+  it('only uses a label resolver for a registered action', () => {
+    for (const action of Object.getOwnPropertyNames(Object.prototype)) {
+      const event = sample({ action: action as AuditEvent['action'], targetLabel: 'X' });
+      expect(auditTargetLabel(event)).toBe('X');
+      expect(describeAuditEvent(event)).toBe(`${action} X`);
+    }
+  });
 });
 
 describe('AUDIT_META', () => {
@@ -229,6 +237,15 @@ describe('auditTargetLabel — status enums resolved at display time', () => {
     expect(auditTargetLabel(event)).toBe('victim@x.com');
     expect(describeAuditEvent(event)).toBe('Deleted user victim@x.com');
   });
+
+  it.each(['contact.status_change', 'privacy.request_update', 'privacy.request_create'] as const)(
+    'keeps unlisted values as plain text for %s',
+    (action) => {
+      for (const targetLabel of Object.getOwnPropertyNames(Object.prototype)) {
+        expect(auditTargetLabel(sample({ action, targetLabel }))).toBe(targetLabel);
+      }
+    }
+  );
 
   it('shows an unknown status as itself rather than dropping it', () => {
     const event = sample({ action: 'contact.status_change', targetLabel: 'escalated' });
@@ -300,6 +317,28 @@ describe('auditTargetLabel — the request type as a target label', () => {
     for (const action of Object.keys(AUDIT_META) as AuditEvent['action'][]) {
       if (action.startsWith('privacy.') || action === 'contact.status_change') continue;
       expect(auditTargetLabel(sample({ action, targetLabel: 'access' }))).toBe('access');
+    }
+  });
+});
+
+it('rejects an unrecognized severity before presenting activity', () => {
+  const catalog = jest.requireActual<typeof import('@/app/features/audit/labels.json')>(
+    '@/app/features/audit/labels.json'
+  );
+  jest.isolateModules(() => {
+    jest.doMock('@/app/features/audit/labels.json', () => ({
+      ...catalog,
+      actions: {
+        ...catalog.actions,
+        'user.disable': { ...catalog.actions['user.disable'], severity: 'unknown' },
+      },
+    }));
+    try {
+      expect(() => jest.requireActual('@/app/features/audit/audit')).toThrow(
+        'Unknown audit severity'
+      );
+    } finally {
+      jest.dontMock('@/app/features/audit/labels.json');
     }
   });
 });

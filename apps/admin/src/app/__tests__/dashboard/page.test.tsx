@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 jest.mock('server-only', () => ({}));
 
@@ -55,6 +55,79 @@ beforeEach(() => {
 });
 
 describe('DashboardPage', () => {
+  it('keeps the first five identities, dates and links in the recent table', async () => {
+    const { default: Dashboard } = await import('@/app/(routes)/(dashboard)/dashboard/page');
+    const users = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, index) => ({
+      id,
+      emails: [id + '.user@example.invalid'],
+      loginMethods: [{ recipeId: 'thirdparty' }],
+      tenantIds: ['public'],
+      timeJoined: 1700000000000 - index * 86400000,
+    }));
+    getUsersNewestFirstMock.mockResolvedValue({ users });
+    render(await Dashboard());
+    const table = screen.getByRole('table');
+    expect(table.parentElement).toHaveClass('overflow-x-auto');
+    expect(table).toHaveClass('min-w-[560px]');
+    expect(screen.getAllByRole('columnheader').map((el) => el.textContent)).toEqual([
+      'Email',
+      'Login method',
+      'Joined',
+    ]);
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(5);
+    for (const [index, row] of rows.entries()) {
+      const user = users[index];
+      const cells = within(row).getAllByRole('cell');
+      const badge = within(cells[0]).getByText(user.id.toUpperCase() + 'U');
+      expect(badge).toHaveAttribute('aria-hidden', 'true');
+      const shade = ['violet', 'amber', 'green'][index % 3];
+      expect(badge.style.background).toBe('var(--avatar-' + shade + '-bg)');
+      expect(badge.style.color).toBe('var(--avatar-' + shade + '-ink)');
+      expect(within(cells[0]).getByRole('link', { name: user.emails[0] })).toHaveAttribute(
+        'href',
+        '/users/' + user.id
+      );
+      expect(cells[1]).toHaveTextContent('Social sign-in');
+      const date = new Date(user.timeJoined).toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+      expect(within(cells[2]).getByTitle(date)).toHaveTextContent(date);
+    }
+    expect(screen.getByRole('link', { name: 'View all →' })).toHaveAttribute('href', '/users');
+    expect(screen.getByRole('link', { name: 'Audit log →' })).toHaveAttribute('href', '/audit');
+  });
+  it('keeps the audit panel available on an empty dashboard', async () => {
+    const { default: Dashboard } = await import('@/app/(routes)/(dashboard)/dashboard/page');
+    render(await Dashboard());
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByText('No signups yet.')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Recent admin activity', level: 2 }).closest('section')
+    ).toContainElement(screen.getByTestId('audit-timeline'));
+  });
+
+  it('keeps the count and queue link together ahead of the activity panels', async () => {
+    const { default: Dashboard } = await import('@/app/(routes)/(dashboard)/dashboard/page');
+    render(await Dashboard());
+    const header = screen.getByRole('heading', { name: 'Dashboard', level: 1 }).closest('header')!;
+    expect(header).toHaveTextContent('Overview of activity in your Super Admin account.');
+    const summary = header.nextElementSibling!;
+    const link = screen.getByRole('link', { name: /Businesses awaiting approval/ });
+    expect(link).toHaveAttribute('href', '/approvals');
+    expect(link).toHaveClass('group');
+    expect(link).toHaveTextContent('Businesses awaiting approval2Review queue →');
+    expect(summary).toHaveClass('lg:grid-cols-4');
+    expect(summary.lastElementChild).toBe(link);
+    expect(summary.firstElementChild).toHaveTextContent('Total users42');
+    expect(summary.firstElementChild).toHaveClass('gap-2', 'py-5');
+    expect(screen.getByText('42')).toHaveClass('text-[32px]');
+    expect(screen.getByText('Review queue →')).toHaveClass('text-xs');
+    expect(summary.nextElementSibling).toContainElement(screen.getByTestId('audit-timeline'));
+  });
+
   it('counts the businesses waiting for approval on the production backend', async () => {
     const mod = await import('@/app/(routes)/(dashboard)/dashboard/page');
     render(await mod.default());
@@ -63,6 +136,38 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Businesses awaiting approval')).toBeInTheDocument();
     expect(screen.getByText('2')).toBeInTheDocument();
     expect(screen.getByText('Review queue →')).toBeInTheDocument();
+  });
+
+  it('keeps a signup without an email reachable when the timestamp is zero', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [{ id: 'early', emails: [], loginMethods: [], tenantIds: [], timeJoined: 0 }],
+    });
+
+    const mod = await import('@/app/(routes)/(dashboard)/dashboard/page');
+    render(await mod.default());
+
+    expect(screen.getByRole('link', { name: '—' })).toHaveAttribute('href', '/users/early');
+    expect(screen.getAllByText('—')).toHaveLength(2);
+  });
+
+  it('keeps the first occurrence of each sign-in method in recent signups', async () => {
+    getUsersNewestFirstMock.mockResolvedValue({
+      users: [
+        {
+          id: 'u-1',
+          emails: ['user@example.com'],
+          loginMethods: ['thirdparty', 'webauthn', 'thirdparty'].map((recipeId) => ({ recipeId })),
+          tenantIds: ['public'],
+          timeJoined: 1_700_000_000_000,
+        },
+      ],
+      nextPaginationToken: undefined,
+    });
+
+    const mod = await import('@/app/(routes)/(dashboard)/dashboard/page');
+    render(await mod.default());
+
+    expect(screen.getByText('Social sign-in, webauthn')).toBeInTheDocument();
   });
 
   it('names sign-in methods in words and prints an old signup date once per place', async () => {

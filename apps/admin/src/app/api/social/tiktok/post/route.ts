@@ -8,47 +8,53 @@ import { parsePostForm } from '@/app/features/social/postRequest';
 import { publishVideo } from '@/app/features/social/publisher';
 import { getUsableConnection } from '@/app/features/social/store';
 import { fetchPublishStatus } from '@/app/features/social/tiktok';
-
-function notConfigured(): NextResponse {
-  return NextResponse.json(
-    { error: 'TikTok posting is not configured', missing: missingTikTokEnv() },
-    { status: 503 }
-  );
-}
+import {
+  manualConnection,
+  manualOrigin,
+  manualStart,
+  manualValidation,
+  scheduledBodyError,
+  scheduledUpload,
+} from '@/app/lib/native';
 
 /** Posts a video chosen by a signed-in admin in the composer. */
 export function POST(request: NextRequest): Promise<Response> {
-  if (!isSameOrigin(request)) {
-    return Promise.resolve(
-      NextResponse.json({ error: 'Cross-origin request refused' }, { status: 403 })
-    );
+  const refused = manualOrigin(isSameOrigin(request));
+  if (refused) {
+    return Promise.resolve(NextResponse.json(refused.body, { status: refused.status }));
   }
 
   return withSuperAdmin(request, async (actor) => {
-    const config = getTikTokConfig();
-    if (!config) return notConfigured();
+    let config: ReturnType<typeof getTikTokConfig>;
+    const denied = manualStart(
+      'tiktok',
+      () => {
+        config = getTikTokConfig();
+        return Boolean(config);
+      },
+      missingTikTokEnv
+    );
+    if (denied) return NextResponse.json(denied.body, { status: denied.status });
 
     let form: FormData;
     try {
       form = await request.formData();
     } catch {
-      return NextResponse.json({ error: 'Expected a multipart form body' }, { status: 400 });
+      const { body, status } = scheduledBodyError();
+      return NextResponse.json(body, { status });
     }
 
     const parsed = parsePostForm(form);
     if ('message' in parsed) {
-      return NextResponse.json({ error: parsed.message }, { status: parsed.status });
+      const { body, status } = manualValidation(parsed);
+      return NextResponse.json(body, { status });
     }
 
     try {
       const outcome = await publishVideo(
-        config,
+        config!,
         { actorId: actor.userId },
-        {
-          bytes: new Uint8Array(await parsed.video.arrayBuffer()),
-          mode: parsed.mode,
-          options: parsed.options,
-        }
+        scheduledUpload('tiktok', parsed, new Uint8Array(await parsed.video.arrayBuffer()))
       );
       return outcomeResponse(outcome);
     } catch (error) {
@@ -61,20 +67,25 @@ export function POST(request: NextRequest): Promise<Response> {
 export function GET(request: NextRequest): Promise<Response> {
   return withSuperAdmin(request, async () => {
     const publishId = request.nextUrl.searchParams.get('publishId');
-    if (!publishId) {
-      return NextResponse.json({ error: 'publishId is required' }, { status: 400 });
-    }
+    let config: ReturnType<typeof getTikTokConfig>;
+    const denied = manualStart(
+      publishId?.length ?? 0,
+      () => {
+        config = getTikTokConfig();
+        return Boolean(config);
+      },
+      missingTikTokEnv
+    );
+    if (denied) return NextResponse.json(denied.body, { status: denied.status });
 
-    const config = getTikTokConfig();
-    if (!config) return notConfigured();
-
-    const connection = await getUsableConnection(config);
-    if (!connection) {
-      return NextResponse.json({ error: 'TikTok is not connected' }, { status: 409 });
+    const connection = await getUsableConnection(config!);
+    const unavailable = manualConnection(Boolean(connection));
+    if (unavailable) {
+      return NextResponse.json(unavailable.body, { status: unavailable.status });
     }
 
     try {
-      return NextResponse.json(await fetchPublishStatus(connection.accessToken, publishId));
+      return NextResponse.json(await fetchPublishStatus(connection!.accessToken, publishId!));
     } catch (error) {
       return upstreamFailure(error);
     }

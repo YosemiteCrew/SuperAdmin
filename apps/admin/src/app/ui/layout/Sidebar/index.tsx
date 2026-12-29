@@ -13,7 +13,7 @@ import {
 
 import styles from '../shell.module.css';
 
-import { ROUTE_GROUPS } from '../nav';
+import { activeHref, ROUTE_GROUPS } from '../nav';
 
 const COLLAPSE_STORAGE_KEY = 'yc-admin-sidebar-collapsed';
 
@@ -50,22 +50,6 @@ function subscribeCollapsed(listener: () => void) {
 }
 
 const getCollapsedServerSnapshot = () => false;
-
-/**
- * The entry that owns the current page: the longest route the path sits under.
- * Campaigns (/crm) and Requests (/crm/requests) both match a request page, and
- * only the more specific one may light up.
- */
-function activeHref(pathname: string): string | undefined {
-  let best: string | undefined;
-  for (const group of ROUTE_GROUPS) {
-    for (const { href } of group.routes) {
-      const owns = pathname === href || (href !== '/dashboard' && pathname.startsWith(`${href}/`));
-      if (owns && (best === undefined || href.length > best.length)) best = href;
-    }
-  }
-  return best;
-}
 
 export function Sidebar() {
   const pathname = usePathname() ?? '';

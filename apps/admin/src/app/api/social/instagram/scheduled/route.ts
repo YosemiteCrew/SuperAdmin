@@ -7,47 +7,41 @@ import { getInstagramConfig, missingInstagramEnv } from '@/app/features/social/c
 import { finishReel, publishReel } from '@/app/features/social/instagramPublisher';
 import { parseReelForm } from '@/app/features/social/postRequest';
 import { constantTimeEquals } from '@/app/features/social/secrets';
-
-const KEY_HEADER = 'x-scheduler-key';
-
-/** See the TikTok scheduler route: a timer cannot complete the panel's TOTP. */
-const SCHEDULER_ACTOR_ID = 'scheduler:social-poster';
+import {
+  scheduledBodyError,
+  scheduledContainer,
+  scheduledReelUrl,
+  scheduledStart,
+  scheduledUpload,
+} from '@/app/lib/native';
 
 export async function POST(request: NextRequest): Promise<Response> {
   const expected = serverEnv.socialSchedulerKey;
-  if (!expected) {
-    return NextResponse.json({ error: 'Scheduled posting is not enabled' }, { status: 503 });
-  }
-  if (!constantTimeEquals(expected, request.headers.get(KEY_HEADER) ?? '')) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const config = getInstagramConfig();
-  if (!config) {
-    return NextResponse.json(
-      { error: 'Instagram posting is not configured', missing: missingInstagramEnv() },
-      { status: 503 }
-    );
-  }
+  let config: ReturnType<typeof getInstagramConfig>;
+  const start = scheduledStart(
+    'instagram',
+    Boolean(expected),
+    (header) => constantTimeEquals(expected!, request.headers.get(header) ?? ''),
+    () => {
+      config = getInstagramConfig();
+      return Boolean(config);
+    },
+    missingInstagramEnv
+  );
+  if ('body' in start) return NextResponse.json(start.body, { status: start.status });
 
   let form: FormData;
   try {
     form = await request.formData();
   } catch {
-    return NextResponse.json({ error: 'Expected a multipart form body' }, { status: 400 });
+    const { body, status } = scheduledBodyError();
+    return NextResponse.json(body, { status });
   }
 
-  // Finish mode: the poster re-calls with the containerId of a container it
-  // already created. Instagram transcodes a video_url Reel asynchronously, so the
-  // create call returns 202 while it is still processing; this publishes that same
-  // container instead of creating a new one. It is what keeps a slow transcode
-  // from turning a retry into a duplicate Reel.
-  const containerField = form.get('containerId');
-  if (typeof containerField === 'string' && containerField.trim()) {
+  const container = scheduledContainer(form, (id) => id.trim());
+  if (container !== null) {
     try {
-      return instagramOutcomeResponse(
-        await finishReel(config, { actorId: SCHEDULER_ACTOR_ID }, containerField.trim())
-      );
+      return instagramOutcomeResponse(await finishReel(config!, start.actor, container.trim()));
     } catch (error) {
       return instagramFailure(error);
     }
@@ -59,14 +53,10 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   try {
-    const outcome = await publishReel(
-      config,
-      { actorId: SCHEDULER_ACTOR_ID },
-      parsed.videoUrl
-        ? { videoUrl: parsed.videoUrl, options: parsed.options }
-        : { bytes: new Uint8Array(await parsed.video!.arrayBuffer()), options: parsed.options }
-    );
-    return instagramOutcomeResponse(outcome);
+    const input =
+      scheduledReelUrl(parsed) ??
+      scheduledUpload('instagram', parsed, new Uint8Array(await parsed.video!.arrayBuffer()));
+    return instagramOutcomeResponse(await publishReel(config!, start.actor, input));
   } catch (error) {
     return instagramFailure(error);
   }

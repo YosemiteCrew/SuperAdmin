@@ -257,6 +257,18 @@ describe('collectSubjectData', () => {
     expect(data.subjectEmail).toBe('person@example.com');
   });
 
+  it('orders tied requests consistently before selecting the latest 500', async () => {
+    resolveAll();
+
+    await collectSubjectData('person@example.com');
+
+    expect(mockRequests).toHaveBeenCalledWith({
+      where: { subjectEmail: 'person@example.com' },
+      orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+      take: 500,
+    });
+  });
+
   it('caps every section so one prolific address cannot exhaust memory', async () => {
     resolveAll();
 

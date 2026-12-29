@@ -18,12 +18,24 @@
 // Written as a jest test rather than a `node:test` script (the convention for
 // scripts/ elsewhere in this repo) so that it runs inside the existing required
 // `Test` step rather than needing a CI home of its own.
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const WRAPPER = path.join(__dirname, '..', 'run-jest.mjs');
+const project = path.resolve(__dirname, '../..');
+let buildDir: string;
+let wrapper: string;
+
+beforeAll(() => {
+  buildDir = mkdtempSync(path.join(os.tmpdir(), 'admin-runner-'));
+  wrapper = path.join(buildDir, 'run-jest');
+  execFileSync('rustc', ['--edition=2024', 'src/bin/run-jest.rs', '-o', wrapper], { cwd: project });
+});
+
+afterAll(() => {
+  if (buildDir) rmSync(buildDir, { force: true, recursive: true });
+});
 
 let stubDir: string;
 
@@ -39,19 +51,20 @@ function stubJest(body: string): void {
 }
 
 /** Run the wrapper against the stub directory alone. */
-function runWrapper(): { status: number | null; stderr: string } {
-  const result = spawnSync(process.execPath, [WRAPPER, '--someArg'], {
+function runWrapper(
+  options: { args: string[]; ci?: string } = { args: ['--someArg'], ci: 'true' }
+) {
+  const result = spawnSync(wrapper, options.args, {
     encoding: 'utf8',
     env: {
-      // Satisfies the wrapper's own full-suite guard, which is not under test here.
-      CI: 'true',
+      CI: options.ci,
       // This repo's ProcessEnv augmentation makes NODE_ENV required, and the
       // env is replaced rather than spread, so it has to be named here.
       NODE_ENV: 'test',
       PATH: stubDir,
     },
   });
-  return { status: result.status, stderr: result.stderr ?? '' };
+  return { status: result.status, stderr: result.stderr ?? '', stdout: result.stdout ?? '' };
 }
 
 beforeEach(() => {
@@ -62,7 +75,30 @@ afterEach(() => {
   rmSync(stubDir, { force: true, recursive: true });
 });
 
-describe('run-jest.mjs exit status', () => {
+describe('test selection', () => {
+  it.each([undefined, 'false', '1', 'TRUE'])('blocks untargeted runs with CI=%s', (ci) => {
+    stubJest("process.stdout.write('started');");
+    const args = ['--watch', '--watchAll=true', 'x--testRegex', '--testPath'];
+    const { status, stderr, stdout } = runWrapper({ args, ci });
+    expect(status).toBe(1);
+    expect(stderr).toContain('Full test suite run blocked');
+    expect(stdout).toBe('');
+  });
+
+  it.each(['--testPathPatterns=users', '--testRegex=^a.*$', '--watchAll'])(
+    'forwards %s and every argument literally',
+    (target) => {
+      stubJest('process.stdout.write(JSON.stringify(process.argv.slice(2)));');
+      const args = ['--runInBand', target, '--', 'Å β', '', '$HOME', '*.tsx'];
+      const { status, stderr, stdout } = runWrapper({ args });
+      expect(status).toBe(0);
+      expect(stderr).toBe('');
+      expect(stdout).toBe(JSON.stringify(args));
+    }
+  );
+});
+
+describe('test exit status', () => {
   it('passes a successful jest run through as 0', () => {
     stubJest('process.exit(0);');
     expect(runWrapper().status).toBe(0);
@@ -76,22 +112,16 @@ describe('run-jest.mjs exit status', () => {
   });
 
   it('reports failure when jest is killed by a signal', () => {
-    // Node reports (code: null, signal: 'SIGKILL') for this child. Treating the
-    // null code as 0 is what made a killed suite look like a passing one.
+    // A terminated test process must fail even when there is no exit code.
     stubJest("process.kill(process.pid, 'SIGKILL');");
     const { status, stderr } = runWrapper();
     expect(status).not.toBe(0);
-    // The status alone is not enough: an unhandled failure inside the wrapper
-    // would also be non-zero. The diagnostic is what shows the signal was
-    // recognised rather than merely surviving as an accident.
+    // Check the diagnostic as well as the exit code.
     expect(stderr).toContain('SIGKILL');
   });
 
   it('reports failure when jest cannot be started at all', () => {
-    // No stub written, so PATH holds an empty directory: the spawn emits
-    // 'error' and never emits 'exit'. Node exits non-zero on an unhandled
-    // 'error' event too, so the status cannot distinguish a handled failure
-    // from an unhandled one — only the diagnostic can.
+    // An empty directory distinguishes a launch failure from a failing test.
     const { status, stderr } = runWrapper();
     expect(status).not.toBe(0);
     expect(stderr).toContain('Could not start jest');

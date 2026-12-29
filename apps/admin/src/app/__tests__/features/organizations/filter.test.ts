@@ -53,6 +53,70 @@ describe('filterOrganizations', () => {
     expect(filterOrganizations(ORGS, { search: 'acme' }).map((o) => o.id)).toEqual(['p1', 's1']);
   });
 
+  it('distinguishes partial emoji searches from replacement characters', () => {
+    const smile = org({ name: 'Birch 😁' });
+    const text = org({ name: 'Birch �' });
+    const rows = [text, smile];
+    expect(filterOrganizations(rows, { search: '\ud83d' })).toEqual([smile]);
+    expect(filterOrganizations(rows, { search: '\ude01' })).toEqual([smile]);
+    expect(filterOrganizations(rows, { search: '�' })).toEqual([text]);
+  });
+
+  it('keeps names with incomplete characters searchable in the original order', () => {
+    const first = org({ name: 'PINE\ud800' });
+    const second = org({ name: 'pine\ud801' });
+    const both = [second, first];
+    expect(filterOrganizations(both, { search: 'Pine' })).toEqual(both);
+    expect(filterOrganizations(both, { search: ' pine\ud800 ' })).toEqual([first]);
+    expect(filterOrganizations(both, { search: '\ud801' })).toEqual([second]);
+  });
+
+  it('keeps object identity and repeated matches after Unicode case conversion', () => {
+    const repeated = org({ name: 'İstanbul' });
+    const decomposed = org({ name: 'i\u0307zmir' });
+    const rows = [repeated, org({ name: 'Isparta' }), decomposed, repeated];
+    const found = filterOrganizations(rows, { search: '\ufeffİ\u00a0' });
+    expect(found).toHaveLength(3);
+    expect(found[0]).toBe(repeated);
+    expect(found[1]).toBe(decomposed);
+    expect(found[2]).toBe(repeated);
+    expect(rows).toHaveLength(4);
+  });
+
+  it('reads names only for a nonempty search and stops at a failed read', () => {
+    const failure = new Error('Name missing');
+    const readName = jest.fn(() => 'Birch');
+    const first = org({ isActive: false });
+    const last = org({});
+    Object.defineProperty(first, 'name', {
+      get() {
+        throw failure;
+      },
+    });
+    Object.defineProperty(last, 'name', { get: readName });
+    const rows = [first, last];
+    expect(filterOrganizations(rows, { state: 'pending', search: '\uFEFF ' })[0]).toBe(last);
+    expect(() => filterOrganizations(rows, { state: 'pending', search: 'birch' })).toThrow(failure);
+    expect(readName).not.toHaveBeenCalled();
+  });
+
+  it('carries the same status precedence through counts and filtering', () => {
+    const row = org({});
+    Object.defineProperties(row, {
+      isActive: { value: 0 },
+      isVerified: { value: 'yes' },
+    });
+    const active = org({});
+    Object.defineProperties(active, {
+      isActive: { value: 1 },
+      isVerified: { value: '' },
+    });
+    const rows = [row, active];
+    expect(organizationCounts(rows)).toEqual({ all: 2, verified: 0, pending: 1, suspended: 1 });
+    expect(filterOrganizations(rows, { state: 'pending' })).toEqual([active]);
+    expect(filterOrganizations(rows, { state: 'suspended' })).toEqual([row]);
+  });
+
   it('combines state and search', () => {
     expect(
       filterOrganizations(ORGS, { state: 'suspended', search: 'acme' }).map((o) => o.id)
@@ -67,6 +131,16 @@ describe('filterOrganizations', () => {
 describe('organizationCounts', () => {
   it('counts each state plus a total', () => {
     expect(organizationCounts(ORGS)).toEqual({ all: 3, pending: 1, verified: 1, suspended: 1 });
+  });
+
+  it('counts by status without needing to read the name', () => {
+    const row = org({ isActive: false, isVerified: true });
+    Object.defineProperty(row, 'name', {
+      get() {
+        throw new Error('Name unavailable');
+      },
+    });
+    expect(organizationCounts([row])).toEqual({ all: 1, pending: 0, verified: 0, suspended: 1 });
   });
 
   it('returns zeroes for an empty list', () => {

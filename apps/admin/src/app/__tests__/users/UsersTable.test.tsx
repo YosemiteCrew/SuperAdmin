@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 
 import type { BulkUserResult } from '@/app/(routes)/(dashboard)/users/bulkActions';
+import { userAvatar } from '@/app/lib/native';
 import { UsersTable, type UserRow } from '@/app/(routes)/(dashboard)/users/UsersTable';
 
 const ok = (done: number): BulkUserResult => ({ done, skipped: 0, failed: 0 });
@@ -48,7 +49,7 @@ jest.mock('@/app/(routes)/(dashboard)/users/ConfirmDeleteDialog', () => ({
 }));
 
 function row(over: Partial<UserRow> = {}): UserRow {
-  return {
+  const data = {
     id: 'u-1',
     primaryEmail: 'a@x.com',
     extraEmailCount: 0,
@@ -61,6 +62,7 @@ function row(over: Partial<UserRow> = {}): UserRow {
     canDelete: true,
     ...over,
   };
+  return { ...data, avatar: userAvatar(data.id, data.primaryEmail) };
 }
 
 const ROWS: UserRow[] = [
@@ -118,6 +120,34 @@ describe('UsersTable', () => {
     expect(screen.getByRole('link', { name: 'a@x.com' })).toBeInTheDocument();
     expect(screen.getByText('Disabled')).toBeInTheDocument();
     expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
+  });
+
+  it('updates user avatar initials while keeping the account color across email changes', () => {
+    const table = (primaryEmail: string) => (
+      <UsersTable rows={[row({ id: 'subject-😁', primaryEmail })]} />
+    );
+    const { rerender } = render(table('ßeta._-river.next@example.test'));
+    const initials = screen.getByText('SSR');
+    expect(initials).toHaveAttribute('aria-hidden', 'true');
+    expect(initials).toHaveClass(
+      'bg-[var(--avatar-green-bg)]',
+      'text-[color:var(--avatar-green-ink)]'
+    );
+
+    rerender(table('😁.ant@example.test'));
+    expect(screen.getByText('\uD83DA')).toHaveClass(
+      'bg-[var(--avatar-green-bg)]',
+      'text-[color:var(--avatar-green-ink)]'
+    );
+
+    rerender(table('\uD801.\uDC28@example.test'));
+    expect(screen.getByText('\uD801\uDC00')).toHaveAttribute('aria-hidden', 'true');
+
+    rerender(table('zane@example.test'));
+    expect(screen.getByText('ZA')).toHaveAttribute('aria-hidden', 'true');
+
+    rerender(table('@example.test'));
+    expect(screen.getByText('—')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('shows the bulk bar with a count when a row is selected', () => {

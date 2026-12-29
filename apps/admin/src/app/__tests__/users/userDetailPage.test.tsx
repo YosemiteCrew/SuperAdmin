@@ -1,4 +1,14 @@
 import { render, screen } from '@testing-library/react';
+import { accountState, settingsSessionIndices } from '@/app/lib/native';
+
+jest.mock('@/app/lib/native', () => {
+  const native = jest.requireActual<typeof import('@/app/lib/native')>('@/app/lib/native');
+  return {
+    ...native,
+    accountState: jest.fn(native.accountState),
+    settingsSessionIndices: jest.fn(native.settingsSessionIndices),
+  };
+});
 
 const getUserMock = jest.fn();
 jest.mock('supertokens-node', () => ({
@@ -50,8 +60,12 @@ jest.mock('next/navigation', () => ({
   }),
 }));
 
+const sessionProps = jest.fn();
 jest.mock('@/app/(routes)/(dashboard)/users/[id]/SessionsSection', () => ({
-  SessionsSection: () => <div data-testid="sessions" />,
+  SessionsSection: (props: unknown) => {
+    sessionProps(props);
+    return <div data-testid="sessions" />;
+  },
 }));
 jest.mock('@/app/(routes)/(dashboard)/users/[id]/ResetMfaButton', () => ({
   ResetMfaButton: () => <div data-testid="reset-mfa" />,
@@ -114,9 +128,136 @@ function bootstrapLogin(verified: boolean) {
 }
 
 describe('UserDetailPage', () => {
+  it('pairs each account control with its explanation in the original order', async () => {
+    getUserMock.mockResolvedValue(
+      makeUser({
+        loginMethods: [{ recipeId: 'emailpassword', email: 'user@example.com', verified: false }],
+        phoneNumbers: ['123', '456'],
+        tenantIds: ['first', 'second'],
+        isPrimaryUser: false,
+      })
+    );
+    getRolesForUserMock.mockResolvedValue({ roles: ['superadmin'] });
+    await renderPage();
+    expect(screen.getByRole('link', { name: '← Back to users' })).toHaveAttribute('href', '/users');
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'user@example.com' }).closest('header')
+    ).toContainElement(screen.getByTestId('export-account-data'));
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((element) => element.textContent)
+    ).toEqual([
+      'Identity',
+      'Access',
+      'Account status',
+      'Email verification',
+      'Two-factor authentication',
+      'Activity',
+      'Danger zone',
+    ]);
+    expect(screen.getByText('Tenants').nextElementSibling).toHaveTextContent('first, second');
+    expect(screen.getByText('Phone numbers').nextElementSibling).toHaveTextContent('123, 456');
+    expect(screen.getByText('Primary user').nextElementSibling).toHaveTextContent('No');
+    for (const [heading, control] of [
+      ['Access', 'role-button'],
+      ['Account status', 'disable-user'],
+      ['Email verification', 'verify-email'],
+      ['Two-factor authentication', 'reset-mfa'],
+      ['Activity', 'audit-timeline'],
+      ['Danger zone', 'delete-user'],
+    ]) {
+      expect(screen.getByRole('heading', { name: heading }).closest('section')).toContainElement(
+        screen.getByTestId(control)
+      );
+    }
+    expect(screen.getByText('Not verified')).toBeInTheDocument();
+    expect(screen.getByTestId('sessions')).toBeInTheDocument();
+  });
+
+  it('shows no management or verification controls on a self profile without email methods', async () => {
+    requireSuperAdminMock.mockResolvedValue({ userId: 'u-1' });
+    await renderPage();
+    for (const id of ['verify-email', 'disable-user', 'role-button', 'delete-user']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+    expect(screen.queryByRole('heading', { name: 'Email verification' })).toBeNull();
+    expect(screen.queryByText('Phone numbers')).toBeNull();
+    expect(screen.getByText('Primary user').nextElementSibling).toHaveTextContent('Yes');
+    expect(screen.getByTestId('sessions')).toBeInTheDocument();
+    expect(screen.getByTestId('audit-timeline')).toBeInTheDocument();
+  });
+
+  it('distinguishes the first join time from the latest sign-in down to the minute', async () => {
+    getUserMock.mockResolvedValue(
+      makeUser({ timeJoined: new Date(2023, 11, 31, 23, 58, 42).getTime() })
+    );
+    getUserMetadataMock.mockResolvedValue({
+      metadata: { lastSignInAt: new Date(2024, 0, 1, 0, 9, 12).getTime() },
+    });
+
+    await renderPage();
+    expect(screen.getByText('First joined').nextElementSibling).toHaveTextContent(
+      'Dec 31, 2023, 11:58 PM'
+    );
+    expect(screen.getByText('Last seen').nextElementSibling).toHaveTextContent(
+      'Jan 1, 2024, 12:09 AM'
+    );
+  });
+
   it('calls notFound when the user does not exist', async () => {
     getUserMock.mockResolvedValueOnce(undefined);
     await expect(renderPage()).rejects.toThrow('NEXT_NOT_FOUND');
+    expect(getAllSessionHandlesMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses a denied page before reading either the target or its sessions', async () => {
+    const denied = new Error('Access denied');
+    requireSuperAdminMock.mockRejectedValueOnce(denied);
+    await expect(renderPage()).rejects.toBe(denied);
+    expect(getUserMock).not.toHaveBeenCalled();
+    expect(getAllSessionHandlesMock).not.toHaveBeenCalled();
+    expect(settingsSessionIndices).not.toHaveBeenCalled();
+  });
+
+  it('keeps target order and repeats when individual session reads expire or fail', async () => {
+    const first = { sessionHandle: 'recent' };
+    const last = { sessionHandle: 'older' };
+    getAllSessionHandlesMock.mockResolvedValueOnce([
+      'recent',
+      'expired',
+      'gone',
+      'recent',
+      'older',
+    ]);
+    getSessionInformationMock
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(last);
+
+    await renderPage('target');
+    expect(getAllSessionHandlesMock).toHaveBeenCalledWith('target');
+    expect(getSessionInformationMock.mock.calls).toEqual([
+      ['recent'],
+      ['expired'],
+      ['gone'],
+      ['recent'],
+      ['older'],
+    ]);
+    expect(settingsSessionIndices).toHaveBeenCalledTimes(1);
+    expect(settingsSessionIndices).toHaveBeenCalledWith([true, false, false, true, true]);
+    expect(sessionProps).toHaveBeenCalledWith({ sessions: [first, first, last], userId: 'u-1' });
+  });
+
+  it('keeps the account visible when session selection fails', async () => {
+    getAllSessionHandlesMock.mockResolvedValueOnce(['unavailable']);
+    getSessionInformationMock.mockResolvedValueOnce({ sessionHandle: 'unavailable' });
+    jest.mocked(settingsSessionIndices).mockImplementationOnce(() => {
+      throw new Error('Selection failed');
+    });
+    await expect(renderPage()).resolves.toBeUndefined();
+    expect(screen.getByRole('heading', { name: 'user@example.com' })).toBeVisible();
+    expect(sessionProps).toHaveBeenCalledWith({ sessions: [], userId: 'u-1' });
   });
 
   it('renders a standard (non-admin) user with a role-management button', async () => {
@@ -197,6 +338,61 @@ describe('UserDetailPage', () => {
     expect(screen.getByText('You cannot change your own access.')).toBeInTheDocument();
     expect(screen.queryByTestId('role-button')).not.toBeInTheDocument();
     expect(screen.queryByTestId('delete-user')).not.toBeInTheDocument();
+  });
+
+  it('shows a disabled account consistently in the heading and status section', async () => {
+    getUserMock.mockResolvedValue(makeUser({ emails: ['ana.smith@example.test'] }));
+    getUserMetadataMock.mockResolvedValue({ metadata: { disabledAt: 0 } });
+
+    await renderPage();
+
+    expect(screen.getByText('AS')).toBeInTheDocument();
+    expect(screen.getAllByText('Disabled')).toHaveLength(2);
+    expect(screen.getByText(/blocked from signing in until re-enabled/)).toBeInTheDocument();
+    expect(screen.queryByText('Active')).not.toBeInTheDocument();
+  });
+
+  it('keeps the detail page active for a text timestamp', async () => {
+    getUserMetadataMock.mockResolvedValue({ metadata: { disabledAt: '0', lastSignInAt: 1 } });
+
+    await renderPage();
+
+    expect(accountState).toHaveBeenCalledTimes(1);
+    expect(accountState).toHaveBeenCalledWith('page', { disabledAt: '0' }, false);
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
+  });
+
+  it('discards incomplete detail metadata if the timestamp becomes unavailable', async () => {
+    const read = jest
+      .fn()
+      .mockReturnValueOnce(0)
+      .mockImplementationOnce(() => {
+        throw new Error('unavailable');
+      });
+    getUserMetadataMock.mockResolvedValue({
+      metadata: {
+        lastSignInAt: 1_725_000_000_000,
+        get disabledAt() {
+          return read();
+        },
+      },
+    });
+
+    await renderPage();
+
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.getByText(/No sign-in recorded/)).toBeInTheDocument();
+    expect(screen.queryByText('Disabled')).not.toBeInTheDocument();
+  });
+
+  it('keeps the fallback avatar when the email has no local part', async () => {
+    getUserMock.mockResolvedValue(makeUser({ emails: ['@example.test'] }));
+
+    await renderPage();
+
+    expect(screen.getByRole('heading', { name: '@example.test' })).toBeInTheDocument();
+    expect(screen.getByText('—', { selector: 'span[aria-hidden]' })).toBeInTheDocument();
   });
 
   it('still renders when every data loader fails (catch paths)', async () => {
@@ -285,6 +481,17 @@ describe('UserDetailPage login methods', () => {
       screen.getByText('Email and password, Social sign-in, One-time code')
     ).toBeInTheDocument();
     expect(screen.queryByText(/emailpassword/)).not.toBeInTheDocument();
+  });
+
+  it('shows each method once in first-seen order on the account', async () => {
+    const ids = ['constructor', 'thirdparty', 'emailpassword', 'thirdparty', 'constructor'];
+    getUserMock.mockResolvedValue(
+      makeUser({ loginMethods: ids.map((recipeId) => ({ recipeId })) })
+    );
+
+    await renderPage();
+
+    expect(screen.getByText('constructor, Social sign-in, Email and password')).toBeInTheDocument();
   });
 
   it('shows a recipe it does not know as its raw id', async () => {

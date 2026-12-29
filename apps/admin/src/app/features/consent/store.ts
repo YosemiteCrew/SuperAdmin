@@ -3,11 +3,26 @@ import 'server-only';
 import { prisma } from '@superadmin/database';
 
 import {
-  CONSENT_CATEGORIES,
-  type ConsentCategory,
-  type ConsentSource,
-  type ConsentSubmission,
-} from './types';
+  consentActivity,
+  consentEventRow,
+  consentFill,
+  consentLayout,
+  consentWrites,
+  inboxCursor,
+  inboxFallback,
+  ledgerDecisions,
+  ledgerHistory,
+  ledgerHistoryEntry,
+  ledgerLatest,
+  ledgerLookup,
+  ledgerPage,
+  ledgerStates,
+  ledgerSubject,
+} from '@/app/lib/native';
+
+import type { ConsentCategory, ConsentSource, ConsentSubmission } from './types';
+
+const { categories } = consentLayout();
 
 /**
  * Records a consent submission: upserts the subject and appends one immutable
@@ -34,58 +49,46 @@ export async function recordConsent(input: ConsentSubmission): Promise<void> {
   const userId = typeof input.userId === 'string' && input.userId ? input.userId : undefined;
   const email = typeof input.email === 'string' && input.email ? input.email : undefined;
 
-  const subject = await prisma.consentSubject.upsert({
-    where: { consentId },
-    create: {
-      consentId,
-      userId: userId ?? null,
-      email: email ?? null,
-    },
-    // Every decision is activity on the subject, including fully anonymous
-    // submissions. Never touch identity here — see the fill-only-if-absent
-    // writes below.
-    update: { updatedAt: new Date() },
-  });
-
-  // Fill identity in one conditional write. Separate userId/email updates can
-  // interleave and combine two concurrent submissions into one false identity.
-  // Each supplied value may fill a null or confirm the same value; an omitted
-  // half requires the stored half to be null so a partial submission cannot be
-  // attached to an identity somebody else already established.
-  //
-  // `consentId: { equals }` for the same reason as the contact intake: updateMany's
-  // where accepts FILTERS, so a value that turned out to be an object at runtime
-  // would be read as one — `{ not: 'x' }` would stop identifying this subject and
-  // start matching every other one, writing an identity onto strangers' rows.
-  // parseConsentSubmission already rejects a non-string consentId and is the only
-  // path here today, but that makes this function's safety a property of its
-  // caller; this makes it a property of the query.
-  if (userId || email) {
-    await prisma.consentSubject.updateMany({
-      where: {
-        consentId: { equals: consentId },
-        AND: [
-          userId ? { OR: [{ userId: null }, { userId: { equals: userId } }] } : { userId: null },
-          email ? { OR: [{ email: null }, { email: { equals: email } }] } : { email: null },
-        ],
-      },
-      data: {
-        ...(userId ? { userId } : {}),
-        ...(email ? { email } : {}),
-      },
-    });
+  const identity = { consentId, userId, email };
+  let subject: { id: string };
+  for (const step of consentWrites(Boolean(userId), Boolean(email))) {
+    switch (step.kind) {
+      case 'activity':
+        subject = await prisma.consentSubject.upsert(
+          consentActivity({ ...identity, updatedAt: new Date() })
+        );
+        break;
+      case 'fill':
+        await prisma.consentSubject.updateMany(consentFill(identity, step.userId, step.email));
+        break;
+      case 'append':
+        await prisma.consentEvent.createMany({
+          data: input.decisions.map((d) =>
+            consentEventRow({
+              get subjectId() {
+                return subject.id;
+              },
+              get category() {
+                return d.category;
+              },
+              get granted() {
+                return d.granted;
+              },
+              get source() {
+                return input.source;
+              },
+              get policyVersion() {
+                return input.policyVersion;
+              },
+              get userAgent() {
+                return input.userAgent;
+              },
+            })
+          ),
+        });
+        break;
+    }
   }
-
-  await prisma.consentEvent.createMany({
-    data: input.decisions.map((d) => ({
-      subjectId: subject.id,
-      category: d.category,
-      granted: d.granted,
-      source: input.source,
-      policyVersion: input.policyVersion ?? null,
-      userAgent: input.userAgent ?? null,
-    })),
-  });
 }
 
 export type CategoryState = 'granted' | 'withdrawn' | 'unset';
@@ -115,18 +118,7 @@ function toSubjectSummary(
   },
   states: Map<string, Record<ConsentCategory, CategoryState>>
 ): SubjectSummary {
-  return {
-    id: row.id,
-    consentId: row.consentId,
-    userId: row.userId,
-    email: row.email,
-    updatedAt: row.updatedAt,
-    state: states.get(row.id) ?? emptyState(),
-  };
-}
-
-function emptyState(): Record<ConsentCategory, CategoryState> {
-  return { analytics: 'unset', marketing: 'unset' };
+  return ledgerSubject(row, states, categories);
 }
 
 /**
@@ -141,30 +133,14 @@ async function currentStateFor(
   const result = new Map<string, Record<ConsentCategory, CategoryState>>();
   if (subjectIds.length === 0) return result;
 
-  const latest = await prisma.consentEvent.groupBy({
-    by: ['subjectId', 'category'],
-    where: { subjectId: { in: subjectIds } },
-    _max: { seq: true },
-  });
+  const latest = await prisma.consentEvent.groupBy(ledgerLatest(subjectIds));
+  const query = ledgerDecisions(latest.map((entry) => entry._max.seq));
+  if (!query) return result;
 
-  const maxSeqs = latest
-    .map((l) => l._max.seq)
-    .filter((s): s is bigint => s !== null && s !== undefined);
-  if (maxSeqs.length === 0) return result;
-
-  const events = await prisma.consentEvent.findMany({ where: { seq: { in: maxSeqs } } });
-
-  for (const ev of events) {
-    const state = result.get(ev.subjectId) ?? emptyState();
-    if ((CONSENT_CATEGORIES as readonly string[]).includes(ev.category)) {
-      state[ev.category as ConsentCategory] = ev.granted ? 'granted' : 'withdrawn';
-    }
-    result.set(ev.subjectId, state);
-  }
+  const events = await prisma.consentEvent.findMany(query);
+  ledgerStates(events, result, categories);
   return result;
 }
-
-const PAGE_SIZE = 25;
 
 interface ConsentCursor {
   updatedAt: Date;
@@ -188,15 +164,15 @@ function parseConsentCursor(value: string | undefined): ConsentCursor | undefine
       !('updatedAt' in parsed) ||
       !('id' in parsed) ||
       typeof parsed.updatedAt !== 'number' ||
-      !Number.isFinite(parsed.updatedAt) ||
-      typeof parsed.id !== 'string' ||
-      parsed.id.length === 0
+      !Number.isFinite(parsed.updatedAt)
     ) {
       return undefined;
     }
 
+    const id = inboxCursor(parsed.id);
+    if (id === undefined) return undefined;
     const updatedAt = new Date(parsed.updatedAt);
-    return Number.isNaN(updatedAt.getTime()) ? undefined : { updatedAt, id: parsed.id };
+    return Number.isNaN(updatedAt.getTime()) ? undefined : { updatedAt, id };
   } catch {
     return undefined;
   }
@@ -207,28 +183,9 @@ export async function listConsentSubjects(params: {
   cursor?: string;
 }): Promise<{ subjects: SubjectSummary[]; nextCursor: string | null }> {
   const search = params.search?.trim();
-  const searchFilter = search
-    ? {
-        OR: [
-          { email: { contains: search, mode: 'insensitive' as const } },
-          { consentId: { contains: search } },
-        ],
-      }
-    : {};
   const cursor = parseConsentCursor(params.cursor);
-  const cursorFilter = cursor
-    ? {
-        OR: [
-          { updatedAt: { lt: cursor.updatedAt } },
-          { updatedAt: cursor.updatedAt, id: { lt: cursor.id } },
-        ],
-      }
-    : {};
-  const query = {
-    where: { AND: [searchFilter, cursorFilter] },
-    orderBy: [{ updatedAt: 'desc' as const }, { id: 'desc' as const }],
-    take: PAGE_SIZE + 1,
-  };
+  const query = ledgerPage(search, cursor);
+  const { take } = query;
 
   let rows = await prisma.consentSubject.findMany(query);
 
@@ -236,15 +193,15 @@ export async function listConsentSubjects(params: {
   // result set. Falling back keeps a shared/bookmarked URL from claiming the
   // ledger is empty. An invalid cursor already executes this same first-page
   // query once because parseConsentCursor deliberately ignores it.
-  if (rows.length === 0 && cursor) {
+  if (inboxFallback(rows.length, Boolean(cursor))) {
     rows = await prisma.consentSubject.findMany({
       ...query,
-      where: searchFilter,
+      where: query.where.AND[0],
     });
   }
 
-  const hasMore = rows.length > PAGE_SIZE;
-  const page = hasMore ? rows.slice(0, PAGE_SIZE) : rows;
+  const hasMore = rows.length >= take;
+  const page = hasMore ? rows.slice(0, take - 1) : rows;
   const states = await currentStateFor(page.map((r) => r.id));
 
   return {
@@ -267,31 +224,17 @@ export interface SubjectDetail {
   history: ConsentHistoryEntry[];
 }
 
-const HISTORY_LIMIT = 500;
-
 export async function getSubjectDetail(subjectId: string): Promise<SubjectDetail | null> {
-  const row = await prisma.consentSubject.findUnique({ where: { id: subjectId } });
+  const row = await prisma.consentSubject.findUnique(ledgerLookup(subjectId));
   if (!row) return null;
 
   const [states, events] = await Promise.all([
     currentStateFor([row.id]),
-    prisma.consentEvent.findMany({
-      where: { subjectId: row.id },
-      // seq desc is true reverse-chronological even within a millisecond.
-      orderBy: { seq: 'desc' },
-      take: HISTORY_LIMIT,
-    }),
+    prisma.consentEvent.findMany(ledgerHistory(row.id)),
   ]);
 
   return {
     subject: toSubjectSummary(row, states),
-    history: events.map((e) => ({
-      id: e.id,
-      category: e.category as ConsentCategory,
-      granted: e.granted,
-      source: e.source as ConsentSource,
-      policyVersion: e.policyVersion,
-      createdAt: e.createdAt,
-    })),
+    history: events.map(ledgerHistoryEntry),
   };
 }

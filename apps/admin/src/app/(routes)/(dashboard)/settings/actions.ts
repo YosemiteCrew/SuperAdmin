@@ -10,26 +10,19 @@ import SessionNode from 'supertokens-node/recipe/session';
 import { requireSuperAdmin } from '@/app/config/backend';
 import { recordAuditEvent } from '@/app/features/audit/store';
 import { isValidEmail } from '@/app/features/settings/email';
-
-const SESSION_COOKIE_NAMES = [
-  'sAccessToken',
-  'sRefreshToken',
-  'sFrontToken',
-  'sAntiCsrf',
-  'st-last-access-token-update',
-];
+import {
+  clearSettingsSession,
+  settingsEmail,
+  settingsOutcome,
+  settingsUpdate,
+} from '@/app/lib/native';
 
 export async function signOutEverywhereAction() {
   const { userId } = await requireSuperAdmin();
   await SessionNode.revokeAllSessionsForUser(userId);
-  // Clear the local cookies too: otherwise the still-present sAccessToken makes
-  // the proxy treat the follow-up /auth request as authenticated and bounce it
-  // back to /dashboard, where the revoked session is rejected — a redirect loop.
   const cookieStore = await cookies();
-  for (const name of SESSION_COOKIE_NAMES) {
-    cookieStore.delete(name);
-  }
-  redirect('/auth');
+  const path = clearSettingsSession((name) => cookieStore.delete(name));
+  redirect(path);
 }
 
 export interface ChangeEmailResult {
@@ -45,42 +38,22 @@ export interface ChangeEmailResult {
 export async function changeEmailAction(rawEmail: string): Promise<ChangeEmailResult> {
   const { userId } = await requireSuperAdmin();
 
-  const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
-  if (!isValidEmail(email)) {
-    return { ok: false, message: 'Enter a valid email address.' };
-  }
+  const address = settingsEmail(rawEmail, (value) => value.trim().toLowerCase(), isValidEmail);
+  if ('ok' in address) return address;
 
   const user = await SuperTokens.getUser(userId);
-  const method = user?.loginMethods.find((m) => m.recipeId === 'emailpassword');
-  if (!method) {
-    return { ok: false, message: 'This account has no email/password login to update.' };
-  }
-  if (method.email?.toLowerCase() === email) {
-    return { ok: false, message: 'That is already your email address.' };
-  }
+  const update = settingsUpdate(
+    address.email,
+    (recipe) => user?.loginMethods.find((method) => method.recipeId === recipe),
+    (method) => method.email?.toLowerCase()
+  );
+  if ('ok' in update) return update;
 
-  const result = await EmailPasswordNode.updateEmailOrPassword({
-    recipeUserId: method.recipeUserId,
-    email,
-  });
-
-  if (result.status === 'EMAIL_ALREADY_EXISTS_ERROR') {
-    return { ok: false, message: 'That email is already in use by another account.' };
+  const result = await EmailPasswordNode.updateEmailOrPassword(update);
+  const plan = settingsOutcome((status) => result.status === status, userId, address.email);
+  if ('audit' in plan) {
+    await recordAuditEvent(plan.audit);
+    revalidatePath(plan.path);
   }
-  if (result.status === 'EMAIL_CHANGE_NOT_ALLOWED_ERROR') {
-    return { ok: false, message: 'Email change is not allowed for this account.' };
-  }
-  if (result.status !== 'OK') {
-    return { ok: false, message: 'Could not update your email. Please try again.' };
-  }
-
-  await recordAuditEvent({
-    action: 'user.email_change',
-    actorId: userId,
-    targetType: 'user',
-    targetId: userId,
-    targetLabel: email,
-  });
-  revalidatePath('/settings');
-  return { ok: true, message: 'Email updated. Please verify your new address.' };
+  return plan.result;
 }

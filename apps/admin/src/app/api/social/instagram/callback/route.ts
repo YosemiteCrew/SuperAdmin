@@ -12,8 +12,12 @@ import { unseal } from '@/app/features/social/secrets';
 import { writeInstagramConnection } from '@/app/features/social/store';
 import type { InstagramConnection } from '@/app/features/social/types';
 import { logger } from '@/app/lib/logger';
+import { connectionCompletion, connectionExpiry, connectionQuery } from '@/app/lib/native';
 
-function backToPanel(params: Record<string, string>): NextResponse {
+function backToPanel(
+  plan: ReturnType<typeof connectionCompletion>,
+  params: Record<string, string>
+): NextResponse {
   // NOT request.url: on the Amplify SSR runtime that is the internal origin
   // (http://localhost:3000), so redirecting against it sends the browser to a
   // dead local address. appOrigin is the public origin and is already validated
@@ -21,27 +25,29 @@ function backToPanel(params: Record<string, string>): NextResponse {
   const url = new URL('/social', publicEnv.appOrigin);
   Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
   const response = NextResponse.redirect(url);
-  response.cookies.delete({ name: INSTAGRAM_OAUTH_COOKIE, path: '/api/social/instagram' });
+  response.cookies.delete({ name: INSTAGRAM_OAUTH_COOKIE, path: plan.path });
   return response;
 }
 
 export function GET(request: NextRequest): Promise<Response> {
   return withSuperAdmin(request, async (actor) => {
     const config = getInstagramConfig();
-    if (!config) return backToPanel({ error: 'unconfigured' });
+    const plan = connectionCompletion('instagram');
+    if (!config) return backToPanel(plan, plan.unconfigured);
 
     const query = request.nextUrl.searchParams;
     const denied = query.get('error');
-    if (denied) return backToPanel({ error: denied });
+    if (denied) return backToPanel(plan, { error: denied });
 
-    const code = query.get('code');
-    const state = query.get('state');
-    if (!code || !state) return backToPanel({ error: 'missing_code' });
+    const code = query.get('code') ?? '';
+    const state = query.get('state') ?? '';
+    const queryError = connectionQuery(Boolean(code), Boolean(state));
+    if (queryError) return backToPanel(plan, { error: queryError });
 
     const sealed = request.cookies.get(INSTAGRAM_OAUTH_COOKIE)?.value;
     const expected = sealed ? parseStateCookie(unseal(sealed, config.tokenKey) ?? '') : null;
     if (!expected || !statesMatch(expected, state)) {
-      return backToPanel({ error: 'state_mismatch' });
+      return backToPanel(plan, plan.mismatch);
     }
 
     try {
@@ -67,24 +73,24 @@ export function GET(request: NextRequest): Promise<Response> {
         userId: profile.userId || short.userId,
         username: profile.username,
         accessToken: long.accessToken,
-        expiresAt: now + long.expiresIn * 1000,
+        expiresAt: connectionExpiry(now, long.expiresIn * 1),
         connectedAt: now,
         connectedByEmail: actor.email,
       };
       await writeInstagramConnection(config, connection);
       await recordAuditEvent({
-        action: 'social.connect',
+        action: plan.action,
         actorId: actor.userId,
-        targetType: 'social_account',
-        targetId: `instagram:${connection.userId}`,
-        targetLabel: connection.username ? `Instagram @${connection.username}` : 'Instagram',
+        targetType: plan.targetType,
+        targetId: `${plan.prefix}${connection.userId}`,
+        targetLabel: connection.username ? `${plan.label} @${connection.username}` : plan.label,
       });
-      return backToPanel({ connected: 'instagram' });
+      return backToPanel(plan, plan.success);
     } catch (error) {
-      logger.error('Instagram authorization failed', {
+      logger.error(plan.failure, {
         error: error instanceof Error ? error.message : String(error),
       });
-      return backToPanel({ error: 'exchange_failed' });
+      return backToPanel(plan, plan.exchangeError);
     }
   });
 }

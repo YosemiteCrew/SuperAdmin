@@ -1,6 +1,7 @@
 import { IoBusinessOutline, IoCutOutline, IoHomeOutline, IoMedkitOutline } from 'react-icons/io5';
 
 import type { BusinessType } from '@/app/features/organizations/types';
+import visuals from '@/app/features/organizations/visuals.json';
 
 type Visual = {
   Icon: typeof IoBusinessOutline;
@@ -8,46 +9,25 @@ type Visual = {
   color: string;
 };
 
-/**
- * Warm-bone identity chip per business type. Every colour is a theme-aware
- * token, so the chip follows light and dark without a second definition.
- *
- * `type` reaches `organizationVisual` from the backend's `type: String`
- * column, not a validated union, so a value outside `BusinessType` is
- * reachable at runtime even though the parameter is typed as one. Keying
- * this map by `BusinessType` claims the lookup always resolves, which makes
- * the `?? FALLBACK` below read as dead code while it is the only thing
- * standing between an unrecognised type and an `undefined` destructure.
- */
-const TYPE_VISUALS: Record<BusinessType, Visual | undefined> = {
-  HOSPITAL: {
-    Icon: IoMedkitOutline,
-    background: 'var(--blue-soft)',
-    color: 'var(--blue-text)',
-  },
-  GROOMER: {
-    Icon: IoCutOutline,
-    background: 'var(--avatar-violet-bg)',
-    color: 'var(--avatar-violet-ink)',
-  },
-  BOARDER: {
-    Icon: IoHomeOutline,
-    background: 'var(--avatar-amber-bg)',
-    color: 'var(--avatar-amber-ink)',
-  },
-  BREEDER: {
-    Icon: IoBusinessOutline,
-    background: 'var(--avatar-green-bg)',
-    color: 'var(--avatar-green-ink)',
-  },
-};
+const icons = new Map([
+  ['Medkit', IoMedkitOutline],
+  ['Cut', IoCutOutline],
+  ['Home', IoHomeOutline],
+  ['Business', IoBusinessOutline],
+]);
 
-const FALLBACK: Visual = {
-  Icon: IoBusinessOutline,
-  background: 'var(--screen-2)',
-  color: 'var(--ink-faint)',
-};
+function bindVisual({ icon, background, color }: typeof visuals.fallback): Visual {
+  const Icon = icons.get(icon);
+  if (!Icon) throw new Error(`Unknown organization icon: ${icon}`);
+  return { Icon, background, color };
+}
+
+const choices: Record<BusinessType, typeof visuals.fallback> = visuals.types;
+const TYPE_VISUALS = new Map(
+  Object.entries(choices).map(([type, choice]) => [type, bindVisual(choice)])
+);
+const FALLBACK = bindVisual(visuals.fallback);
 
 export function organizationVisual(type: BusinessType): Visual {
-  return TYPE_VISUALS[type] ?? FALLBACK;
+  return TYPE_VISUALS.get(type) ?? FALLBACK;
 }

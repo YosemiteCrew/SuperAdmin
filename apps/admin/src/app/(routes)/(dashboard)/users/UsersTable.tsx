@@ -3,6 +3,8 @@
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 
+import { TableAvatar, type Avatar } from '@/app/ui/components/TableAvatar';
+
 import {
   bulkDeleteUsersAction,
   bulkDisableUsersAction,
@@ -14,6 +16,7 @@ import { UserRowActions } from './UserRowActions';
 
 export type UserRow = {
   id: string;
+  avatar: Avatar;
   primaryEmail: string;
   extraEmailCount: number;
   methods: string;
@@ -31,25 +34,6 @@ const BULK_BTN =
 const TH =
   'px-[18px] py-3 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[color:var(--ink-faint)]';
 const TD = 'px-[18px] py-3 text-[13.5px] text-[color:var(--ink-muted)]';
-
-const AVATAR_PALETTE = [
-  'bg-[var(--avatar-violet-bg)] text-[color:var(--avatar-violet-ink)]',
-  'bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)]',
-  'bg-[var(--avatar-amber-bg)] text-[color:var(--avatar-amber-ink)]',
-];
-
-function initialsFor(email: string): string {
-  const local = email.split('@')[0] ?? '';
-  const parts = local.split(/[._-]+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return local.slice(0, 2).toUpperCase() || '—';
-}
-
-function avatarClassFor(id: string): string {
-  let hash = 0;
-  for (const char of id) hash = (hash + char.codePointAt(0)!) % 255;
-  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
-}
 
 interface Feedback {
   kind: 'status' | 'alert';
@@ -259,12 +243,7 @@ export function UsersTable({ rows }: Readonly<{ rows: UserRow[] }>) {
                 </td>
                 <td className="px-[18px] py-3">
                   <span className="flex min-w-0 items-center gap-[10px]">
-                    <span
-                      aria-hidden="true"
-                      className={`flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full text-[10.5px] font-bold ${avatarClassFor(row.id)}`}
-                    >
-                      {initialsFor(row.primaryEmail)}
-                    </span>
+                    <TableAvatar kind="user" avatar={row.avatar} />
                     <span className="flex min-w-0 items-center gap-2">
                       <Link
                         href={`/users/${row.id}`}

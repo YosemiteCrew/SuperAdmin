@@ -15,6 +15,7 @@ jest.mock('@/app/config/env.server', () => ({
 
 import { prisma } from '@superadmin/database';
 import { GET } from '@/app/api/health/route';
+import { healthResponse } from '@/app/lib/native';
 
 const mockQueryRaw = prisma.$queryRaw as unknown as jest.Mock;
 
@@ -52,6 +53,38 @@ describe('GET /api/health', () => {
       expect(json.uptime).toBeGreaterThanOrEqual(0);
       expect(typeof json.timestamp).toBe('string');
       expect(typeof json.env).toBe('string');
+    });
+
+    it('uses the response instant independently of the uptime reading', async () => {
+      jest.useFakeTimers({ now: -1 });
+      const now = jest.spyOn(Date, 'now').mockReturnValue(0);
+      try {
+        const response = await GET();
+        const body = (await response.json()) as HealthBody;
+        expect(body.timestamp).toBe('1969-12-31T23:59:59.999Z');
+      } finally {
+        now.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+
+    it('rejects invalid response dates and accepts the full calendar range', () => {
+      const respond = (timestamp: Date) =>
+        healthResponse({
+          reason: null,
+          contact: true,
+          consent: false,
+          start: 0,
+          now: 1000,
+          timestamp,
+          env: undefined,
+          buildSha: undefined,
+        });
+      expect(() => respond(new Date(Number.NaN))).toThrow('Invalid time value');
+      for (const ms of [-8640000000000000, -1, 0, 951782400123, 8640000000000000]) {
+        const date = new Date(ms);
+        expect(respond(date).body.timestamp).toBe(date.toISOString());
+      }
     });
 
     it('emits no-store cache header', async () => {
@@ -207,6 +240,24 @@ describe('GET /api/health', () => {
       process.env.NEXT_PUBLIC_BUILD_SHA = 'abc1234';
       const json = (await (await GET()).json()) as HealthBody;
       expect(json.buildSha).toBe('abc1234');
+    });
+
+    it('keeps the exact response fields and cache policy on both probe outcomes', async () => {
+      process.env.NEXT_PUBLIC_BUILD_SHA = '\uFEFF build-42 \t';
+      const fields = ['status', 'database', 'intake', 'uptime', 'timestamp', 'env', 'buildSha'];
+      const ok = await GET();
+      const body = await ok.json();
+      expect(Object.keys(body)).toEqual(fields);
+      expect(body.buildSha).toBe('build-42');
+      expect(ok.headers.get('Cache-Control')).toBe('no-store, max-age=0');
+
+      mockQueryRaw.mockRejectedValueOnce(Object.assign(new Error('unavailable'), { code: 123 }));
+      const down = await GET();
+      const failed = await down.json();
+      expect(Object.keys(failed)).toEqual([...fields.slice(0, 2), 'reason', ...fields.slice(2)]);
+      expect(failed.reason).toEqual({ name: 'Error', code: null });
+      expect(failed.buildSha).toBe(body.buildSha);
+      expect(down.headers.get('Cache-Control')).toBe(ok.headers.get('Cache-Control'));
     });
 
     it('publishes null when the build supplied no sha at all', async () => {

@@ -3,6 +3,8 @@ import { unstable_cache } from 'next/cache';
 import supertokens from 'supertokens-node';
 import TotpNode from 'supertokens-node/recipe/totp';
 
+import { adoptionStats } from '@/app/lib/native';
+
 export type { DayBucket } from './types';
 
 // Sample up to this many users for TOTP checks; kept small to limit API calls.
@@ -28,21 +30,10 @@ export const getMFAStats = unstable_cache(
       tenantId: 'public',
       limit: MFA_SAMPLE_SIZE,
     });
-    if (users.length === 0) return { mfaEnabled: 0, total: 0, adoptionPct: 0 };
+    if (users.length === 0) return adoptionStats();
 
     const results = await Promise.allSettled(users.map((u) => TotpNode.listDevices(u.id)));
-    const mfaEnabled = results.filter(
-      (r) =>
-        r.status === 'fulfilled' &&
-        r.value.status === 'OK' &&
-        r.value.devices.some((d) => d.verified)
-    ).length;
-
-    return {
-      mfaEnabled,
-      total: users.length,
-      adoptionPct: Math.round((mfaEnabled / users.length) * 100),
-    };
+    return adoptionStats(results, () => users.length);
   },
   ['analytics-mfa-stats'],
   { revalidate: 300 }

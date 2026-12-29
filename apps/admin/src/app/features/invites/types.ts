@@ -1,3 +1,5 @@
+import { invitationStatus } from '@/app/lib/native';
+
 export interface InviteRecord {
   id: string;
   token: string;
@@ -16,8 +18,8 @@ export interface InviteRecord {
 export type InviteStatus = 'pending' | 'used' | 'expired' | 'revoked';
 
 export function inviteStatus(invite: InviteRecord): InviteStatus {
-  if (invite.revokedAt) return 'revoked';
-  if (invite.usedAt) return 'used';
-  if (Date.now() > invite.expiresAt) return 'expired';
-  return 'pending';
+  return invitationStatus(
+    (field) => Boolean(invite[field]),
+    () => [Date.now(), invite.expiresAt]
+  );
 }

@@ -1,3 +1,6 @@
+import { displayLabel } from '@/app/lib/utils';
+import labels from './labels.json';
+
 /** Privileged super-admin actions worth recording in the audit trail. */
 export type AuditAction =
   | 'user.delete'
@@ -63,16 +66,8 @@ export type AuditTargetType = (typeof AUDIT_TARGET_TYPES)[number];
  * for it is a type error here rather than a `data_request` pill on the audit
  * screen.
  */
-export const AUDIT_TARGET_TYPE_LABELS: Readonly<Record<AuditTargetType, string>> = {
-  user: 'User',
-  organization: 'Business',
-  invite: 'Invite',
-  system: 'System',
-  ap_token: 'AP token',
-  contact_request: 'Contact request',
-  data_request: 'Data request',
-  social_account: 'Social account',
-};
+export const AUDIT_TARGET_TYPE_LABELS: Readonly<Record<AuditTargetType, string>> =
+  labels.targets satisfies Record<Exclude<keyof typeof labels.targets, AuditTargetType>, never>;
 
 /**
  * The target kind in words, or the raw value if it is one this build does not
@@ -87,7 +82,7 @@ export const AUDIT_TARGET_TYPE_LABELS: Readonly<Record<AuditTargetType, string>>
  * `AuditTargetType` so the call sites cannot claim every lookup resolves.
  */
 export function describeAuditTargetType(targetType: string): string {
-  return (AUDIT_TARGET_TYPE_LABELS as Record<string, string | undefined>)[targetType] ?? targetType;
+  return displayLabel(AUDIT_TARGET_TYPE_LABELS, targetType);
 }
 
 /** A single recorded action: who did what, to whom, and when. */

@@ -11,6 +11,7 @@ import {
   isPanelSession,
   isSuperAdminUser,
 } from '@/app/config/backend';
+import { actionGuard, isMfaComplete, sameAppOrigin } from '@/app/lib/native';
 import { publicEnv } from '@/app/config/env.public';
 
 export interface AdminActor {
@@ -29,27 +30,39 @@ export function withSuperAdmin(
 ): Promise<Response> {
   ensureSuperTokensInit();
   return withSession(request, async (error, session) => {
-    if (error) return NextResponse.json({ error: 'Session error' }, { status: 500 });
-    if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const checks: Parameters<typeof actionGuard>[0] = [];
+    type Stage = (typeof checks)[number][0];
+
+    function check(stage: Stage, passed: boolean, expected: Stage | 'lookup') {
+      checks.push([stage, passed]);
+      const decision = actionGuard(checks);
+      if (decision.kind === 'deny') {
+        return NextResponse.json({ error: decision.error }, { status: decision.status });
+      }
+      if (!passed || decision.kind !== 'check' || decision.next !== expected) {
+        throw new Error('Unexpected action guard decision');
+      }
+      return null;
+    }
+
+    const failure = check('session', !error, 'present');
+    if (failure) return failure;
+    const missing = check('present', Boolean(session), 'panel');
+    if (missing) return missing;
+    if (!session) throw new Error('Missing session');
 
     const payload = session.getAccessTokenPayload() as Record<string, unknown>;
-    if (!(await isPanelSession(payload))) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const mfa = payload['st-mfa'];
-    const mfaComplete =
-      typeof mfa === 'object' && mfa !== null && (mfa as { v?: boolean }).v === true;
-    if (!mfaComplete) {
-      return NextResponse.json({ error: 'Second factor required' }, { status: 403 });
-    }
+    const panel = check('panel', (await isPanelSession(payload)) === true, 'mfa');
+    if (panel) return panel;
+    const factor = check('mfa', isMfaComplete(payload) === true, 'role');
+    if (factor) return factor;
 
     const userId = session.getUserId();
-    if (!(await isSuperAdminUser(userId))) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-    if (await isDisabledOrUnknown(userId)) {
-      return NextResponse.json({ error: 'Account disabled' }, { status: 403 });
-    }
+    if (typeof userId !== 'string' || !userId) throw new Error('Missing session user');
+    const role = check('role', (await isSuperAdminUser(userId)) === true, 'enabled');
+    if (role) return role;
+    const account = check('enabled', (await isDisabledOrUnknown(userId)) === false, 'lookup');
+    if (account) return account;
 
     const user = await SuperTokens.getUser(userId);
     return handler({ userId, email: user?.emails[0] ?? userId });
@@ -62,18 +75,9 @@ export function withSuperAdmin(
  * second, explicit layer so the protection does not rest on cookie policy alone.
  */
 export function isSameOrigin(request: NextRequest): boolean {
-  const origin = request.headers.get('origin');
-  // Same-origin fetches from a browser always send Origin. Its absence means a
-  // non-browser client, which cannot be riding a victim's ambient cookies.
-  if (!origin) return true;
-  try {
-    // Compare against the PUBLIC origin, never request.nextUrl. On the Amplify
-    // SSR runtime nextUrl.host is the internal host (localhost:3000), so the
-    // browser's real Origin never matched it and every state-changing POST was
-    // refused 403 - while an Origin-less request sailed through. That is the
-    // protection inverted: it rejected exactly the requests it should allow.
-    return new URL(origin).origin === new URL(publicEnv.appOrigin).origin;
-  } catch {
-    return false;
-  }
+  return sameAppOrigin(
+    request.headers.get('origin'),
+    (origin) => new URL(origin).origin,
+    () => new URL(publicEnv.appOrigin).origin
+  );
 }

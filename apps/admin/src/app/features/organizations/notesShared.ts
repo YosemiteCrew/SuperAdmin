@@ -4,8 +4,10 @@
  * OrgNotes.tsx can use the character limit and the OrgNote shape without
  * dragging server-only code into the browser bundle.
  */
-export const MAX_NOTES = 50;
-export const MAX_NOTE_CHARS = 2000;
+import visuals from './visuals.json';
+
+export const MAX_NOTES = visuals.notes.history;
+export const MAX_NOTE_CHARS = visuals.notes.characters;
 
 export interface OrgNote {
   id: string;

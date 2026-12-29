@@ -7,6 +7,7 @@ import { buildAuthorizeUrl } from '@/app/features/social/instagram';
 import { INSTAGRAM_OAUTH_COOKIE, OAUTH_COOKIE_MAX_AGE } from '@/app/features/social/oauthCookie';
 import { createOAuthState } from '@/app/features/social/pkce';
 import { seal } from '@/app/features/social/secrets';
+import { connectionStart } from '@/app/lib/native';
 
 /**
  * Starts the Instagram business-login flow. POST only, from the connect button,
@@ -15,18 +16,17 @@ import { seal } from '@/app/features/social/secrets';
  * redirects off-site.
  */
 export function POST(request: NextRequest): Promise<Response> {
-  if (!isSameOrigin(request)) {
-    return Promise.resolve(
-      NextResponse.json({ error: 'Cross-origin request refused' }, { status: 403 })
-    );
+  const plan = connectionStart('instagram', isSameOrigin(request));
+  if ('error' in plan) {
+    return Promise.resolve(NextResponse.json({ error: plan.error }, { status: plan.status }));
   }
 
   return withSuperAdmin(request, async () => {
     const config = getInstagramConfig();
-    if (!config) {
+    if (!config || plan.pkce) {
       return NextResponse.json(
-        { error: 'Instagram posting is not configured', missing: missingInstagramEnv() },
-        { status: 503 }
+        { error: plan.unavailable, missing: missingInstagramEnv() },
+        { status: plan.status }
       );
     }
 
@@ -39,11 +39,7 @@ export function POST(request: NextRequest): Promise<Response> {
       }),
     });
     response.cookies.set(INSTAGRAM_OAUTH_COOKIE, seal(JSON.stringify({ state }), config.tokenKey), {
-      httpOnly: true,
-      secure: true,
-      // Lax, not Strict: the callback is a top-level navigation from instagram.com.
-      sameSite: 'lax',
-      path: '/api/social/instagram',
+      ...plan.cookie,
       maxAge: OAUTH_COOKIE_MAX_AGE,
     });
     return response;

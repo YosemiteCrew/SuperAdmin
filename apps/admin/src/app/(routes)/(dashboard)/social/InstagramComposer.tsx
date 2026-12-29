@@ -3,7 +3,7 @@
 import { useId, useRef, useState } from 'react';
 
 import { finishReel, submitReel } from '@/app/features/social/instagramClient';
-import { MAX_CAPTION_LENGTH } from '@/app/features/social/postRequest';
+import { MAX_CAPTION_LENGTH } from '@/app/features/social/limits';
 
 const FIELD =
   'w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-sm text-ink outline-none focus-visible:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink';

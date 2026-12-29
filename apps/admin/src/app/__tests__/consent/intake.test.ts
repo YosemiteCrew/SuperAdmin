@@ -129,6 +129,7 @@ describe('parseConsentSubmission', () => {
     ['missing source', { source: undefined }],
     ['empty decisions', { decisions: [] }],
     ['non-array decisions', { decisions: 'analytics' }],
+    ['null decision', { decisions: [null] }],
     ['unknown category', { decisions: [{ category: 'ads', granted: true }] }],
     ['non-boolean granted', { decisions: [{ category: 'analytics', granted: 'yes' }] }],
     ['too many decisions', { decisions: Array(9).fill({ category: 'analytics', granted: true }) }],

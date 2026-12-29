@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@superadmin/database';
 
 import { serverEnv } from '@/app/config/env.server';
+import { healthResponse } from '@/app/lib/native';
 
 const startedAt = Date.now();
 
@@ -56,28 +57,22 @@ function describe(error: unknown): { name: string; code: string | null } {
  * that reads the body, tell "no submissions have arrived" apart from "the path
  * has been refusing every submission since the day it was deployed".
  */
-function intakeStatus(): Record<'contact' | 'consent', 'configured' | 'unconfigured'> {
+function intakeStatus() {
   return {
-    contact: serverEnv.contactIntakeKey ? 'configured' : 'unconfigured',
-    consent: serverEnv.consentIntakeKey ? 'configured' : 'unconfigured',
+    contact: Boolean(serverEnv.contactIntakeKey),
+    consent: Boolean(serverEnv.consentIntakeKey),
   };
 }
 
 /**
- * The commit this artifact was built from, or null when the build did not
- * supply one.
+ * The response reports the build label, or null when the build did not supply one.
  *
  * Published for the same reason `intake` is: it lets a check that reads this
  * body tell one deployment from another, so an assertion about the deployed
  * configuration can be tied to the artifact it was made against rather than
  * repeated on a timer.
  *
- * `||` rather than `??`, deliberately. The build writes NEXT_PUBLIC_BUILD_SHA
- * from its own commit id, so a build environment that does not supply one
- * yields the variable with an EMPTY value rather than no variable at all.
- * `??` passes `''` through and this field would publish an empty string as
- * though it were a sha - the same trap the intake fields avoid by treating an
- * empty key as unconfigured.
+ * Empty and whitespace-only labels also produce null.
  *
  * DISCLOSURE, weighed rather than assumed - this endpoint is unauthenticated
  * (proxy.ts:42 lists it as intentionally public) and this is the panel's
@@ -146,8 +141,8 @@ function intakeStatus(): Record<'contact' | 'consent', 'configured' | 'unconfigu
  * user - infrastructure a caller could then reach - which is why `reason` is
  * narrowed above to an error's class and code.
  */
-function buildSha(): string | null {
-  return process.env.NEXT_PUBLIC_BUILD_SHA?.trim() || null;
+function buildSha(): string | undefined {
+  return process.env.NEXT_PUBLIC_BUILD_SHA;
 }
 
 /**
@@ -160,13 +155,11 @@ function buildSha(): string | null {
  * A 503 is the signal an uptime monitor can act on.
  */
 export async function GET() {
-  let database: 'up' | 'down' = 'up';
   let reason: { name: string; code: string | null } | null = null;
 
   try {
     await prisma.$queryRaw`SELECT 1`;
   } catch (error) {
-    database = 'down';
     reason = describe(error);
     // Swallowing this entirely is what made the 2026-08-21 outage opaque: the
     // endpoint reported "down" with no way to tell one cause from another
@@ -176,24 +169,14 @@ export async function GET() {
     console.error('[health] database probe failed', error);
   }
 
-  const healthy = database === 'up';
-
-  return NextResponse.json(
-    {
-      status: healthy ? 'ok' : 'degraded',
-      database,
-      ...(reason ? { reason } : {}),
-      intake: intakeStatus(),
-      uptime: Math.floor((Date.now() - startedAt) / 1000),
-      timestamp: new Date().toISOString(),
-      env: process.env.NODE_ENV ?? 'development',
-      buildSha: buildSha(),
-    },
-    {
-      status: healthy ? 200 : 503,
-      headers: {
-        'Cache-Control': 'no-store, max-age=0',
-      },
-    }
-  );
+  const { body, init } = healthResponse({
+    reason,
+    ...intakeStatus(),
+    start: startedAt,
+    now: Date.now(),
+    timestamp: new Date(),
+    env: process.env.NODE_ENV,
+    buildSha: buildSha(),
+  });
+  return NextResponse.json(body, init);
 }

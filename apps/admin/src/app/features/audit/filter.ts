@@ -1,5 +1,7 @@
+import { auditDayBound, auditDownloadQuery, auditPage, auditRequestedPage } from '@/app/lib/native';
+
 import { AUDIT_META } from './audit';
-import type { AuditAction, AuditEvent } from './types';
+import type { AuditAction } from './types';
 
 export type AuditActionFilter = AuditAction | 'all';
 
@@ -17,24 +19,14 @@ export interface AuditFilterOptions {
   to?: number;
 }
 
-/** Filters events by action, a case-insensitive actor/target search, and a date range. */
-export function filterAuditEvents(events: AuditEvent[], options: AuditFilterOptions): AuditEvent[] {
-  const action = options.action ?? 'all';
-  const search = (options.search ?? '').trim().toLowerCase();
-  return events.filter((event) => {
-    if (action !== 'all' && event.action !== action) return false;
-    if (typeof options.from === 'number' && event.at < options.from) return false;
-    if (typeof options.to === 'number' && event.at > options.to) return false;
-    if (search) {
-      const haystack =
-        `${event.actorEmail} ${event.targetLabel ?? ''} ${event.targetId}`.toLowerCase();
-      if (!haystack.includes(search)) return false;
-    }
-    return true;
-  });
+export interface AuditFilterFields {
+  action?: string;
+  search?: string;
+  from?: string;
+  to?: string;
 }
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+export { filterAuditEvents } from '@/app/lib/native';
 
 /**
  * Parses a `YYYY-MM-DD` query value into an epoch-ms bound. `end` extends to the
@@ -46,17 +38,32 @@ export function parseAuditDate(
   boundary: 'start' | 'end'
 ): number | undefined {
   if (!value) return undefined;
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) return undefined;
-  return boundary === 'end' ? ms + MS_PER_DAY - 1 : ms;
+  return auditDayBound(Date.parse(value), boundary === 'end');
+}
+
+/** Use the same inclusive date range for the displayed history and its download. */
+export function parseAuditFilters(fields: AuditFilterFields) {
+  const { action, search, from, to } = auditDownloadQuery(
+    {
+      action: () => fields.action,
+      search: () => (fields.search ?? '').trim(),
+      from: () => fields.from?.trim(),
+      to: () => fields.to?.trim(),
+    },
+    parseAuditActionFilter,
+    parseAuditDate
+  );
+  if (action === undefined || search === undefined) {
+    throw new Error('Incomplete audit filters');
+  }
+  return { action, search, from, to };
 }
 
 export const AUDIT_PAGE_SIZE = 25;
 
 /** Coerces an untrusted page query value into a positive integer (defaults to 1). */
 export function parsePage(value: string | undefined): number {
-  const n = Number(value);
-  return Number.isInteger(n) && n >= 1 ? n : 1;
+  return auditRequestedPage(Number(value));
 }
 
 export interface Paginated<T> {
@@ -69,8 +76,6 @@ export interface Paginated<T> {
 /** Clamps `page` into range and returns that slice plus paging metadata. */
 export function paginate<T>(items: T[], page: number, pageSize = AUDIT_PAGE_SIZE): Paginated<T> {
   const total = items.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(Math.max(page, 1), totalPages);
-  const start = (safePage - 1) * pageSize;
-  return { items: items.slice(start, start + pageSize), page: safePage, totalPages, total };
+  const { page: safePage, totalPages, start, end } = auditPage(total, page, pageSize);
+  return { items: items.slice(start, end), page: safePage, totalPages, total };
 }

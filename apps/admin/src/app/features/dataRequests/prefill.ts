@@ -1,4 +1,6 @@
-import { isRequestType, type RequestType } from './types';
+import { requestLink } from '@/app/lib/native';
+
+import type { RequestType } from './types';
 
 /**
  * Values the manual log-a-request form starts with when an operator follows
@@ -36,12 +38,6 @@ export interface DataRequestLink {
 export function parseDataRequestLink(
   params: Readonly<{ fromContact?: string | string[]; type?: string | string[] }>
 ): DataRequestLink {
-  const { fromContact, type } = params;
-  return {
-    fromContact:
-      typeof fromContact === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(fromContact)
-        ? fromContact
-        : undefined,
-    type: isRequestType(type) ? type : undefined,
-  };
+  const [fromContact, type] = requestLink(params);
+  return { fromContact: fromContact ?? undefined, type: type ?? undefined };
 }

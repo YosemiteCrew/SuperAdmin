@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { usePathname } from 'next/navigation';
+import { renderToString } from 'react-dom/server.node';
 
 import { Sidebar } from '@/app/ui/layout/Sidebar';
 
@@ -114,15 +115,18 @@ describe('Sidebar', () => {
     );
   });
 
-  it('closes the phone navigation after choosing a route', () => {
-    render(<Sidebar />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
-    fireEvent.click(screen.getByRole('link', { name: 'Users' }));
-    expect(screen.getByRole('button', { name: 'Open navigation' })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    );
-  });
+  it.each(['Users', 'Yosemite Crew Super Admin home'])(
+    'closes the phone navigation after choosing %s',
+    (name) => {
+      render(<Sidebar />);
+      fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+      fireEvent.click(screen.getByRole('link', { name }));
+      expect(screen.getByRole('button', { name: 'Open navigation' })).toHaveAttribute(
+        'aria-expanded',
+        'false'
+      );
+    }
+  );
 
   it('renders without an active route when the pathname is null', () => {
     (usePathname as jest.Mock).mockReturnValue(null);
@@ -130,6 +134,30 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: DASHBOARD_LINK_NAME })).not.toHaveAttribute(
       ARIA_CURRENT,
       PAGE
+    );
+  });
+
+  it('keeps the active route when hydration restores a collapsed sidebar', () => {
+    jest.mocked(usePathname).mockReturnValue('/crm/requests/ticket');
+    globalThis.localStorage.setItem(COLLAPSE_KEY, '1');
+    const container = document.createElement('div');
+    container.append(document.createRange().createContextualFragment(renderToString(<Sidebar />)));
+    const server = within(container);
+    const current = server.getByRole('link', { name: 'Requests', current: PAGE });
+    expect(current).toHaveAttribute('href', '/crm/requests');
+    expect(container).toContainElement(server.getByRole('button', { name: 'Collapse sidebar' }));
+
+    const onRecoverableError = jest.fn();
+    document.body.appendChild(container);
+    render(<Sidebar />, { container, hydrate: true, onRecoverableError });
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+    const collapsed = screen.getByRole('link', { name: 'Requests', current: PAGE });
+    expect(collapsed).toHaveAttribute('href', '/crm/requests');
+    fireEvent.click(collapsed);
+    expect(screen.getByRole('button', { name: 'Open navigation' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
     );
   });
 
@@ -147,6 +175,10 @@ describe('Sidebar', () => {
     fireEvent.click(toggle);
     expect(globalThis.localStorage.getItem(COLLAPSE_KEY)).toBe('1');
     expect(screen.getByRole('button', { name: /expand sidebar/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /expand sidebar/i }));
+    expect(globalThis.localStorage.getItem(COLLAPSE_KEY)).toBe('0');
+    expect(screen.getByRole('button', { name: /collapse sidebar/i })).toBeInTheDocument();
   });
 
   it('reacts to a storage event for the collapse key and ignores other keys', () => {
@@ -183,5 +215,15 @@ describe('Sidebar', () => {
     // from storage, it stays expanded rather than crashing.
     expect(() => fireEvent.click(toggle)).not.toThrow();
     expect(screen.getByRole('button', { name: /collapse sidebar/i })).toBeInTheDocument();
+  });
+});
+
+it.each(['UnknownIcon', 'constructor'])('rejects an unregistered sidebar icon %s', (icon) => {
+  jest.isolateModules(() => {
+    const { groups } = jest.requireActual<typeof import('@/app/ui/layout/navigation.json')>(
+      '@/app/ui/layout/navigation.json'
+    );
+    groups[0].routes[0].icon = icon;
+    expect(() => jest.requireActual('@/app/ui/layout/nav')).toThrow('Unknown navigation icon');
   });
 });

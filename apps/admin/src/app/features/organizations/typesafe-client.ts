@@ -1,6 +1,15 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 
+import {
+  buildPlausibilityState as nativeBuildPlausibilityState,
+  getStatusDetail as nativeGetStatusDetail,
+  mapProbabilityToStatus as nativeMapProbabilityToStatus,
+  organizationEvaluation,
+  websiteProbability,
+  parsePlausibilityAnswer as nativeParsePlausibilityAnswer,
+} from '@/app/lib/native';
+
 /**
  * One answer as the System One API returns it. The fields present depend on the
  * question's primitive (`noul` carries a probability, `score` a position on the
@@ -27,9 +36,8 @@ interface CorroborationState {
 }
 
 const TYPE_SAFE_API_URL = 'https://api.typesafe.ai/v1/systemone';
-const TYPE_SAFE_MODEL = 'jev-latest';
-const TYPE_SAFE_TIMEOUT_MS = 1500;
-export const WEBSITE_CACHE_TTL_SECONDS = 5 * 60;
+const evaluation = organizationEvaluation();
+export const WEBSITE_CACHE_TTL_SECONDS = evaluation.cacheSeconds;
 
 /** Input and output tokens and the round trip that produced one judgment. */
 export interface JudgmentUsage {
@@ -39,28 +47,12 @@ export interface JudgmentUsage {
 }
 
 /**
- * The website question. `type` is required on every question and its absence is
- * not something the API can answer around, so a request without it fails and
- * `checkWebsite` silently falls back to token overlap. The question id is the
- * key in `questions`, not a field of the question itself.
- */
-const WEBSITE_QUESTION_ID = 'is_official_site';
-
-function buildQuestion(): { type: string; instructions: string } {
-  return {
-    type: 'noul',
-    instructions: 'Is this web page the official site of the business named `businessName`?',
-  };
-}
-
-/**
  * The single outbound path for every judgment. Fails open: a missing key, a
  * non-OK response, a timeout or a transport error all return `null`, and each
  * caller then degrades to the behaviour it had before its judgment existed.
  */
 async function postQuestion(
-  id: string,
-  question: unknown,
+  { id, question }: typeof evaluation.website,
   state: unknown
 ): Promise<{ answer: TypeSafeAnswer | undefined; usage: JudgmentUsage } | null> {
   const apiKey = process.env.TYPE_SAFE_API_KEY;
@@ -69,13 +61,13 @@ async function postQuestion(
   }
 
   const body = {
-    model: TYPE_SAFE_MODEL,
+    model: evaluation.model,
     state: state,
     questions: { [id]: question },
   };
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), TYPE_SAFE_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), evaluation.timeoutMs);
   const startedAt = Date.now();
 
   try {
@@ -110,18 +102,9 @@ async function postQuestion(
 }
 
 async function callTypeSafe(state: CorroborationState): Promise<number | null> {
-  const result = await postQuestion(WEBSITE_QUESTION_ID, buildQuestion(), state);
+  const result = await postQuestion(evaluation.website, state);
   const answer = result?.answer;
-  if (
-    answer?.type === 'noul' &&
-    typeof answer.noul === 'number' &&
-    Number.isFinite(answer.noul) &&
-    answer.noul >= 0 &&
-    answer.noul <= 1
-  ) {
-    return answer.noul;
-  }
-  return null;
+  return answer?.type === 'noul' ? websiteProbability(answer.noul) : null;
 }
 
 function normaliseWebsiteUrl(raw: string): string {
@@ -148,7 +131,7 @@ export async function judgeOfficialSite(
 ): Promise<number | null> {
   if (!process.env.TYPE_SAFE_API_KEY) return null;
 
-  const truncatedText = pageText.slice(0, 4000);
+  const truncatedText = pageText.slice(0, evaluation.websiteLimit);
   const state: CorroborationState = {
     businessName,
     finalUrl,
@@ -174,40 +157,31 @@ export async function judgeOfficialSite(
 
 export function mapProbabilityToStatus(
   probability: number,
-  passThreshold = 0.8,
-  warnThreshold = 0.4
+  passThreshold: number = evaluation.pass,
+  warnThreshold: number = evaluation.warn
 ): 'pass' | 'warn' | 'fail' {
-  if (probability >= passThreshold) return 'pass';
-  if (probability >= warnThreshold) return 'warn';
-  return 'fail';
+  return nativeMapProbabilityToStatus(
+    probability,
+    passThreshold,
+    warnThreshold,
+    (threshold) => probability >= threshold
+  );
 }
 
 export function getStatusDetail(status: 'pass' | 'warn' | 'fail'): string {
-  switch (status) {
-    case 'pass':
-      return "Live, and the page appears to be the business's own site.";
-    case 'warn':
-      return "Live, but it is unclear if this is the business's official site.";
-    case 'fail':
-      return "Live, but it does not look like this business's site.";
-  }
+  return nativeGetStatusDetail(status);
 }
 
 export const CORROBORATION_THRESHOLDS = {
-  PASS: 0.8,
-  WARN: 0.4,
+  PASS: evaluation.pass,
+  WARN: evaluation.warn,
 } as const;
 
 /**
  * Plausibility levels, weakest first. The index in this array is the level
  * number the API scores against, so the order is part of the contract.
  */
-export const PLAUSIBILITY_LEVELS = [
-  'placeholder',
-  'thin',
-  'consistent',
-  'strongly-consistent',
-] as const;
+export const PLAUSIBILITY_LEVELS = evaluation.levels;
 
 export type PlausibilityLevel = (typeof PLAUSIBILITY_LEVELS)[number];
 
@@ -240,34 +214,10 @@ export interface PlausibilityJudgment {
 }
 
 /** How long a judgment stays valid for an unchanged record. */
-export const PLAUSIBILITY_CACHE_TTL_SECONDS = 5 * 60;
+export const PLAUSIBILITY_CACHE_TTL_SECONDS = evaluation.cacheSeconds;
 
-const PLAUSIBILITY_QUESTION = {
-  type: 'score',
-  instructions:
-    'The state is the identity block a business submitted when registering as an animal ' +
-    'care provider. Do these details read as a real, operating animal care business, or ' +
-    'as placeholder or filler text? Judge the content of the values, not whether the ' +
-    'fields are filled in.',
-  criteria: [
-    'Placeholder. One or more values are filler rather than real: a specimen or example ' +
-      'name, a test or demo value, a repeated or sequential identifier, a stand-in such as ' +
-      '"N/A" or "test", or a certificate number that reads as invented for a form.',
-    'Thin. The values are not obviously fake but carry almost nothing specific: a generic ' +
-      'trading name, a locality that does not narrow anything down, or so few filled ' +
-      'fields that no particular business is identified.',
-    'Consistent. The values read as a real animal care business: a trading name that suits ' +
-      'the business type, a real city and country, and identifiers in a shape an issuing ' +
-      'authority would use.',
-    'Strongly consistent. The values corroborate one another and identify a specific ' +
-      'operating animal care business: the name, business type, locality and certificate ' +
-      'numbers all fit together as one real practice.',
-  ],
-} as const;
-
-function emptyToNull(value: string | undefined): string | null {
-  const trimmed = value?.trim();
-  return trimmed || null;
+function trim(value: string | undefined): string | undefined {
+  return value?.trim();
 }
 
 /** Builds the plausibility payload: exactly the nine identity fields, no more. */
@@ -281,17 +231,11 @@ export function buildPlausibilityState(org: {
   animalWelfareComplianceCertNo?: string;
   fireAndEmergencyCertNo?: string;
 }): PlausibilityState {
-  return {
-    name: org.name,
-    type: emptyToNull(org.type),
-    subType: emptyToNull(org.subType),
-    website: emptyToNull(org.website),
-    city: emptyToNull(org.address?.city),
-    country: emptyToNull(org.address?.country),
-    healthAndSafetyCertNo: emptyToNull(org.healthAndSafetyCertNo),
-    animalWelfareComplianceCertNo: emptyToNull(org.animalWelfareComplianceCertNo),
-    fireAndEmergencyCertNo: emptyToNull(org.fireAndEmergencyCertNo),
-  };
+  return nativeBuildPlausibilityState(
+    org.name,
+    (key) => trim(org[key]),
+    (key) => trim(org.address?.[key])
+  );
 }
 
 /**
@@ -302,23 +246,15 @@ export function buildPlausibilityState(org: {
 export function parsePlausibilityAnswer(
   answer: TypeSafeAnswer | undefined
 ): { level: PlausibilityLevel; probability: number } | null {
-  const raw = answer?.score;
-  if (typeof raw !== 'number' || !Number.isFinite(raw)) return null;
-  const index = Math.round(raw);
-  if (index < 0 || index >= PLAUSIBILITY_LEVELS.length) return null;
-  const probabilities = answer?.probabilities;
-  const atLevel =
-    probabilities && typeof probabilities === 'object'
-      ? (probabilities as Record<string, unknown>)[String(index)]
-      : undefined;
-  return {
-    level: PLAUSIBILITY_LEVELS[index],
-    probability: typeof atLevel === 'number' && Number.isFinite(atLevel) ? atLevel : 0,
-  };
+  return nativeParsePlausibilityAnswer(
+    answer?.score,
+    PLAUSIBILITY_LEVELS,
+    () => answer?.probabilities
+  );
 }
 
 async function requestDetailPlausibility(state: PlausibilityState): Promise<PlausibilityJudgment> {
-  const result = await postQuestion('detail_plausibility', PLAUSIBILITY_QUESTION, state);
+  const result = await postQuestion(evaluation.detail, state);
   if (!result) throw new Error('plausibility judgment unavailable');
   const parsed = parsePlausibilityAnswer(result.answer);
   if (!parsed) throw new Error('plausibility judgment unavailable');

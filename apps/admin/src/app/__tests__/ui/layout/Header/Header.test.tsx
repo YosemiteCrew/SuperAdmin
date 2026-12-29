@@ -22,6 +22,7 @@ describe('Header', () => {
   });
 
   it.each([
+    [null, 'Dashboard'],
     ['/approvals', 'Approvals'],
     ['/admins', 'Admins'],
     ['/crm/requests', 'Contact requests'],

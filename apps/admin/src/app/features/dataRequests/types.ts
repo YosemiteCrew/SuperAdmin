@@ -1,16 +1,17 @@
+import { displayLabel } from '@/app/lib/utils';
+import labels from '../request-labels.json';
+
 export const REQUEST_TYPES = ['access', 'erasure', 'rectification', 'objection'] as const;
 export type RequestType = (typeof REQUEST_TYPES)[number];
 
 /** Display names for the four request types, shared by every surface that shows one. */
 export const REQUEST_TYPE_LABELS: Record<RequestType, string> = {
-  access: 'Access',
-  erasure: 'Erasure',
-  rectification: 'Rectification',
-  objection: 'Objection',
+  ...labels.requestTypes,
 };
 
 export const REQUEST_STATUSES = ['received', 'in_progress', 'fulfilled', 'rejected'] as const;
 export type DataRequestStatus = (typeof REQUEST_STATUSES)[number];
+export type RequestDeadline = { days: number; tone: 'overdue' | 'soon' | 'later' } | null;
 
 /**
  * Operator-facing words for the two data-request enums. One map per enum, here
@@ -21,15 +22,12 @@ export type DataRequestStatus = (typeof REQUEST_STATUSES)[number];
 export const DATA_REQUEST_TYPE_LABELS: Readonly<Record<RequestType, string>> = REQUEST_TYPE_LABELS;
 
 export const DATA_REQUEST_STATUS_LABELS: Readonly<Record<DataRequestStatus, string>> = {
-  received: 'Received',
-  in_progress: 'In progress',
-  fulfilled: 'Fulfilled',
-  rejected: 'Rejected',
+  ...labels.dataStatuses,
 };
 
 /** The status in words, or the raw value if it is one this panel does not know. */
 export function describeDataRequestStatus(status: string): string {
-  return (DATA_REQUEST_STATUS_LABELS as Record<string, string | undefined>)[status] ?? status;
+  return displayLabel(DATA_REQUEST_STATUS_LABELS, status);
 }
 
 /**
@@ -44,7 +42,7 @@ export function describeDataRequestStatus(status: string): string {
  * resolves.
  */
 export function describeDataRequestType(type: string): string {
-  return (DATA_REQUEST_TYPE_LABELS as Record<string, string | undefined>)[type] ?? type;
+  return displayLabel(DATA_REQUEST_TYPE_LABELS, type);
 }
 
 /**

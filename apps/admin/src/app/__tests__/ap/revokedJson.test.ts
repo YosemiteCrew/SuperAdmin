@@ -52,3 +52,32 @@ describe('GET /api/ap/revoked.json', () => {
     );
   });
 });
+
+it('preserves database order and duplicates and reads only the selected ID', async () => {
+  const rows = ['z', 'a', 'z', '🌲'].map((id) => ({
+    id,
+    get unrelated() {
+      throw new Error('unexpected field read');
+    },
+  }));
+  mockFindMany.mockResolvedValue(rows as never);
+  const res = await GET();
+  expect(mockFindMany).toHaveBeenCalledTimes(1);
+  expect(mockFindMany).toHaveBeenCalledWith({
+    where: { revokedAt: { not: null } },
+    select: { id: true },
+    orderBy: { revokedAt: 'desc' },
+  });
+  expect(res.status).toBe(200);
+  expect(res.headers.get('Cache-Control')).toBe(
+    'public, max-age=86400, stale-while-revalidate=3600'
+  );
+  expect(await res.json()).toEqual(['z', 'a', 'z', '🌲']);
+});
+
+it('propagates database failures without retrying or serving an empty list', async () => {
+  const error = new Error('unavailable');
+  mockFindMany.mockRejectedValue(error);
+  await expect(GET()).rejects.toBe(error);
+  expect(mockFindMany).toHaveBeenCalledTimes(1);
+});

@@ -14,6 +14,15 @@ State is local React (`useState`, Server Components, URL params). No client stat
 
 ## Quick start
 
+Install stable Rust with Cargo and a native linker before running the panel or its tests.
+The panel uses Rust to prepare dashboard summaries, filter lists, process submissions
+and generate downloads. The web application still uses TypeScript to serve pages and
+handle browser interactions.
+
+Development, build and test commands compile the native module for the current platform.
+Restart the development server after editing Rust source. Finish a build before starting
+tests in the same checkout.
+
 ```bash
 pnpm install
 cp apps/admin/.env.example apps/admin/.env.local
@@ -48,12 +57,12 @@ pnpm --filter admin run build          # production build
 pnpm --filter admin run start          # serve the production build
 pnpm --filter admin run lint           # eslint
 pnpm --filter admin run type-check     # tsc --noEmit
-pnpm --filter admin run test           # targeted tests (--testPathPattern required)
+pnpm --filter admin run test           # targeted tests (pass --testPathPatterns=<file>)
 pnpm --filter admin run test:ci        # full suite
 pnpm --filter admin run test:coverage  # coverage report
 ```
 
-> Targeted tests are enforced via [`scripts/run-jest.mjs`](scripts/run-jest.mjs) to prevent accidental full-suite runs in local dev. CI uses `test:ci`.
+> Targeted tests are enforced via [the test runner](src/bin/run-jest.rs) to prevent accidental full-suite runs in local dev. CI uses `test:ci`.
 
 ### Recover missed contact submissions
 

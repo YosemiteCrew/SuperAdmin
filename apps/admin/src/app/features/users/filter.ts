@@ -1,3 +1,9 @@
+import directory from './directory-labels.json';
+import { dashboardMethods, userFilter, userMethods } from '@/app/lib/native';
+import { displayLabel } from '@/app/lib/utils';
+
+export { isMobileAppUser } from '@/app/lib/native';
+
 /**
  * Splits the directory by how an account signs in, which on this deployment is
  * a clean proxy for which product the person uses:
@@ -22,19 +28,7 @@ export const DEFAULT_USER_TYPE_FILTER: UserTypeFilter = 'all';
 
 export const USER_TYPE_META: Readonly<
   Record<UserTypeFilter, { label: string; hint: string; noun: string }>
-> = {
-  all: { label: 'All', hint: 'Every account in the directory', noun: 'users' },
-  mobile: {
-    label: 'Mobile app users',
-    hint: 'Signs in with a one-time code or a social provider',
-    noun: 'mobile app users',
-  },
-  business: {
-    label: 'Business users',
-    hint: 'Signs in with email and password',
-    noun: 'business users',
-  },
-};
+> = directory.filters;
 
 /**
  * What a SuperTokens recipe id is called on screen.
@@ -44,42 +38,23 @@ export const USER_TYPE_META: Readonly<
  * still render. `describeRecipeId` falls back to the raw id for exactly that
  * case - an unknown method is worth showing badly rather than not at all.
  */
-export const RECIPE_ID_LABELS: Readonly<Record<string, string>> = {
-  emailpassword: 'Email and password',
-  thirdparty: 'Social sign-in',
-  passwordless: 'One-time code',
-};
+export const RECIPE_ID_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+  directory.recipes.map(({ id, label }) => [id, label])
+);
 
 export function describeRecipeId(recipeId: string): string {
-  return RECIPE_ID_LABELS[recipeId] ?? recipeId;
+  return displayLabel(RECIPE_ID_LABELS, recipeId);
 }
 
-const MOBILE_RECIPE_IDS: readonly string[] = ['passwordless', 'thirdparty'];
-const BUSINESS_RECIPE_IDS: readonly string[] = ['emailpassword'];
+export function describeLoginMethods(methods: readonly { recipeId: string }[]): string[] {
+  const ids = methods.map((method) => method.recipeId);
+  return dashboardMethods(ids).map((index) => describeRecipeId(ids[index]));
+}
 
-const RECIPE_IDS: Readonly<Record<UserTypeFilter, readonly string[] | undefined>> = {
-  all: undefined,
-  mobile: MOBILE_RECIPE_IDS,
-  business: BUSINESS_RECIPE_IDS,
-};
-
-/** Narrows an untrusted query-string value, falling back to "all". */
 export function parseUserTypeFilter(value: string | undefined): UserTypeFilter {
-  return USER_TYPE_FILTERS.includes(value as UserTypeFilter)
-    ? (value as UserTypeFilter)
-    : DEFAULT_USER_TYPE_FILTER;
+  return userFilter(value ?? '');
 }
 
-/**
- * Recipe ids to hand to `getUsersNewestFirst`. `undefined` means "no filter" —
- * an empty array would be sent as an empty `includeRecipeIds` and match nothing.
- */
 export function recipeIdsForUserType(filter: UserTypeFilter): string[] | undefined {
-  const ids = RECIPE_IDS[filter];
-  return ids ? [...ids] : undefined;
-}
-
-/** True when the account's login methods put it on the mobile-app side. */
-export function isMobileAppUser(recipeIds: readonly string[]): boolean {
-  return recipeIds.some((id) => MOBILE_RECIPE_IDS.includes(id));
+  return userMethods(filter) ?? undefined;
 }

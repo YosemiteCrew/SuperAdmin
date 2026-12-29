@@ -1,9 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@superadmin/database';
-
-// Instances cache this list for up to 24 hours. Revocations take effect within
-// one cache TTL on each remote instance.
-const CACHE_MAX_AGE = 60 * 60 * 24; // 86400 seconds
+import { apRevocations, apRevokedIds } from '@/app/lib/native';
 
 /**
  * Returns a JSON array of revoked token IDs (jti values).
@@ -11,17 +8,7 @@ const CACHE_MAX_AGE = 60 * 60 * 24; // 86400 seconds
  * validate inbound AP requests against the current revocation list.
  */
 export async function GET(): Promise<NextResponse> {
-  const revoked = await prisma.aPLicenseToken.findMany({
-    where: { revokedAt: { not: null } },
-    select: { id: true },
-    orderBy: { revokedAt: 'desc' },
-  });
-
-  const ids = revoked.map((r) => r.id);
-
-  return NextResponse.json(ids, {
-    headers: {
-      'Cache-Control': `public, max-age=${CACHE_MAX_AGE}, stale-while-revalidate=3600`,
-    },
-  });
+  const { query, headers } = apRevocations();
+  const rows = await prisma.aPLicenseToken.findMany(query);
+  return NextResponse.json(apRevokedIds(rows), { headers });
 }

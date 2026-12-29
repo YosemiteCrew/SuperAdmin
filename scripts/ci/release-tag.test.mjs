@@ -1,4 +1,4 @@
-// Tests for scripts/ci/release-tag.sh. Every case runs the real script inside a
+// Every case runs the release command inside a
 // throwaway git repository.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,7 +7,16 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const SCRIPT = path.join(import.meta.dirname, 'release-tag.sh');
+const command = [
+  'run',
+  '--quiet',
+  '--locked',
+  '--manifest-path',
+  path.resolve(import.meta.dirname, '../../apps/admin/Cargo.toml'),
+  '--bin',
+  'release-tag',
+  '--',
+];
 const GIT_ENV = {
   GIT_AUTHOR_NAME: 'Test',
   GIT_AUTHOR_EMAIL: 'test@example.test',
@@ -34,7 +43,7 @@ function repository(t) {
     git('commit', '--quiet', '-m', subject);
   };
   const nextTag = (date) =>
-    spawnSync('bash', [SCRIPT], {
+    spawnSync('cargo', command, {
       cwd: root,
       encoding: 'utf8',
       env: { ...process.env, ...GIT_ENV, ...(date === undefined ? {} : { RELEASE_DATE: date }) },

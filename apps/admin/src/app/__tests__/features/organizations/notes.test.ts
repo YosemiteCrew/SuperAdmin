@@ -40,6 +40,7 @@ beforeEach(() => {
 });
 
 it('reads the newest notes for one organization', async () => {
+  expect(MAX_NOTES).toBe(50);
   findManyMock.mockResolvedValue([
     {
       id: 'n1',

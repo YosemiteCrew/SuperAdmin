@@ -1,4 +1,5 @@
 import type { BusinessType } from '@/app/features/organizations/types';
+import { organizationAvatarDimension } from '@/app/lib/native';
 
 import { organizationVisual } from './organizationVisual';
 
@@ -14,12 +15,12 @@ export function OrganizationAvatar({
       style={{
         width: size,
         height: size,
-        borderRadius: size >= 44 ? 14 : 11,
+        borderRadius: organizationAvatarDimension(Number(size), false),
         background,
         color,
       }}
     >
-      <Icon size={size >= 44 ? 21 : 17} />
+      <Icon size={organizationAvatarDimension(Number(size), true)} />
     </span>
   );
 }

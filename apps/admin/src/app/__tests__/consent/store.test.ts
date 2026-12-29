@@ -1,4 +1,8 @@
 jest.mock('server-only', () => ({}));
+jest.mock('@/app/lib/native', () => {
+  const native = jest.requireActual<typeof import('@/app/lib/native')>('@/app/lib/native');
+  return { ...native, inboxCursor: jest.fn(native.inboxCursor) };
+});
 jest.mock('@superadmin/database', () => ({
   prisma: {
     consentSubject: {
@@ -12,7 +16,15 @@ jest.mock('@superadmin/database', () => ({
 }));
 
 import { prisma } from '@superadmin/database';
+import { parseConsentSubmission } from '@/app/features/consent/intake';
 import { getSubjectDetail, listConsentSubjects, recordConsent } from '@/app/features/consent/store';
+import {
+  CONSENT_CATEGORIES,
+  CONSENT_SOURCES,
+  isConsentCategory,
+  isConsentSource,
+} from '@/app/features/consent/types';
+import { consentLayout, inboxCursor } from '@/app/lib/native';
 
 const mockUpsert = prisma.consentSubject.upsert as jest.Mock;
 const mockSubjUpdateMany = prisma.consentSubject.updateMany as jest.Mock;
@@ -29,7 +41,34 @@ beforeEach(() => {
   mockCreateMany.mockResolvedValue({ count: 1 });
   mockGroupBy.mockResolvedValue([]);
   mockEventMany.mockResolvedValue([]);
-  mockSubjFind.mockResolvedValue([]);
+  mockSubjFind.mockReset().mockResolvedValue([]);
+});
+
+describe('consent names', () => {
+  it('recognises each choice accepted by the submission form', () => {
+    expect(CONSENT_SOURCES).toEqual(['web', 'mobile']);
+    for (const source of CONSENT_SOURCES) {
+      expect(isConsentSource(source)).toBe(true);
+      for (const category of CONSENT_CATEGORIES) {
+        expect(isConsentCategory(category)).toBe(true);
+        const input = {
+          consentId: 'ph_s1',
+          source,
+          decisions: [{ category, granted: false }],
+        };
+        expect(parseConsentSubmission(input)).toMatchObject(input);
+      }
+    }
+  });
+
+  it('rejects unknown categories, sources and non-string values', () => {
+    for (const value of ['legacy', 'toString', '', null, undefined, ['analytics'], 1]) {
+      expect(isConsentCategory(value)).toBe(false);
+      expect(isConsentSource(value)).toBe(false);
+    }
+    expect(isConsentCategory('web')).toBe(false);
+    expect(isConsentSource('marketing')).toBe(false);
+  });
 });
 
 describe('recordConsent', () => {
@@ -187,6 +226,33 @@ describe('listConsentSubjects', () => {
   const cursorFor = (updatedAt: Date, id: string) =>
     Buffer.from(JSON.stringify({ updatedAt: updatedAt.getTime(), id })).toString('base64url');
 
+  it('uses the register column order for decisions and subjects with no history', async () => {
+    const { categories } = consentLayout();
+    expect(categories).toEqual(['analytics', 'marketing']);
+    expect(categories).toEqual(CONSENT_CATEGORIES);
+    const decisions = [
+      { category: 'marketing', granted: true },
+      { category: 'analytics', granted: false },
+    ];
+    const submission = parseConsentSubmission({ consentId: 'ph_s1', source: 'mobile', decisions });
+    expect(submission?.decisions).toEqual(decisions);
+
+    mockSubjFind.mockResolvedValue([subject('s1'), subject('s2')]);
+    mockGroupBy.mockResolvedValue(
+      decisions.map(({ category }, i) => ({ subjectId: 's1', category, _max: { seq: BigInt(i) } }))
+    );
+    mockEventMany.mockResolvedValue(
+      decisions.map((decision, i) => ({ ...decision, subjectId: 's1', seq: BigInt(i) }))
+    );
+
+    const { subjects } = await listConsentSubjects({});
+    expect(subjects.map(({ state }) => Object.keys(state))).toEqual([categories, categories]);
+    expect(subjects.map(({ state }) => Object.values(state))).toEqual([
+      ['withdrawn', 'granted'],
+      ['unset', 'unset'],
+    ]);
+  });
+
   it('derives current per-category state from the highest-seq event', async () => {
     mockSubjFind.mockResolvedValue([subject('s1')]);
     mockGroupBy.mockResolvedValue([
@@ -203,6 +269,33 @@ describe('listConsentSubjects', () => {
       where: { seq: { in: [BigInt(10), BigInt(12)] } },
     });
     expect(subjects[0].state).toEqual({ analytics: 'granted', marketing: 'withdrawn' });
+  });
+
+  it('fetches only the exact sequences returned for the requested subjects', async () => {
+    const high = BigInt('9223372036854775807');
+    mockSubjFind.mockResolvedValue([subject('s2'), subject('s1')]);
+    mockGroupBy.mockResolvedValue(
+      [high, null, BigInt(0), undefined, high].map((seq) => ({ _max: { seq } }))
+    );
+
+    await listConsentSubjects({});
+
+    expect(mockGroupBy).toHaveBeenCalledTimes(1);
+    expect(mockGroupBy).toHaveBeenCalledWith({
+      by: ['subjectId', 'category'],
+      where: { subjectId: { in: ['s2', 's1'] } },
+      _max: { seq: true },
+    });
+    expect(mockEventMany).toHaveBeenCalledTimes(1);
+    expect(mockEventMany).toHaveBeenCalledWith({ where: { seq: { in: [high, BigInt(0), high] } } });
+  });
+
+  it('does not request decisions for groups without a sequence', async () => {
+    mockSubjFind.mockResolvedValue([subject('missing')]);
+    mockGroupBy.mockResolvedValue([{ _max: { seq: null } }, { _max: {} }]);
+    const { subjects } = await listConsentSubjects({});
+    expect(subjects[0].state.analytics).toBe('unset');
+    expect(mockEventMany).not.toHaveBeenCalled();
   });
 
   it('marks categories with no events as unset', async () => {
@@ -230,10 +323,117 @@ describe('listConsentSubjects', () => {
     expect(nextCursor).toBe(cursorFor(subjects[24].updatedAt, 's24'));
   });
 
+  it('returns a full final page without an extra link or a repeated read', async () => {
+    const rows = Array.from({ length: 25 }, (_, i) => subject(`s${25 - i}`));
+    mockSubjFind.mockResolvedValue(rows);
+
+    const result = await listConsentSubjects({ cursor: cursorFor(rows[0].updatedAt, 'start') });
+
+    expect(mockSubjFind).toHaveBeenCalledTimes(1);
+    expect(mockSubjFind.mock.calls[0][0].take).toBe(26);
+    expect(result.subjects.map((row) => row.id)).toEqual(rows.map((row) => row.id));
+    expect(result.nextCursor).toBeNull();
+  });
+
+  it('resolves decisions for the displayed subjects only when timestamps tie', async () => {
+    const rows = Array.from({ length: 26 }, (_, i) => subject(`s${99 - i}`));
+    mockSubjFind.mockResolvedValue(rows);
+
+    const result = await listConsentSubjects({});
+
+    expect(mockGroupBy).toHaveBeenCalledTimes(1);
+    expect(mockGroupBy.mock.calls[0][0].where.subjectId.in).toEqual(
+      rows.slice(0, 25).map((row) => row.id)
+    );
+    expect(result.nextCursor).toBe(cursorFor(rows[24].updatedAt, 's75'));
+  });
+
+  it('preserves both search conditions when restarting an empty filtered page', async () => {
+    mockSubjFind.mockResolvedValueOnce([]).mockResolvedValueOnce([subject('found')]);
+
+    const result = await listConsentSubjects({
+      search: '  résumé  ',
+      cursor: cursorFor(new Date(0), 'stale'),
+    });
+
+    expect(mockSubjFind).toHaveBeenCalledTimes(2);
+    expect(mockSubjFind.mock.calls[1][0]).toEqual({
+      where: {
+        OR: [
+          { email: { contains: 'résumé', mode: 'insensitive' } },
+          { consentId: { contains: 'résumé' } },
+        ],
+      },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: 26,
+    });
+    expect(result.subjects.map((row) => row.id)).toEqual(['found']);
+    expect(result.nextCursor).toBeNull();
+  });
+
+  it('treats unusable cursor fields as a single first-page read', async () => {
+    const invalid = [
+      'null',
+      '[]',
+      '{"id":"s1"}',
+      '{"updatedAt":1}',
+      '{"updatedAt":"0","id":"s1"}',
+      '{"updatedAt":1e400,"id":"s1"}',
+      '{"updatedAt":0,"id":2}',
+      '{"updatedAt":0,"id":""}',
+      '{"updatedAt":8640000000000001,"id":"s1"}',
+    ];
+
+    for (const json of invalid) {
+      const cursor = Buffer.from(json).toString('base64url');
+      await listConsentSubjects({ cursor });
+    }
+
+    expect(mockSubjFind).toHaveBeenCalledTimes(invalid.length);
+    for (const [query] of mockSubjFind.mock.calls) {
+      expect(query.where).toEqual({ AND: [{}, {}] });
+    }
+    expect(mockGroupBy).not.toHaveBeenCalled();
+  });
+
   it('applies an email/consentId search filter', async () => {
     await listConsentSubjects({ search: 'clinic' });
     const where = mockSubjFind.mock.calls[0][0].where;
     expect(where.AND[0].OR).toBeDefined();
+  });
+
+  it('keeps the search and reads only the first page when the cursor ID is rejected', async () => {
+    jest.mocked(inboxCursor).mockReturnValueOnce(undefined);
+    await listConsentSubjects({ search: ' clinic ', cursor: cursorFor(new Date(0), 'old') });
+
+    expect(mockSubjFind).toHaveBeenCalledTimes(1);
+    expect(mockSubjFind.mock.calls[0][0].where).toEqual({
+      AND: [
+        {
+          OR: [
+            { email: { contains: 'clinic', mode: 'insensitive' } },
+            { consentId: { contains: 'clinic' } },
+          ],
+        },
+        {},
+      ],
+    });
+  });
+
+  it.each([
+    [-8640000000000000, '  '],
+    [8640000000000000, 'e\u0301'],
+    [0, '\uD800'],
+    [-1, '\uDC00'],
+  ] as const)('keeps the exact tie breaker at %i milliseconds', async (time, id) => {
+    const updatedAt = new Date(time);
+    mockSubjFind.mockResolvedValueOnce([subject('previous')]);
+
+    await listConsentSubjects({ cursor: cursorFor(updatedAt, id) });
+
+    expect(mockSubjFind.mock.calls[0][0].where.AND[1]).toEqual({
+      OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: id } }],
+    });
   });
 
   it('pages from encoded sort values without a row cursor or skip', async () => {

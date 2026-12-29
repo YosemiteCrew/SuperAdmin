@@ -2,6 +2,8 @@
  * @jest-environment node
  */
 
+import fs from 'node:fs';
+
 type DeployedResult = {
   sha: string | null;
   reason: string | null;
@@ -190,6 +192,37 @@ describe('assert-deployed', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(logSpy.mock.calls.flat().join('\n')).toContain('terminal condition - not retrying');
     expect(errorSpy.mock.calls.flat().join('\n')).toContain('COULD NOT READ THE DEPLOYED COMMIT');
+  });
+
+  it('captures only the matching response for the submission check', async () => {
+    jest.useFakeTimers();
+    const env = jest.replaceProperty(process, 'env', { ...process.env, EMIT_DEPLOYED_HEALTH: '1' });
+    const output = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => undefined);
+    const matching = { buildSha: EXPECTED_SHA, intake: { contact: 'configured' } };
+    fetchSpy
+      .mockResolvedValueOnce(response(200, { buildSha: OTHER_SHA }))
+      .mockResolvedValueOnce(response(200, matching))
+      .mockResolvedValueOnce(response(200, { buildSha: OTHER_SHA }));
+    try {
+      const result = main([
+        '--url',
+        'https://example.test/health',
+        '--sha',
+        EXPECTED_SHA,
+        '--timeout',
+        '1',
+        '--interval',
+        '0.01',
+      ]);
+      await jest.runOnlyPendingTimersAsync();
+      await expect(result).resolves.toBe(0);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(output).toHaveBeenCalledTimes(1);
+      expect(output).toHaveBeenCalledWith(3, JSON.stringify(matching));
+    } finally {
+      output.mockRestore();
+      env.restore();
+    }
   });
 
   it('retries a previous artifact and succeeds when the expected commit appears', async () => {

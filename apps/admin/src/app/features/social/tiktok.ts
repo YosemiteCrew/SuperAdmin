@@ -1,4 +1,12 @@
-import type { TikTokCreatorInfo, TikTokPostOptions, TikTokPrivacyLevel } from './types';
+import {
+  clipsContentRange,
+  clipsCreatorInfo,
+  clipsPublishStatus,
+  clipsUploadBody,
+  clipsUploadTarget,
+  isPrivacyLevel,
+} from '@/app/lib/native';
+import type { TikTokCreatorInfo, TikTokPostOptions } from './types';
 
 const AUTH_URL = 'https://www.tiktok.com/v2/auth/authorize/';
 const API_BASE = 'https://open.tiktokapis.com/v2';
@@ -201,16 +209,7 @@ export function refreshAccessToken(params: {
   );
 }
 
-const KNOWN_PRIVACY: ReadonlySet<string> = new Set<TikTokPrivacyLevel>([
-  'PUBLIC_TO_EVERYONE',
-  'MUTUAL_FOLLOW_FRIENDS',
-  'FOLLOWER_OF_CREATOR',
-  'SELF_ONLY',
-]);
-
-export function isPrivacyLevel(value: unknown): value is TikTokPrivacyLevel {
-  return typeof value === 'string' && KNOWN_PRIVACY.has(value);
-}
+export { isPrivacyLevel };
 
 /**
  * Display name for the connected account. Deliberately limited to the three
@@ -228,16 +227,7 @@ export async function fetchDisplayName(token: string): Promise<string> {
 /** Mandatory pre-flight for a direct post: the account's current posting rules. */
 export async function fetchCreatorInfo(token: string): Promise<TikTokCreatorInfo> {
   const payload = await call('/post/publish/creator_info/query/', { token, body: {} });
-  const data = asRecord(payload.data);
-  const options = Array.isArray(data.privacy_level_options) ? data.privacy_level_options : [];
-  return {
-    nickname: readString(data, 'creator_nickname'),
-    privacyOptions: options.filter(isPrivacyLevel),
-    maxVideoSeconds: readNumber(data, 'max_video_post_duration_sec'),
-    commentDisabled: data.comment_disabled === true,
-    duetDisabled: data.duet_disabled === true,
-    stitchDisabled: data.stitch_disabled === true,
-  };
+  return clipsCreatorInfo(asRecord(payload.data), (options) => options.filter(isPrivacyLevel));
 }
 
 export interface UploadTarget {
@@ -246,11 +236,7 @@ export interface UploadTarget {
 }
 
 function readUploadTarget(payload: Record<string, unknown>): UploadTarget {
-  const data = asRecord(payload.data);
-  return {
-    publishId: readString(data, 'publish_id'),
-    uploadUrl: readString(data, 'upload_url'),
-  };
+  return clipsUploadTarget(asRecord(payload.data));
 }
 
 /**
@@ -264,23 +250,18 @@ export async function initDirectPost(
 ): Promise<UploadTarget> {
   const payload = await call('/post/publish/video/init/', {
     token,
-    body: {
-      post_info: {
-        title: params.options.title,
-        privacy_level: params.options.privacy,
-        disable_comment: params.options.disableComment,
-        disable_duet: params.options.disableDuet,
-        disable_stitch: params.options.disableStitch,
-        video_cover_timestamp_ms: params.options.coverMs,
-      },
-      // Single chunk: the clips are a few MB, far below the chunking threshold.
-      source_info: {
-        source: 'FILE_UPLOAD',
-        video_size: params.size,
-        chunk_size: params.size,
-        total_chunk_count: 1,
-      },
-    },
+    body: clipsUploadBody(
+      [
+        params.options.title,
+        params.options.privacy,
+        params.options.disableComment,
+        params.options.disableDuet,
+        params.options.disableStitch,
+        params.options.coverMs,
+      ],
+      params.size,
+      params.size
+    ),
   });
   return readUploadTarget(payload);
 }
@@ -296,14 +277,7 @@ export async function initInboxDraft(
 ): Promise<UploadTarget> {
   const payload = await call('/post/publish/inbox/video/init/', {
     token,
-    body: {
-      source_info: {
-        source: 'FILE_UPLOAD',
-        video_size: params.size,
-        chunk_size: params.size,
-        total_chunk_count: 1,
-      },
-    },
+    body: clipsUploadBody(null, params.size, params.size),
   });
   return readUploadTarget(payload);
 }
@@ -318,7 +292,8 @@ export async function uploadVideoBytes(uploadUrl: string, bytes: Uint8Array): Pr
       headers: {
         'Content-Type': 'video/mp4',
         'Content-Length': String(size),
-        'Content-Range': `bytes 0-${size - 1}/${size}`,
+        'Content-Range':
+          typeof size === 'number' ? clipsContentRange(size) : `bytes 0-${size - 1}/${size}`,
       },
       // Uint8Array is a valid BodyInit; the cast satisfies the DOM lib's narrower
       // ArrayBufferView union under this TS target.
@@ -343,11 +318,7 @@ export async function fetchPublishStatus(token: string, publishId: string): Prom
     token,
     body: { publish_id: publishId },
   });
-  const data = asRecord(payload.data);
-  const ids = data.publicaly_available_post_id;
-  return {
-    status: readString(data, 'status'),
-    failReason: readString(data, 'fail_reason'),
-    postIds: Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [],
-  };
+  return clipsPublishStatus(asRecord(payload.data), (ids) =>
+    Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []
+  );
 }

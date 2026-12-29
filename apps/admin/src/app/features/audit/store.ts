@@ -6,6 +6,7 @@ import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 
 import { ensureSuperTokensInit } from '@/app/config/backend';
 import { logger } from '@/app/lib/logger';
+import { auditPage, auditWhere, historyFromRow, historyToPublicEvent } from '@/app/lib/native';
 
 import { buildAuditEvent, isValidAuditEvent } from './audit';
 import { GENESIS_HASH, hashAuditEvent, verifyChain } from './chain';
@@ -40,7 +41,7 @@ type AuditRow = {
   hash: string;
 };
 
-type AuditWhere = {
+export type AuditWhere = {
   action?: string;
   at?: { gte?: Date; lte?: Date };
   OR?: Array<{
@@ -56,55 +57,11 @@ export interface AuditPage extends Paginated<AuditEvent> {
 }
 
 function fromRow(row: AuditRow): StoredAuditEvent {
-  return {
-    id: row.id,
-    action: row.action as AuditAction,
-    actorId: row.actorId,
-    actorEmail: row.actorEmail,
-    targetType: row.targetType as AuditTargetType,
-    targetId: row.targetId,
-    ...(row.targetLabel ? { targetLabel: row.targetLabel } : {}),
-    at: row.at.getTime(),
-    prevHash: row.prevHash,
-    hash: row.hash,
-  };
+  return historyFromRow(row);
 }
 
 function toPublicEvent(event: StoredAuditEvent): AuditEvent {
-  return {
-    id: event.id,
-    action: event.action,
-    actorId: event.actorId,
-    actorEmail: event.actorEmail,
-    targetType: event.targetType,
-    targetId: event.targetId,
-    ...(event.targetLabel ? { targetLabel: event.targetLabel } : {}),
-    at: event.at,
-  };
-}
-
-function buildAuditWhere(options: AuditFilterOptions): AuditWhere {
-  const search = (options.search ?? '').trim().replace(/[\\%_]/g, String.raw`\$&`);
-  return {
-    ...(options.action && options.action !== 'all' ? { action: options.action } : {}),
-    ...(typeof options.from === 'number' || typeof options.to === 'number'
-      ? {
-          at: {
-            ...(typeof options.from === 'number' ? { gte: new Date(options.from) } : {}),
-            ...(typeof options.to === 'number' ? { lte: new Date(options.to) } : {}),
-          },
-        }
-      : {}),
-    ...(search
-      ? {
-          OR: [
-            { actorEmail: { contains: search, mode: 'insensitive' as const } },
-            { targetLabel: { contains: search, mode: 'insensitive' as const } },
-            { targetId: { contains: search, mode: 'insensitive' as const } },
-          ],
-        }
-      : {}),
-  };
+  return historyToPublicEvent(event);
 }
 
 function emptyAuditPage(hasEvents: boolean): AuditPage {
@@ -279,7 +236,7 @@ export async function getAuditEventPage(
   requestedPage: number
 ): Promise<AuditPage> {
   try {
-    const where = buildAuditWhere(options);
+    const where = auditWhere(options, Date);
     const total = await prisma.auditEvent.count({ where });
     if (total === 0) {
       const hasDatabaseEvents = Boolean(
@@ -289,12 +246,11 @@ export async function getAuditEventPage(
       return await readLegacyPage(options, requestedPage);
     }
 
-    const totalPages = Math.max(1, Math.ceil(total / AUDIT_PAGE_SIZE));
-    const page = Math.min(Math.max(requestedPage, 1), totalPages);
+    const { page, totalPages, start } = auditPage(total, requestedPage, AUDIT_PAGE_SIZE);
     const rows = await prisma.auditEvent.findMany({
       where,
       orderBy: { seq: 'desc' },
-      skip: (page - 1) * AUDIT_PAGE_SIZE,
+      skip: start,
       take: AUDIT_PAGE_SIZE,
     });
     return {
@@ -311,7 +267,7 @@ export async function getAuditEventPage(
 
 /** Reads every event matching the supplied filters for a complete CSV export. */
 export async function getFilteredAuditEvents(options: AuditFilterOptions): Promise<AuditEvent[]> {
-  const where = buildAuditWhere(options);
+  const where = auditWhere(options, Date);
   const rows = await prisma.auditEvent.findMany({ where, orderBy: { seq: 'desc' } });
   if (rows.length > 0) return rows.map((row) => toPublicEvent(fromRow(row)));
   if (await prisma.auditEvent.findFirst({ select: { id: true } })) return [];

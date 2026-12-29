@@ -38,6 +38,38 @@ describe('approvalQueue', () => {
 
     expect(queue.map((o) => o.id)).toEqual(['dated', 'unknown']);
   });
+
+  it('uses the original objects, stable ties and an unreadable date at the end', () => {
+    const first = org('first', '2026-01-01T10:00:00+02:00');
+    const second = org('second', '2026-01-01T08:00:00Z');
+    const unknown = org('unknown', 'invalid');
+    const rows = [unknown, first, second, first];
+    const queue = approvalQueue(rows);
+    expect(queue).toHaveLength(4);
+    expect(queue[0]).toBe(first);
+    expect(queue[1]).toBe(second);
+    expect(queue[2]).toBe(first);
+    expect(queue[3]).toBe(unknown);
+    expect(rows[0]).toBe(unknown);
+  });
+
+  it('reads dates only for eligible businesses and stops at the first failure', () => {
+    const readDate = jest.fn(() => '2026-01-01T00:00:00Z');
+    const verified = org('verified', '', { isVerified: true });
+    const suspended = org('suspended', '', { isActive: false });
+    const pending = org('pending', '');
+    const last = org('last', '');
+    for (const row of [verified, suspended, last])
+      Object.defineProperty(row, 'createdAt', { get: readDate });
+    const missing = new Error('Date unavailable');
+    Object.defineProperty(pending, 'createdAt', {
+      get() {
+        throw missing;
+      },
+    });
+    expect(() => approvalQueue([verified, suspended, pending, last])).toThrow(missing);
+    expect(readDate).not.toHaveBeenCalled();
+  });
 });
 
 describe('waitingLabel', () => {

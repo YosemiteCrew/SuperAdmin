@@ -29,7 +29,7 @@ describe('POST /api/signout', () => {
   it('returns a 307 redirect to /auth', async () => {
     const res = await POST(makeRequest());
     expect(res.status).toBe(307);
-    expect(res.headers.get('Location')).toContain('/auth');
+    expect(res.headers.get('Location')).toBe('http://localhost:3000/auth');
   });
 
   it('allows a same-origin browser logout', async () => {
@@ -81,13 +81,12 @@ describe('POST /api/signout', () => {
   it('marks cleared cookies Secure in production', async () => {
     const originalNodeEnv = process.env.NODE_ENV;
     Object.defineProperty(process.env, 'NODE_ENV', { value: 'production', configurable: true });
-    jest.resetModules();
 
     try {
-      const { POST: productionPost } = await import('@/app/api/signout/route');
-      const res = await productionPost(makeRequest());
-
-      for (const cookie of getAllSetCookieHeaders(res)) {
+      const res = await POST(makeRequest());
+      const cookies = getAllSetCookieHeaders(res);
+      expect(cookies).toHaveLength(5);
+      for (const cookie of cookies) {
         expect(cookie).toContain('Secure');
       }
     } finally {
@@ -95,7 +94,6 @@ describe('POST /api/signout', () => {
         value: originalNodeEnv,
         configurable: true,
       });
-      jest.resetModules();
     }
   });
 });

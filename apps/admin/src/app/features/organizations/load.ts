@@ -3,6 +3,7 @@ import 'server-only';
 import { headers } from 'next/headers';
 
 import { type ApiEnvironment, apiBaseUrl } from '@/app/config/apiEnvironment';
+import { businessLoadConfig, businessLoadMessage, businessLoadResult } from '@/app/lib/native';
 
 import { DEMO_ORGANIZATIONS } from './demo';
 import { listOrganizations } from './services/organizationsService';
@@ -13,10 +14,7 @@ export function buildLoadErrorMessage(
   environment: ApiEnvironment,
   detail?: string
 ): string {
-  const envVar = environment === 'production' ? 'NEXT_PUBLIC_API_URL' : 'NEXT_PUBLIC_DEV_API_URL';
-  const resolvedBaseUrl = baseUrl || `(empty ${envVar})`;
-  const message = `Couldn't reach the platform backend at ${resolvedBaseUrl}/v1/super-admin/businesses.`;
-  return detail ? `${message} Error: ${detail}` : message;
+  return businessLoadMessage(baseUrl, environment, detail);
 }
 
 /**
@@ -32,21 +30,12 @@ export async function loadOrganizations(
   loadError: boolean;
   loadErrorDetail?: string;
 }> {
-  if (demo) return { organizations: DEMO_ORGANIZATIONS, loadError: false };
+  if (demo) return businessLoadResult(false, DEMO_ORGANIZATIONS);
   try {
-    const cookie = (await headers()).get('cookie') ?? '';
-    return {
-      organizations: await listOrganizations({
-        headers: { cookie },
-        baseUrl: apiBaseUrl(environment),
-      }),
-      loadError: false,
-    };
+    const cookie = (await headers()).get('cookie');
+    const config = businessLoadConfig(cookie, apiBaseUrl(environment));
+    return businessLoadResult(false, await listOrganizations(config));
   } catch (error) {
-    return {
-      organizations: [],
-      loadError: true,
-      loadErrorDetail: error instanceof Error ? error.message : String(error),
-    };
+    return businessLoadResult(true, error instanceof Error ? error.message : String(error));
   }
 }

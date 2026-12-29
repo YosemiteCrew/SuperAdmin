@@ -1,11 +1,20 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const SCRIPT = path.join(import.meta.dirname, 'fold-traffic.mjs');
+const command = [
+  'run',
+  '--quiet',
+  '--locked',
+  '--manifest-path',
+  path.resolve(import.meta.dirname, '../../apps/admin/Cargo.toml'),
+  '--bin',
+  'fold-traffic',
+  '--',
+];
 
 function workspace() {
   const dir = mkdtempSync(path.join(tmpdir(), 'fold-traffic-'));
@@ -16,7 +25,7 @@ function workspace() {
 
 function fold(dir, { clones, views }) {
   const env = { ...process.env, CLONES_JSON: clones ?? '', VIEWS_JSON: views ?? '' };
-  const result = spawnSync(process.execPath, [SCRIPT], { cwd: dir, env, encoding: 'utf8' });
+  const result = spawnSync('cargo', command, { cwd: dir, env, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   return result;
 }
@@ -124,4 +133,37 @@ test('large totals are abbreviated on the badges', (t) => {
   assert.equal(read(dir, 'badges/views.json').message, '2.5M');
   assert.equal(read(dir, 'badges/visitors.json').message, '999');
   assert.equal(read(dir, 'badges/views.json').schemaVersion, 1);
+});
+
+test('keeps badge rounding and the summary date range for partial windows', (t) => {
+  const dir = workspace();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  fold(dir, {
+    clones: window([['2026-09-01', 1250, 1050]]),
+    views: window([['2026-09-02', 1_250_000, 10_500]]),
+  });
+  assert.equal(read(dir, 'badges/clones.json').message, '1.3k');
+  assert.equal(read(dir, 'badges/cloners.json').message, '1.1k');
+  assert.equal(read(dir, 'badges/views.json').message, '1.3M');
+  assert.equal(read(dir, 'badges/visitors.json').message, '11k');
+  const summary = readFileSync(path.join(dir, 'traffic-data/README.md'), 'utf8');
+  assert.ok(summary.includes('| Clones | 1250 | 1050 | 2026-09-01 | 2026-09-01 | 1 |'));
+  assert.ok(summary.includes('| Views | 1250000 | 10500 | 2026-09-02 | 2026-09-02 | 1 |'));
+});
+
+test('leaves both histories untouched when one cannot be read', (t) => {
+  const dir = workspace();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const history = path.join(dir, 'traffic-data/history');
+  const views = path.join(history, 'views.json');
+  const clones = path.join(history, 'clones.json');
+  writeFileSync(views, '{');
+  writeFileSync(clones, '{}');
+  const result = spawnSync('cargo', command, {
+    cwd: dir,
+    env: { ...process.env, CLONES_JSON: window([['2026-09-02', 5, 1]]) },
+  });
+  assert.equal(result.status, 1);
+  assert.equal(readFileSync(views, 'utf8'), '{');
+  assert.equal(readFileSync(clones, 'utf8'), '{}');
 });

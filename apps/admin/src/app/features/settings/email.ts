@@ -1,15 +1,12 @@
+import { validEmailShape } from '@/app/lib/native';
+
 /** Lightweight email sanity check; authoritative validation remains downstream. */
 export function isValidEmail(value: string): boolean {
-  const email = value.trim();
-  if (email.length === 0 || email.length > 254 || /\s/u.test(email)) return false;
-
-  const at = email.indexOf('@');
-  if (at <= 0 || at !== email.lastIndexOf('@')) return false;
-
-  const local = email.slice(0, at);
-  const domain = email.slice(at + 1);
-  if (local.length === 0 || domain.length < 3) return false;
-
-  const dot = domain.lastIndexOf('.');
-  return dot > 0 && dot < domain.length - 1;
+  // Match code units, so an astral character contributes two positions.
+  const shape = value.replace(/[\s\S]/g, (unit) => {
+    if (unit === '@') return 'A';
+    if (unit === '.') return 'D';
+    return /\s/u.test(unit) ? ' ' : 'X';
+  });
+  return validEmailShape(shape);
 }

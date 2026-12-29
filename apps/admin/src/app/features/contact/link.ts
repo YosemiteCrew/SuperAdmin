@@ -3,6 +3,7 @@ import 'server-only';
 import supertokens from 'supertokens-node';
 
 import { DEFAULT_TENANT_ID } from '@/app/constants';
+import { contactLinked, contactLookups, contactSelect } from '@/app/lib/native';
 
 export interface LinkedAccount {
   userId: string;
@@ -16,17 +17,36 @@ export interface LinkedAccount {
  * renders as an un-linked prospect).
  */
 export async function linkEmailsToAccounts(emails: string[]): Promise<Map<string, LinkedAccount>> {
-  const unique = Array.from(new Set(emails.map((e) => e.toLowerCase())));
+  const normalized = Array.from(emails.map((e) => e.toLowerCase()));
+  const ids = new Map<string, number>();
+  const keys = normalized.map((value) => {
+    const key = ids.get(value) ?? ids.size;
+    ids.set(value, key);
+    return key;
+  });
+  // Map uses SameValueZero, whereas the provider comparison uses strict equality.
+  const candidateKey = (value: string) => (Number.isNaN(value) ? undefined : ids.get(value));
+  const order = contactLookups(keys);
   const entries = await Promise.all(
-    unique.map(async (email): Promise<[string, LinkedAccount] | null> => {
+    order.map(async (index): Promise<LinkedAccount | null> => {
+      const email = normalized[index];
       try {
         const users = await supertokens.listUsersByAccountInfo(DEFAULT_TENANT_ID, { email });
-        // Case-insensitive compare: the core may store the email with different
-        // casing than the (lowercased) contact email, and a case-sensitive
-        // `includes` would wrongly discard a real account match.
-        const match = users.find((u) => u.emails.some((e) => e.toLowerCase() === email));
-        if (!match) return null;
-        return [email, { userId: match.id, signedUpAt: match.timeJoined }];
+        let match: (typeof users)[number] | undefined;
+        let account: LinkedAccount | null = null;
+        contactSelect(
+          keys[index],
+          (matches) => {
+            match = users.find((user) =>
+              user.emails.some((e) => matches(candidateKey(e.toLowerCase())))
+            );
+            return Boolean(match);
+          },
+          () => {
+            account = { userId: match!.id, signedUpAt: match!.timeJoined };
+          }
+        );
+        return account;
       } catch {
         return null;
       }
@@ -34,8 +54,8 @@ export async function linkEmailsToAccounts(emails: string[]): Promise<Map<string
   );
 
   const map = new Map<string, LinkedAccount>();
-  for (const entry of entries) {
-    if (entry) map.set(entry[0], entry[1]);
+  for (const position of contactLinked(entries.map((entry) => entry !== null))) {
+    map.set(normalized[order[position]], entries[position]!);
   }
   return map;
 }

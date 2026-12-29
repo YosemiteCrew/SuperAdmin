@@ -20,17 +20,19 @@ export async function saveDiscordConfigAction(formData: FormData): Promise<Disco
   const notifyOnEvents = formData.get('notifyOnEvents') === 'on';
 
   const normalizedWebhookUrl = typeof webhookUrl === 'string' ? webhookUrl.trim() : '';
-  if (normalizedWebhookUrl.length > 0 && !isDiscordWebhookUrl(normalizedWebhookUrl)) {
-    return { error: 'Enter a valid Discord webhook URL.' };
-  }
+  const empty = normalizedWebhookUrl.length === 0;
+  const valid = !empty && isDiscordWebhookUrl(normalizedWebhookUrl);
+  const { messageSettings } = await import('@/app/lib/native');
+  const plan = messageSettings(empty, valid, notifyOnEvents);
+  if ('error' in plan) return plan;
 
   await saveDiscordConfig({
     webhookUrl: normalizedWebhookUrl,
     channelName: typeof channelName === 'string' ? channelName.trim() : '',
-    notifyOnEvents,
+    notifyOnEvents: plan.notifyOnEvents,
   });
 
-  revalidatePath('/crm/discord');
+  revalidatePath(plan.revalidate);
   return { success: true };
 }
 
@@ -38,15 +40,16 @@ export async function testDiscordWebhookAction(formData: FormData): Promise<Disc
   await requireSuperAdmin();
 
   const webhookUrl = formData.get('webhookUrl');
-  if (typeof webhookUrl !== 'string' || !isDiscordWebhookUrl(webhookUrl.trim())) {
-    return { error: 'Save a valid webhook URL first.' };
-  }
+  const valid = typeof webhookUrl === 'string' && isDiscordWebhookUrl(webhookUrl.trim());
+  const { messageTest } = await import('@/app/lib/native');
+  const plan = messageTest(valid);
+  if ('error' in plan) return plan;
 
   try {
     await sendDiscordMessage('Test message from Yosemite Crew SuperAdmin.');
     return { success: true };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : 'Webhook test failed.' };
+    return { error: err instanceof Error ? err.message : plan.fallback };
   }
 }
 
@@ -54,14 +57,16 @@ export async function broadcastDiscordAction(formData: FormData): Promise<Discor
   await requireSuperAdmin();
 
   const message = formData.get('message');
-  if (typeof message !== 'string' || message.trim().length < 2) {
-    return { error: 'Message cannot be empty.' };
-  }
+  const text = typeof message === 'string' ? message : '';
+  const units = text.trim().length;
+  const { messageBroadcast } = await import('@/app/lib/native');
+  const plan = messageBroadcast(units);
+  if ('error' in plan) return plan;
 
   try {
-    await sendDiscordMessage(message.trim());
+    await sendDiscordMessage(text.trim());
     return { success: true };
   } catch (err) {
-    return { error: err instanceof Error ? err.message : 'Failed to send message.' };
+    return { error: err instanceof Error ? err.message : plan.fallback };
   }
 }

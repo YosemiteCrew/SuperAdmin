@@ -1,0 +1,42 @@
+{
+  "consent": {
+    "input": {
+      "consentId": "\ufeffdev-🐾 ",
+      "source": "mobile",
+      "email": " TEST@EXAMPLE.TEST ",
+      "userId": " subject ",
+      "policyVersion": " 3 ",
+      "decisions": [
+        { "category": "marketing", "granted": true },
+        { "category": "analytics", "granted": true },
+        { "category": "marketing", "granted": false }
+      ]
+    },
+    "agent": " Mobile ",
+    "expected": {
+      "consentId": "dev-🐾",
+      "source": "mobile",
+      "email": "test@example.test",
+      "userId": "subject",
+      "policyVersion": "3",
+      "userAgent": "Mobile",
+      "decisions": [
+        { "category": "marketing", "granted": false },
+        { "category": "analytics", "granted": true }
+      ]
+    }
+  },
+  "users": {
+    "rows": [
+      ["+one@example.test", "one; two", "R&D, \"CA\"", "2026-01-02T03:04:05.000Z", "u1"],
+      ["", "a=b", "Café\n東京", "", "\tuser"]
+    ],
+    "expected": "Email,Login methods,Tenants,Joined,User ID\n'+one@example.test,one; two,\"R&D, \"\"CA\"\"\",2026-01-02T03:04:05.000Z,u1\n,a=b,\"Café\n東京\",,'\tuser"
+  },
+  "audit": {
+    "rows": [
+      ["2026-01-02T03:04:05.000Z", "Deleted user", "@example.test", "user", "=a,\"b\"", "id"]
+    ],
+    "expected": "Timestamp,Action,Actor,Target type,Target,Target ID\n2026-01-02T03:04:05.000Z,Deleted user,'@example.test,user,\"'=a,\"\"b\"\"\",id"
+  }
+}

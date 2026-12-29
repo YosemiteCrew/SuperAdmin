@@ -1,9 +1,13 @@
-/**
- * Reads wall-clock time outside React's render analysis.
- *
- * Server pages use this boundary for time-window calculations. Keeping the
- * impure read here avoids treating it as a render-time value in each page.
- */
 export function getServerTimestamp(): number {
   return Date.now();
+}
+
+export function formatAccountTime(ms: number): string {
+  return new Date(ms).toLocaleString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }

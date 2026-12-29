@@ -5,6 +5,14 @@ import type { JSONObject } from 'supertokens-node/types';
 
 import { ensureSuperTokensInit } from '@/app/config/backend';
 import { logger } from '@/app/lib/logger';
+import {
+  socialDurationMs,
+  socialKeepAfterFailure,
+  socialRenewal,
+  socialReplace,
+  socialStored,
+  socialValid,
+} from '@/app/lib/native';
 
 import type { InstagramConfig, TikTokConfig } from './config';
 import { refreshLongLived } from './instagram';
@@ -25,19 +33,28 @@ const SOCIAL_STORE_ID = 'superadmin:social-poster';
 const TIKTOK_KEY = 'tiktok';
 const INSTAGRAM_KEY = 'instagram';
 
-/** Refresh this far ahead of expiry so a post never races the deadline. */
-const REFRESH_MARGIN_MS = 5 * 60 * 1000;
+type Provider = typeof TIKTOK_KEY | typeof INSTAGRAM_KEY;
 
-function isConnection(value: unknown): value is TikTokConnection {
+function isConnection(key: 'tiktok', value: unknown): value is TikTokConnection;
+function isConnection(key: 'instagram', value: unknown): value is InstagramConnection;
+function isConnection(key: Provider, value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
-  const c = value as Record<string, unknown>;
-  return (
-    typeof c.openId === 'string' &&
-    typeof c.accessToken === 'string' &&
-    typeof c.refreshToken === 'string' &&
-    typeof c.expiresAt === 'number' &&
-    typeof c.refreshExpiresAt === 'number'
-  );
+  const fields = value as Record<string, unknown>;
+  return socialValid(key, (name) => typeof fields[name]);
+}
+
+function durationMs(seconds: number): number {
+  // Keep multiplication's numeric coercion and errors for malformed responses.
+  return socialDurationMs(seconds * 1);
+}
+
+function rotated(
+  key: Provider,
+  field: 'accessToken' | 'refreshToken' | 'scope',
+  value: string,
+  previous: () => string
+): string {
+  return socialReplace(key, field, Boolean(value)) ? value : previous();
 }
 
 async function readStored(key: string): Promise<unknown> {
@@ -48,7 +65,8 @@ async function readStored(key: string): Promise<unknown> {
 
 async function readSealed(key: string): Promise<string | null> {
   const raw = await readStored(key);
-  return typeof raw === 'string' && raw.length > 0 ? raw : null;
+  const length = typeof raw === 'string' ? raw.length : 0;
+  return socialStored(false, raw == null, length) ? (raw as string) : null;
 }
 
 async function writeSealed(key: string, sealed: string | null): Promise<void> {
@@ -74,7 +92,7 @@ export async function readConnection(config: TikTokConfig): Promise<TikTokConnec
       return null;
     }
     const parsed: unknown = JSON.parse(plaintext);
-    return isConnection(parsed) ? parsed : null;
+    return isConnection(TIKTOK_KEY, parsed) ? parsed : null;
   } catch (error) {
     logger.error('Failed to read TikTok connection', {
       error: error instanceof Error ? error.message : String(error),
@@ -91,7 +109,8 @@ export async function writeConnection(
 }
 
 async function clearSealed(key: string): Promise<boolean> {
-  if ((await readStored(key)) == null) return false;
+  const raw = await readStored(key);
+  if (!socialStored(true, raw == null, 0)) return false;
   await writeSealed(key, null);
   return true;
 }
@@ -129,8 +148,13 @@ export async function getUsableConnection(
 ): Promise<TikTokConnection | null> {
   const connection = await readConnection(config);
   if (!connection) return null;
-  if (connection.expiresAt - now > REFRESH_MARGIN_MS) return connection;
-  if (connection.refreshExpiresAt <= now) {
+  const plan = socialRenewal(
+    TIKTOK_KEY,
+    connection.expiresAt - now,
+    (deadline) => connection[deadline] <= now
+  );
+  if (plan === 'keep') return connection;
+  if (plan === 'reconnect') {
     logger.warn('TikTok refresh token has expired; reconnect required');
     return null;
   }
@@ -143,13 +167,23 @@ export async function getUsableConnection(
     });
     const refreshed: TikTokConnection = {
       ...connection,
-      accessToken: tokens.accessToken,
+      accessToken: rotated(
+        TIKTOK_KEY,
+        'accessToken',
+        tokens.accessToken,
+        () => connection.accessToken
+      ),
       // TikTok rotates the refresh token on every refresh; keeping the old one
       // would strand the connection at the next renewal.
-      refreshToken: tokens.refreshToken || connection.refreshToken,
-      expiresAt: now + tokens.expiresIn * 1000,
-      refreshExpiresAt: now + tokens.refreshExpiresIn * 1000,
-      scope: tokens.scope || connection.scope,
+      refreshToken: rotated(
+        TIKTOK_KEY,
+        'refreshToken',
+        tokens.refreshToken,
+        () => connection.refreshToken
+      ),
+      expiresAt: now + durationMs(tokens.expiresIn),
+      refreshExpiresAt: now + durationMs(tokens.refreshExpiresIn),
+      scope: rotated(TIKTOK_KEY, 'scope', tokens.scope, () => connection.scope),
     };
     await writeConnection(config, refreshed);
     return refreshed;
@@ -157,22 +191,8 @@ export async function getUsableConnection(
     logger.error('Failed to refresh the TikTok access token', {
       error: error instanceof Error ? error.message : String(error),
     });
-    return null;
+    return socialKeepAfterFailure(TIKTOK_KEY) ? connection : null;
   }
-}
-
-/** Refresh this far ahead of the 60-day expiry so a schedule never races it. */
-const INSTAGRAM_REFRESH_MARGIN_MS = 7 * 24 * 60 * 60 * 1000;
-
-function isInstagramConnection(value: unknown): value is InstagramConnection {
-  if (typeof value !== 'object' || value === null) return false;
-  const c = value as Record<string, unknown>;
-  return (
-    typeof c.userId === 'string' &&
-    typeof c.username === 'string' &&
-    typeof c.accessToken === 'string' &&
-    typeof c.expiresAt === 'number'
-  );
 }
 
 /** The stored Instagram connection, or null when absent, unsealable or malformed. */
@@ -188,7 +208,7 @@ export async function readInstagramConnection(
       return null;
     }
     const parsed: unknown = JSON.parse(plaintext);
-    return isInstagramConnection(parsed) ? parsed : null;
+    return isConnection(INSTAGRAM_KEY, parsed) ? parsed : null;
   } catch (error) {
     logger.error('Failed to read Instagram connection', {
       error: error instanceof Error ? error.message : String(error),
@@ -231,8 +251,13 @@ export async function getUsableInstagramConnection(
 ): Promise<InstagramConnection | null> {
   const connection = await readInstagramConnection(config);
   if (!connection) return null;
-  if (connection.expiresAt - now > INSTAGRAM_REFRESH_MARGIN_MS) return connection;
-  if (connection.expiresAt <= now) {
+  const plan = socialRenewal(
+    INSTAGRAM_KEY,
+    connection.expiresAt - now,
+    (deadline) => connection[deadline] <= now
+  );
+  if (plan === 'keep') return connection;
+  if (plan === 'reconnect') {
     logger.warn('Instagram token has expired; reconnect required');
     return null;
   }
@@ -241,8 +266,13 @@ export async function getUsableInstagramConnection(
     const tokens = await refreshLongLived(connection.accessToken);
     const refreshed: InstagramConnection = {
       ...connection,
-      accessToken: tokens.accessToken || connection.accessToken,
-      expiresAt: now + tokens.expiresIn * 1000,
+      accessToken: rotated(
+        INSTAGRAM_KEY,
+        'accessToken',
+        tokens.accessToken,
+        () => connection.accessToken
+      ),
+      expiresAt: now + durationMs(tokens.expiresIn),
     };
     await writeInstagramConnection(config, refreshed);
     return refreshed;
@@ -252,6 +282,6 @@ export async function getUsableInstagramConnection(
     });
     // The existing token is still valid for up to the margin, so the caller can
     // keep posting today even though renewal failed.
-    return connection;
+    return socialKeepAfterFailure(INSTAGRAM_KEY) ? connection : null;
   }
 }

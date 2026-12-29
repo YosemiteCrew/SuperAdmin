@@ -1,5 +1,14 @@
 import 'server-only';
 
+import {
+  accountNotification,
+  bulkNotification,
+  campaignNotification,
+  invalidMessageTarget,
+  messageDelivery,
+  messageFailure,
+} from '@/app/lib/native';
+
 import { getDiscordConfig } from './store';
 import { isDiscordWebhookUrl } from './webhookUrl';
 
@@ -13,29 +22,39 @@ interface DiscordEmbed {
 
 async function postWebhook(webhookUrl: string, payload: unknown): Promise<void> {
   if (!isDiscordWebhookUrl(webhookUrl)) {
-    throw new Error('Discord webhook URL is invalid. Save a valid webhook URL first.');
+    throw new Error(invalidMessageTarget());
   }
   const res = await fetch(webhookUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) {
+  const failure = messageFailure(Boolean(res.ok));
+  if (failure) {
     const text = await res.text().catch(() => res.statusText);
-    throw new Error(`Discord webhook failed (${res.status}): ${text}`);
+    throw new Error(`${failure} (${res.status}): ${text}`);
   }
 }
 
-export async function sendDiscordMessage(message: string): Promise<void> {
+async function sendConfigured(payload: unknown): Promise<void> {
   const config = await getDiscordConfig();
-  if (!config.webhookUrl) throw new Error('Discord webhook URL is not configured.');
-  await postWebhook(config.webhookUrl, { content: message });
+  messageDelivery(Boolean(config.webhookUrl), false, false);
+  await postWebhook(config.webhookUrl, payload);
 }
 
-export async function sendDiscordEmbed(embed: DiscordEmbed): Promise<void> {
+export function sendDiscordMessage(message: string): Promise<void> {
+  return sendConfigured({ content: message });
+}
+
+export function sendDiscordEmbed(embed: DiscordEmbed): Promise<void> {
+  return sendConfigured({ embeds: [embed] });
+}
+
+async function notificationConfig() {
   const config = await getDiscordConfig();
-  if (!config.webhookUrl) throw new Error('Discord webhook URL is not configured.');
-  await postWebhook(config.webhookUrl, { embeds: [embed] });
+  const configured = Boolean(config.webhookUrl);
+  const enabled = configured && Boolean(config.notifyOnEvents);
+  return messageDelivery(configured, true, enabled) ? config : null;
 }
 
 export async function notifyAccountDecision(params: {
@@ -43,22 +62,18 @@ export async function notifyAccountDecision(params: {
   accountEmail: string;
   actorEmail: string;
 }): Promise<void> {
-  const config = await getDiscordConfig();
-  if (!config.webhookUrl || !config.notifyOnEvents) return;
+  const config = await notificationConfig();
+  if (!config) return;
 
-  await postWebhook(config.webhookUrl, {
-    embeds: [
-      {
-        title: params.decision === 'approved' ? 'Account approved' : 'Account rejected',
-        color: params.decision === 'approved' ? 0x10b981 : 0xef4444,
-        fields: [
-          { name: 'Account', value: params.accountEmail, inline: true },
-          { name: 'By', value: params.actorEmail, inline: true },
-        ],
-        timestamp: new Date().toISOString(),
-      },
-    ],
-  });
+  await postWebhook(
+    config.webhookUrl,
+    accountNotification(
+      params.decision,
+      params.accountEmail,
+      params.actorEmail,
+      new Date().toISOString()
+    )
+  );
 }
 
 export async function notifyBulkDecision(params: {
@@ -66,22 +81,18 @@ export async function notifyBulkDecision(params: {
   count: number;
   actorEmail: string;
 }): Promise<void> {
-  const config = await getDiscordConfig();
-  if (!config.webhookUrl || !config.notifyOnEvents) return;
+  const config = await notificationConfig();
+  if (!config) return;
 
-  await postWebhook(config.webhookUrl, {
-    embeds: [
-      {
-        title: params.decision === 'approved' ? 'Accounts approved' : 'Accounts rejected',
-        color: params.decision === 'approved' ? 0x10b981 : 0xef4444,
-        fields: [
-          { name: 'Accounts', value: String(params.count), inline: true },
-          { name: 'By', value: params.actorEmail, inline: true },
-        ],
-        timestamp: new Date().toISOString(),
-      },
-    ],
-  });
+  await postWebhook(
+    config.webhookUrl,
+    bulkNotification(
+      params.decision,
+      String(params.count),
+      params.actorEmail,
+      new Date().toISOString()
+    )
+  );
 }
 
 export async function notifyCampaignSent(params: {
@@ -89,21 +100,16 @@ export async function notifyCampaignSent(params: {
   sentCount: number;
   sentByEmail: string;
 }): Promise<void> {
-  const config = await getDiscordConfig();
-  if (!config.webhookUrl || !config.notifyOnEvents) return;
+  const config = await notificationConfig();
+  if (!config) return;
 
-  await postWebhook(config.webhookUrl, {
-    embeds: [
-      {
-        title: 'Campaign sent',
-        color: 0x10b981,
-        fields: [
-          { name: 'Subject', value: params.subject, inline: false },
-          { name: 'Recipients', value: String(params.sentCount), inline: true },
-          { name: 'Sent by', value: params.sentByEmail, inline: true },
-        ],
-        timestamp: new Date().toISOString(),
-      },
-    ],
-  });
+  await postWebhook(
+    config.webhookUrl,
+    campaignNotification(
+      params.subject,
+      String(params.sentCount),
+      params.sentByEmail,
+      new Date().toISOString()
+    )
+  );
 }

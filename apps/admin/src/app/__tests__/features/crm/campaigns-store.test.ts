@@ -16,7 +16,11 @@ jest.mock('@superadmin/database', () => ({
 }));
 
 import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
-import { getCampaigns, recordCampaign } from '@/app/features/crm/campaigns/store';
+import {
+  getCampaignHistory,
+  getCampaigns,
+  recordCampaign,
+} from '@/app/features/crm/campaigns/store';
 
 const mockGet = UserMetadataNode.getUserMetadata as jest.MockedFunction<
   typeof UserMetadataNode.getUserMetadata
@@ -24,6 +28,17 @@ const mockGet = UserMetadataNode.getUserMetadata as jest.MockedFunction<
 const mockUpdate = UserMetadataNode.updateUserMetadata as jest.MockedFunction<
   typeof UserMetadataNode.updateUserMetadata
 >;
+
+const delivery = {
+  subject: 'Team news',
+  preview: 'A short update',
+  audience: 'admins',
+  sentCount: 4,
+  failedCount: 1,
+  sentAt: -1,
+  sentBy: 'operator',
+  sentByEmail: 'operator@example.test',
+} as const;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -141,9 +156,80 @@ describe('getCampaigns', () => {
     mockGet.mockResolvedValue({ status: 'OK', metadata: { campaigns: [{ broken: true }, null] } });
     expect(await getCampaigns()).toHaveLength(0);
   });
+
+  it('uses the saved row even when the previous copy has a newer timestamp', async () => {
+    const saved = { ...delivery, id: 'same' };
+    const stale = { ...saved, subject: 'Superseded', sentAt: 12 };
+    mockGet.mockResolvedValueOnce({ status: 'OK', metadata: { campaigns: [stale] } });
+    findManyMock.mockResolvedValueOnce([{ ...saved, sentAt: new Date(-1) }]);
+
+    await expect(getCampaigns()).resolves.toEqual([saved]);
+  });
+
+  it('applies the display limit after combining both sources', async () => {
+    const campaigns = Array.from({ length: 50 }, (_, sentAt) => ({
+      ...delivery,
+      id: String(sentAt),
+      sentAt,
+    }));
+    mockGet.mockResolvedValueOnce({ status: 'OK', metadata: { campaigns } });
+    findManyMock.mockResolvedValueOnce([{ ...delivery, id: 'latest', sentAt: new Date(50) }]);
+
+    const history = await getCampaignHistory();
+
+    expect(history.limit).toBe(50);
+    expect(history.campaigns.map((row) => row.id)).toEqual([
+      'latest',
+      ...campaigns
+        .slice(1)
+        .reverse()
+        .map((row) => row.id),
+    ]);
+  });
+
+  it('starts both reads together and propagates a failed lookup', async () => {
+    const rows = Promise.withResolvers<never[]>();
+    findManyMock.mockReturnValueOnce(rows.promise);
+    const failure = new Error('history unavailable');
+    mockGet.mockRejectedValueOnce(failure);
+
+    const history = getCampaignHistory();
+    const lookups = mockGet.mock.calls.slice();
+    rows.resolve([]);
+
+    await expect(history).rejects.toBe(failure);
+    expect(lookups).toEqual([['superadmin:crm-campaigns']]);
+  });
+
+  it('rejects a partial history when the saved rows cannot be loaded', async () => {
+    const failure = new Error('read unavailable');
+    findManyMock.mockRejectedValueOnce(failure);
+    mockGet.mockResolvedValueOnce({
+      status: 'OK',
+      metadata: { campaigns: [{ ...delivery, id: 'earlier' }] },
+    });
+
+    await expect(getCampaigns()).rejects.toBe(failure);
+  });
 });
 
 describe('recordCampaign', () => {
+  it('returns the saved fields and converts the confirmed timestamp to milliseconds', async () => {
+    const saved = { ...delivery, id: 'saved', sentAt: 1_234, preview: 'Confirmed' };
+    createMock.mockResolvedValueOnce({ ...saved, sentAt: new Date(saved.sentAt) });
+
+    await expect(recordCampaign(delivery)).resolves.toEqual(saved);
+  });
+
+  it('does not repeat an append when confirmation is lost', async () => {
+    const failure = new Error('confirmation unavailable');
+    createMock.mockRejectedValueOnce(failure);
+
+    await expect(recordCampaign(delivery)).rejects.toBe(failure);
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it('appends each concurrent send without rewriting shared history', async () => {
     const first = {
       subject: 'News',

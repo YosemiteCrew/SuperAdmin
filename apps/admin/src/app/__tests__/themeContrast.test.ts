@@ -3,6 +3,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import visuals from '@/app/features/organizations/visuals.json';
 
 const APP = join(__dirname, '..');
 const SRC = join(APP, '..');
@@ -101,6 +102,23 @@ describe('theme contrast', () => {
     ).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('keeps organization avatars readable in both themes', () => {
+    function token(css: string): string {
+      const match = /^var\(--([a-z\d-]+)\)$/.exec(css);
+      if (!match) throw new Error(`Invalid avatar color ${css}`);
+      return match[1];
+    }
+
+    const avatars = [...Object.values(visuals.types), visuals.fallback];
+    expect(avatars).toHaveLength(5);
+    for (const theme of [lightTheme, darkTheme]) {
+      for (const { color, background } of avatars) {
+        const ink = colorToken(theme, token(color));
+        expect(worstOver(theme, ink, value(theme, token(background)))).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it.each(['light', 'dark'])('%s erase confirmation meets WCAG AA at rest and hover', (name) => {
     const theme = name === 'light' ? lightTheme : darkTheme;
     const panel = colorToken(theme, 'screen');
@@ -182,22 +200,36 @@ describe('theme contrast', () => {
    * what this guards.
    */
   it.each([
-    ['AuditIntegrityBanner', 'app/features/audit/AuditIntegrityBanner.tsx', null],
-    ['PendingBanner', 'app/(routes)/(dashboard)/organizations/page.tsx', 'PendingBanner'],
-  ])('%s carries no resting opacity', (_label, relative, fn) => {
+    [
+      'AuditIntegrityBanner adapter',
+      'app/features/audit/AuditIntegrityBanner.tsx',
+      null,
+      'auditViewIntegrity(',
+    ],
+    [
+      'Organization directory adapter',
+      'app/(routes)/(dashboard)/organizations/page.tsx',
+      null,
+      'organizationDirectory(',
+    ],
+    ['AuditIntegrityBanner', 'auditviews.rs', 'integrity', 'Field("detail")'],
+    [
+      'PendingBanner',
+      'organizationpage.rs',
+      'pending_notice',
+      'verify to make them visible to pet parents',
+    ],
+  ] as const)('%s carries no resting opacity', (_label, relative, fn, detail) => {
     const source = readFileSync(join(SRC, relative), 'utf8');
     let scope = source;
     if (fn) {
-      const start = source.indexOf(`function ${fn}(`);
+      const start = source.indexOf(`fn ${fn}<`);
       expect(start).toBeGreaterThan(-1);
       const end = source.indexOf('\n}', start);
       expect(end).toBeGreaterThan(start);
       scope = source.slice(start, end);
-      // Cutting at the first column-0 brace can narrow past the span this
-      // guards, and a scope that no longer contains it passes for the wrong
-      // reason. Anchor on the detail copy so the narrowing fails instead.
-      expect(scope).toContain('verify to make them visible to pet parents');
     }
+    expect(scope).toContain(detail);
     const resting = [...scope.matchAll(/(?:^|["'`\s])((?:[a-z-]+:)*)(opacity-\d+)/g)]
       .filter((match) => match[1] === '')
       .map((match) => match[2]);
@@ -301,6 +333,20 @@ function classStrings(text: string, depth = 0, offset = 0, out: Chunk[] = []): C
   return out;
 }
 
+const VIEW_SOURCE = /\.(tsx?|rs)$/;
+const VIEW_OR_CSS = /\.(tsx?|rs|css)$/;
+
+// Rust lifetimes and character literals can occur before a class on the same line.
+function viewStrings(file: string, text: string): Chunk[] {
+  if (!file.endsWith('.rs')) return classStrings(text);
+  const out: Chunk[] = [];
+  let start = text.indexOf('"');
+  while (start >= 0) {
+    start = text.indexOf('"', readQuoted(text, start, 0, out));
+  }
+  return out;
+}
+
 function sourceFiles(dir: string, match: RegExp, out: string[] = []): string[] {
   for (const entry of readdirSync(dir).sort()) {
     const path = join(dir, entry);
@@ -362,9 +408,9 @@ function pairsInLiteral(literal: Chunk, file: string, text: string): Pair[] {
 }
 
 function renderedPairs(): Pair[] {
-  return sourceFiles(SRC, /\.tsx?$/).flatMap((file) => {
+  return sourceFiles(SRC, VIEW_SOURCE).flatMap((file) => {
     const text = readFileSync(file, 'utf8');
-    return classStrings(text)
+    return viewStrings(file, text)
       .filter((literal) => literal.text.includes('var(--'))
       .flatMap((literal) => pairsInLiteral(literal, file, text));
   });
@@ -467,6 +513,21 @@ describe('rendered ink/ground pairs meet WCAG AA', () => {
     // Without this the suite passes just as cleanly when the scan finds nothing,
     // which is what a broken splitter or a moved source root looks like.
     expect(pairs.length).toBeGreaterThan(100);
+    expect(pairs.some((pair) => pair.file.endsWith('.tsx'))).toBe(true);
+    expect(pairs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          file: 'organizationpage.rs',
+          ink: 'warn-text',
+          ground: 'warn-bg',
+        }),
+        expect.objectContaining({
+          file: 'auditviews.rs',
+          ink: 'avatar-green-ink',
+          ground: 'avatar-green-bg',
+        }),
+      ])
+    );
     expect(new Set(pairs.map((pair) => pair.file)).size).toBeGreaterThan(20);
     expect(pairs.some((pair) => worstRatio(themes.light, pair) !== null)).toBe(true);
     expect(pairs.some((pair) => worstRatio(themes.dark, pair) !== null)).toBe(true);
@@ -502,7 +563,7 @@ describe('rendered ink/ground pairs meet WCAG AA', () => {
     // 1.90 against the darkest, so it fails as text wherever it is placed. It is
     // kept for non-text fills only.
     const offenders: string[] = [];
-    for (const file of sourceFiles(SRC, /\.(tsx?|css)$/)) {
+    for (const file of sourceFiles(SRC, VIEW_OR_CSS)) {
       const text = readFileSync(file, 'utf8');
       text.split('\n').forEach((line, index) => {
         if (/text-\[color:var\(--ink-faint2\)\]|(?<!-)color:\s*var\(--ink-faint2\)/.test(line)) {
@@ -601,7 +662,7 @@ describe('a fill colour is never used as a text ink', () => {
 
   it('reads enough of the tree for the arms below to be able to fail', () => {
     // The negative below passes just as cleanly over an empty file list.
-    expect(sourceFiles(SRC, /\.(tsx?|css)$/).length).toBeGreaterThan(50);
+    expect(sourceFiles(SRC, VIEW_OR_CSS).length).toBeGreaterThan(50);
   });
 
   it.each(INK_SPELLINGS)('sees an ink twin written in the $label spelling', (spelling) => {
@@ -609,7 +670,7 @@ describe('a fill colour is never used as a text ink', () => {
     // so each half of the pattern is shown to find something in this tree
     // before the negative is believed. Without this, a half that stops matching
     // removes its sites from the negative arm silently.
-    const seen = sourceFiles(SRC, /\.(tsx?|css)$/).filter((file) => {
+    const seen = sourceFiles(SRC, VIEW_OR_CSS).filter((file) => {
       const text = readFileSync(file, 'utf8');
       return FILL_ONLY.some((token) => new RegExp(spelling.source(`${token}-text`)).test(text));
     });
@@ -645,7 +706,7 @@ describe('a fill colour is never used as a text ink', () => {
 
   it.each(FILL_ONLY)('--%s is not painted as text anywhere', (token) => {
     const offenders: string[] = [];
-    for (const file of sourceFiles(SRC, /\.(tsx?|css)$/)) {
+    for (const file of sourceFiles(SRC, VIEW_OR_CSS)) {
       readFileSync(file, 'utf8')
         .split('\n')
         .forEach((line, index) => {
@@ -1034,9 +1095,9 @@ function restingDims(literal: string): string[] {
 
 /** Literals from every source file, carrying the file and line they came from. */
 function sourceLiterals(): { file: string; line: number; text: string }[] {
-  return sourceFiles(SRC, /\.tsx?$/).flatMap((file) => {
+  return sourceFiles(SRC, VIEW_SOURCE).flatMap((file) => {
     const text = readFileSync(file, 'utf8');
-    return classStrings(text).map((literal) => ({
+    return viewStrings(file, text).map((literal) => ({
       file: file.slice(SRC.length + 1),
       line: text.slice(0, literal.at).split('\n').length,
       text: literal.text,
@@ -1061,7 +1122,7 @@ describe('no resting opacity dims text the gate has already measured', () => {
     // It is independent of how the gate PARSES — drop the variant group and this
     // fails by name — but not of what the gate can SPELL, which is why both now
     // read `DIM_SPELLINGS` and the arm below drives every entry through each.
-    const files = sourceFiles(SRC, /\.tsx?$/);
+    const files = sourceFiles(SRC, VIEW_SOURCE);
     expect(files.length).toBeGreaterThan(50);
     const occurrences = literals.flatMap((literal) => literal.text.match(ANY_DIM) ?? []);
     expect(occurrences.length).toBeGreaterThan(30);

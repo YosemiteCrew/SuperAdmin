@@ -21,7 +21,6 @@ const config = {
     // Type-only files have no runtime code
     '!<rootDir>/src/app/services/http/types.ts',
     '!<rootDir>/src/app/features/organizations/types.ts',
-    '!<rootDir>/src/app/features/audit/types.ts',
     '!<rootDir>/src/app/features/health/types.ts',
     '!<rootDir>/src/app/features/social/types.ts',
     // SuperTokens provider is framework bootstrapping (module-level init side

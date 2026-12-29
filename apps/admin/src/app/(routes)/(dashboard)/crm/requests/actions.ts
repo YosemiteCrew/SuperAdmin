@@ -9,6 +9,7 @@ import {
   setRequestStatus,
   type RequestStatus,
 } from '@/app/features/contact/store';
+import { contactStatusPlan } from '@/app/lib/native';
 
 export interface UpdateStatusResult {
   error?: string;
@@ -27,35 +28,26 @@ export async function updateRequestStatusAction(formData: FormData): Promise<Upd
   ensureSuperTokensInit();
   const { userId: actorId } = await requireSuperAdmin();
 
-  const requestId = formData.get('requestId');
-  const status = formData.get('status');
-  const expectedStatus = formData.get('expectedStatus');
+  const plan = contactStatusPlan(
+    formData.get('requestId'),
+    formData.get('status'),
+    formData.get('expectedStatus'),
+    actorId,
+    isRequestStatus
+  );
+  if ('error' in plan) return plan;
 
-  if (typeof requestId !== 'string' || requestId.length === 0) {
-    return { error: 'Invalid request id.' };
-  }
-  if (!isRequestStatus(status) || !isRequestStatus(expectedStatus)) {
-    return { error: 'Invalid status.' };
-  }
-
-  const result = await setRequestStatus({ requestId, status, expectedStatus, actorId });
+  const { status } = plan.input;
+  const result = await setRequestStatus(plan.input);
   if (!result.ok) {
-    revalidatePath('/crm/requests');
+    revalidatePath(plan.path);
     return {
-      error:
-        'Someone else already updated this request. Its current status is shown below - review it and try again.',
+      error: plan.conflict,
       currentStatus: result.currentStatus ?? undefined,
     };
   }
 
-  await recordAuditEvent({
-    action: 'contact.status_change',
-    actorId,
-    targetType: 'contact_request',
-    targetId: requestId,
-    targetLabel: status,
-  });
-
-  revalidatePath('/crm/requests');
+  await recordAuditEvent(plan.audit);
+  revalidatePath(plan.path);
   return { status };
 }

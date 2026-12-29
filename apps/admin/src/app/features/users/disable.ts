@@ -1,4 +1,5 @@
 import 'server-only';
+import { disableChange } from '@/app/lib/native';
 import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
 
 /**
@@ -10,11 +11,11 @@ import UserMetadataNode from 'supertokens-node/recipe/usermetadata';
  */
 export async function disableAccount(userId: string): Promise<boolean> {
   const { metadata } = await UserMetadataNode.getUserMetadata(userId);
-  if (typeof metadata.disabledAt === 'number') {
-    if (metadata.rejectionDisabled !== true) return false;
-    await UserMetadataNode.updateUserMetadata(userId, { rejectionDisabled: null });
-    return true;
-  }
-  await UserMetadataNode.updateUserMetadata(userId, { disabledAt: Date.now() });
+  const change = disableChange(metadata);
+  if (change === 'unchanged') return false;
+  await UserMetadataNode.updateUserMetadata(
+    userId,
+    change === 'manual' ? { rejectionDisabled: null } : { disabledAt: Date.now() }
+  );
   return true;
 }

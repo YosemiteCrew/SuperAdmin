@@ -63,3 +63,8 @@ playwright/.cache/
 # SBOM output and the pinned tool that writes it (scripts/ci/sbom.sh)
 .security-tools/
 security/sbom/
+
+/apps/admin/target/
+/apps/admin/server/target/
+/packages/types/target/
+/apps/admin/native/index.node

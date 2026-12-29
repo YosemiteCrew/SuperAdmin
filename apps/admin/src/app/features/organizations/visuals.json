@@ -1,0 +1,47 @@
+{
+  "types": {
+    "HOSPITAL": {
+      "icon": "Medkit",
+      "background": "var(--blue-soft)",
+      "color": "var(--blue-text)"
+    },
+    "GROOMER": {
+      "icon": "Cut",
+      "background": "var(--avatar-violet-bg)",
+      "color": "var(--avatar-violet-ink)"
+    },
+    "BOARDER": {
+      "icon": "Home",
+      "background": "var(--avatar-amber-bg)",
+      "color": "var(--avatar-amber-ink)"
+    },
+    "BREEDER": {
+      "icon": "Business",
+      "background": "var(--avatar-green-bg)",
+      "color": "var(--avatar-green-ink)"
+    }
+  },
+  "fallback": {
+    "icon": "Business",
+    "background": "var(--screen-2)",
+    "color": "var(--ink-faint)"
+  },
+  "notes": {
+    "history": 50,
+    "characters": 2000
+  },
+  "verification": {
+    "pending": {
+      "label": "Pending verification",
+      "badgeClass": "bg-[var(--warn-bg)] text-[color:var(--warn-text)] border border-[var(--warn-border)]"
+    },
+    "verified": {
+      "label": "Verified",
+      "badgeClass": "bg-[var(--avatar-green-bg)] text-[color:var(--avatar-green-ink)] border border-[var(--success)]/40"
+    },
+    "suspended": {
+      "label": "Suspended",
+      "badgeClass": "bg-[var(--danger-bg)] text-[color:var(--danger-text)] border border-[var(--danger-border)]"
+    }
+  }
+}

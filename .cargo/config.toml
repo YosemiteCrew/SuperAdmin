@@ -1,0 +1,2 @@
+[alias]
+xtask = ["run", "--locked", "--manifest-path", "apps/admin/Cargo.toml", "--bin", "xtask", "--"]

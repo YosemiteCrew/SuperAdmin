@@ -12,3 +12,5 @@ export const MAX_VIDEO_BYTES = 64 * 1024 * 1024;
 
 /** TikTok's caption limit. */
 export const MAX_TITLE_LENGTH = 2200;
+
+export const MAX_CAPTION_LENGTH = 2200;

@@ -12,6 +12,20 @@ function row(over: Partial<UserCsvRow> = {}): UserCsvRow {
 }
 
 describe('usersToCsv', () => {
+  it('keeps split Unicode characters in each column of a large download', () => {
+    const data = row({
+      email: 'a\ud800',
+      methods: '\udfff',
+      tenants: '=@,\ud800"',
+      joined: 'b\udc00c',
+      userId: '尾'.repeat(128_000) + '\udbff',
+    });
+    expect(usersToCsv([data])).toBe(
+      'Email,Login methods,Tenants,Joined,User ID\na\ud800,\udfff,"\'=@,\ud800""",b\udc00c,' +
+        data.userId
+    );
+  });
+
   it('emits just the header row when there are no users', () => {
     expect(usersToCsv([])).toBe('Email,Login methods,Tenants,Joined,User ID');
   });

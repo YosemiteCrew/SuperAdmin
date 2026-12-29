@@ -15,10 +15,12 @@ const CARD =
  */
 function InviteReadyCard({
   inviteUrl,
+  lifetimeHours,
   onCopy,
   copyStatus,
 }: Readonly<{
   inviteUrl: string;
+  lifetimeHours: number;
   onCopy: () => void;
   copyStatus: 'copied' | 'failed' | null;
 }>) {
@@ -49,15 +51,14 @@ function InviteReadyCard({
           Could not copy the link. Select it and copy it manually.
         </p>
       ) : null}
-      {/* 24 hours is INVITE_TTL_MS, not a guess; the result carries no expiry. */}
       <p className="text-[11.5px] text-[color:var(--ink-faint)]">
-        Expires in 24 hours · accepting grants the superadmin role to the signed-in account
+        {`Expires in ${lifetimeHours} hours · accepting grants the superadmin role to the signed-in account`}
       </p>
     </div>
   );
 }
 
-export function InviteForm() {
+export function InviteForm({ lifetimeHours }: Readonly<{ lifetimeHours: number }>) {
   const [email, setEmail] = useState('');
   const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(null);
 
@@ -93,7 +94,7 @@ export function InviteForm() {
         <div className="flex flex-col gap-1">
           <h2 className="text-[15.5px] font-bold text-[color:var(--ink)]">Generate invite link</h2>
           <p className="text-[12.5px] text-[color:var(--ink-faint)]">
-            The link expires in 24 hours. The recipient must be signed in to accept it.
+            {`The link expires in ${lifetimeHours} hours. The recipient must be signed in to accept it.`}
           </p>
         </div>
 
@@ -135,7 +136,12 @@ export function InviteForm() {
       </div>
 
       {state.inviteUrl ? (
-        <InviteReadyCard inviteUrl={state.inviteUrl} onCopy={copyLink} copyStatus={copyStatus} />
+        <InviteReadyCard
+          inviteUrl={state.inviteUrl}
+          lifetimeHours={lifetimeHours}
+          onCopy={copyLink}
+          copyStatus={copyStatus}
+        />
       ) : null}
     </div>
   );

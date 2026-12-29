@@ -11,6 +11,7 @@ import {
   readConnection,
   readInstagramConnection,
 } from '@/app/features/social/store';
+import { socialDisconnectFinish, socialDisconnectStart } from '@/app/lib/native';
 
 export interface DisconnectResult {
   ok: boolean;
@@ -19,7 +20,7 @@ export interface DisconnectResult {
 
 /** The per-network pieces of an otherwise identical disconnect. */
 interface DisconnectSpec<TConfig> {
-  network: string;
+  network: 'tiktok' | 'instagram';
   loadConfig: () => TConfig | null;
   /** Read before clearing, so the audit entry can name what was disconnected. */
   read: (config: TConfig) => Promise<{ id: string; handle: string } | null>;
@@ -31,26 +32,17 @@ async function disconnect<TConfig>(
   spec: DisconnectSpec<TConfig>
 ): Promise<DisconnectResult> {
   const config = spec.loadConfig();
-  if (!config) {
-    return { ok: false, message: `${spec.network} posting is not configured on this host.` };
-  }
+  const refusal = socialDisconnectStart(spec.network, Boolean(config));
+  if (refusal) return refusal;
 
-  const existing = await spec.read(config);
-  if (!(await spec.clear())) {
-    revalidatePath('/social');
-    return { ok: false, message: `${spec.network} is not connected.` };
-  }
-  const slug = spec.network.toLowerCase();
-  await recordAuditEvent({
-    action: 'social.disconnect',
-    actorId: userId,
-    targetType: 'social_account',
-    targetId: existing ? `${slug}:${existing.id}` : slug,
-    targetLabel: existing?.handle ? `${spec.network} @${existing.handle}` : spec.network,
-  });
-
-  revalidatePath('/social');
-  return { ok: true, message: `${spec.network} has been disconnected.` };
+  const removal = {
+    account: await spec.read(config!),
+    cleared: Boolean(await spec.clear()),
+  };
+  const plan = socialDisconnectFinish(spec.network, removal.cleared, userId, removal.account);
+  if (plan.event) await recordAuditEvent(plan.event);
+  revalidatePath(plan.path);
+  return plan.result;
 }
 
 /**
@@ -61,7 +53,7 @@ async function disconnect<TConfig>(
 export async function disconnectTikTokAction(): Promise<DisconnectResult> {
   const { userId } = await requireSuperAdmin();
   return disconnect(userId, {
-    network: 'TikTok',
+    network: 'tiktok',
     loadConfig: getTikTokConfig,
     read: async (config) => {
       const connection = await readConnection(config);
@@ -74,7 +66,7 @@ export async function disconnectTikTokAction(): Promise<DisconnectResult> {
 export async function disconnectInstagramAction(): Promise<DisconnectResult> {
   const { userId } = await requireSuperAdmin();
   return disconnect(userId, {
-    network: 'Instagram',
+    network: 'instagram',
     loadConfig: getInstagramConfig,
     read: async (config) => {
       const connection = await readInstagramConnection(config);

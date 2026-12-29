@@ -25,15 +25,15 @@ env:
   # with these dummies just so the build can verify the code compiles.
   NEXT_PUBLIC_APP_ORIGIN: http://localhost:3000
   SUPERTOKENS_CONNECTION_URI: https://placeholder.supertokens.io
-  SUPERTOKENS_API_KEY: placeholder-ci-key
+  SUPERTOKENS_API_KEY: ${{ format('ci-{0}-{1}', github.run_id, github.run_attempt) }}
   SUPERADMIN_BOOTSTRAP_EMAILS: admin@example.com
   # Credential-free on purpose: the secret scanner rejects a placeholder that
   # carries a user:password pair. Nothing connects during lint/build/test.
   DATABASE_URL: postgresql://localhost:5432/placeholder
 
 jobs:
-  ci:
-    name: Lint + Type-check + Test + Build
+  application:
+    name: Check the application and data
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,7 +50,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'pnpm'
 
-      - run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_ENV
+      - run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_ENV"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -59,6 +59,82 @@ jobs:
           restore-keys: pnpm-${{ runner.os }}-${{ env.NODE_VERSION }}-
 
       - run: pnpm install --frozen-lockfile
+
+      - name: Check Rust
+        working-directory: apps/admin
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked
+
+      - name: Check browser, deployment and data compatibility
+        run: |
+          set -euo pipefail
+          sources=(
+            scripts/ci/admin_e2e_workflow.rs
+            scripts/ci/deployed_commit_workflow.rs
+            scripts/ci/build_order.rs
+            scripts/ci/package_sequence.rs
+            scripts/ci/model_coverage.rs
+            scripts/ci/dashboard_pages.rs
+          )
+          for source in "${sources[@]}"; do
+            rustfmt --edition 2024 --check "$source"
+            rustc --edition 2024 --test -D warnings "$source" -o "$RUNNER_TEMP/workflow-test"
+            "$RUNNER_TEMP/workflow-test" --test-threads=1
+          done
+
+      - name: Check shared data types
+        working-directory: apps/admin
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          manifest=../../packages/types/Cargo.toml
+          cargo fmt --manifest-path "$manifest" --all -- --check
+          cargo clippy --manifest-path "$manifest" --locked --all-targets --all-features -- -D warnings
+          cargo test --manifest-path "$manifest" --locked
+
+      - name: Check standalone HTTP service
+        working-directory: apps/admin/server
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          set -euo pipefail
+          test "$(id -u)" -ne 0
+          pg_bin="$(pg_config --bindir)"
+          for program in postgres initdb pg_ctl psql; do
+            "$pg_bin/$program" --version
+          done
+          openssl version
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked -- --color never | tee "$RUNNER_TEMP/service-tests"
+          scenario=the_service_reads_only_revoked_ids_in_order_over_verified_tls
+          test "$(grep -Fxc "test $scenario ... ok" "$RUNNER_TEMP/service-tests")" = 1
+
+      - name: Confirm stored results
+        run: |
+          set -euo pipefail
+          required=(
+            incomplete_records_never_become_saved_results
+            persisted_invitation_changes
+            incomplete_access_preserves_retries_and_never_returns_partial_decisions
+            the_license_register_keeps_only_the_first_revocation
+            persisted_campaigns_preserve_both_sends_and_history_order
+            persisted_consent_uses_insertion_order_for_tied_decisions
+            persisted_contact_requests_keep_filters_and_order
+            the_database_probe_and_revocation_read_use_the_same_connection_settings
+            competing_contact_edits_report_the_winner_and_reject_stale_changes
+            persisted_notes_keep_the_newest_fifty_per_organization
+            persisted_directory_observes_eligibility_ownership_and_visibility
+            the_rights_register_counts_open_requests_before_the_chosen_instant
+            competing_rights_decisions_preserve_the_recorded_outcome
+            the_register_preserves_receipt_dates_and_rejects_duplicate_ids
+            the_register_resolves_the_selected_contact_before_counting_due_requests
+          )
+          for scenario in "${required[@]}"; do
+            test "$(grep -Fxc "test $scenario ... ok" "$RUNNER_TEMP/service-tests")" = 1
+          done
 
       - name: Test repository CI controls
         run: node --test scripts/ci/intake-readiness.test.mjs scripts/ci/forbidden-terms.test.mjs
@@ -71,6 +147,27 @@ jobs:
 
       - name: Build
         run: pnpm run build --filter admin
+
+      - name: Check packaged submissions and downloads
+        working-directory: apps/admin
+        run: |
+          sha256sum target/packaged/libsuperadmin.so native/index.node .next/server/superadmin.node
+          cmp target/packaged/libsuperadmin.so native/index.node
+          cmp native/index.node .next/server/superadmin.node
+          cargo run --locked --bin check-package -- "$(command -v node)" --routes
+
+      - name: Verify request forms and exports in the release build
+        working-directory: apps/admin
+        run: |
+          cmp .next/server/superadmin.node native/index.node
+          pnpm exec jest --ci --runInBand --runTestsByPath \
+            src/app/__tests__/contact/dataRequestSignal.test.ts \
+            src/app/__tests__/crm/DataRequestFlag.test.tsx \
+            src/app/__tests__/features/dataRequests/prefill.test.ts \
+            src/app/__tests__/privacy/RequestsTable.test.tsx \
+            src/app/__tests__/privacy/contactLink.test.tsx \
+            src/app/__tests__/repo/exportAccess.test.ts \
+            src/app/__tests__/features/social/nativeUploads.test.ts
 
       - name: Test
         run: pnpm run test --filter admin -- --ci --maxWorkers=2
@@ -87,8 +184,12 @@ jobs:
       # database is ephemeral and goes with the runner.
       - name: Start an ephemeral Postgres for the RLS check
         run: |
-          docker run --detach --name rls-postgres --publish 5432:5432 \
-            --env POSTGRES_PASSWORD=ci --env POSTGRES_DB=panel \
+          export POSTGRES_PASSWORD
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@127.0.0.1:5432/panel?schema=superadmin" >> "$GITHUB_ENV"
+          docker run --detach --name rls-postgres --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_PASSWORD --env POSTGRES_DB=panel \
             --health-cmd 'pg_isready -h 127.0.0.1 -U postgres -d panel' \
             --health-interval 2s --health-timeout 5s --health-retries 30 \
             postgres:16-alpine
@@ -106,11 +207,117 @@ jobs:
       # `?schema=superadmin` is required: scripts/assert-schema.js refuses to
       # migrate without it, and the guard reads that schema by name.
       - name: Apply the migrations
-        env:
-          DATABASE_URL: postgresql://postgres:ci@localhost:5432/panel?schema=superadmin
         run: pnpm --filter @superadmin/database run migrate:deploy
 
       - name: Assert row level security is on in the resulting database
-        env:
-          DATABASE_URL: postgresql://postgres:ci@localhost:5432/panel?schema=superadmin
         run: pnpm --filter @superadmin/database run assert-rls
+
+  behavior:
+    name: Check submission and download behavior (${{ matrix.part }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: ['0/4', '1/4', '2/4', '3/4', 'server']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Check submission and download behavior
+        working-directory: apps/admin
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+          PART: ${{ matrix.part }}
+          CARGO_BUILD_JOBS: 2
+        run: |
+          set -euo pipefail
+          scope=(Cargo.toml Cargo.lock 'src/*.rs' tests server)
+          if [[ "$PART" == server ]]; then
+            scope=(server ../../packages/database/prisma/migrations)
+          fi
+          changed=0
+          git diff --quiet "$BASE_COMMIT"...HEAD -- "${scope[@]}" || changed=$?
+          case "$changed" in
+            0) printf '%s at %s — not applicable, no matching files changed\n' "$PART" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+            1) ;;
+            *) exit "$changed" ;;
+          esac
+          cargo install cargo-mutants --locked --version 27.1.0 --debug --jobs 2
+          options=(--no-shuffle --jobs 2 --jobserver-tasks 2 --cargo-arg=--locked)
+          if [[ "$PART" == server ]]; then
+            cd server
+            export ADMIN_TEST_MIGRATIONS="$PWD/../../../packages/database/prisma/migrations"
+            options+=(--file 'src/*.rs')
+            options+=(--file 'src/database/*.rs')
+          else
+            options+=(--shard "$PART" --sharding round-robin
+              --file src/lib.rs --file src/csv.rs --file src/access.rs
+              --file src/contact.rs --file src/consent.rs --file src/audit.rs
+              --file src/organizations.rs --file src/users.rs --file src/signals.rs --file src/social.rs
+              --file src/corroboration.rs --file src/health.rs --file src/notifications.rs
+              --file src/account_export.rs --file src/subject.rs --file src/views.rs
+              --file src/campaign.rs --file src/publishing.rs --file src/evaluation.rs
+              --file src/adoption.rs --file src/clips.rs --file src/deadlines.rs
+              --file src/inbox.rs --file src/ledger.rs --file src/reels.rs
+              --file src/history.rs --file src/profile.rs --file src/statistics.rs --file src/statistics/cache.rs --file src/directory.rs
+              --file src/recipients.rs --file src/approvals.rs --file src/caseload.rs
+              --file src/signout.rs --file src/orgnotes.rs --file src/invitations.rs --file src/intake.rs
+              --file src/healthpage.rs --file src/ap.rs --file src/businesses.rs
+              --file src/compose.rs --file src/scheduled.rs --file src/requestactions.rs --file src/settings.rs
+              --file src/leadstatus.rs --file src/bulkusers.rs --file src/inviteactions.rs --file src/useractions.rs --file src/orgactions.rs
+              --file src/licenseactions.rs --file src/messages.rs --file src/subjectworkflow.rs --file src/authroute.rs
+              --file src/connections.rs --file src/adminpage.rs --file src/session.rs --file src/directorysearch.rs
+              --file src/socialpage.rs --file src/dashboard.rs --file src/socialstore.rs --file src/privacypages.rs
+              --file src/organizationpage.rs --file src/publicintake.rs --file src/analyticspage.rs --file src/crmpages.rs
+              --file src/settingspage.rs --file src/orgdetail.rs --file src/userpages.rs --file src/consentpages.rs
+              --file src/auditchain.rs --file src/invitepages.rs --file src/accountpolicy.rs --file src/shellpages.rs
+              --file src/licenseaccess.rs --file src/mailverification.rs --file src/socialconfig.rs --file src/forbidden.rs
+              --file src/auditdownload.rs --file src/signinview.rs --file src/contactlinks.rs --file src/requestaddress.rs
+              --file src/consentwrite.rs --file src/systemstatus.rs --file src/documentview.rs --file src/systemsettings.rs
+              --file src/actionguard.rs --file src/accountreport.rs --file src/auditevent.rs --file src/platformrequest.rs
+              --file src/webhookpath.rs --file src/website.rs --file src/sessiontable.rs --file src/orgmembers.rs --file src/auditviews.rs
+              --file src/socialcards.rs --file src/orgindicators.rs --file src/requestflag.rs
+              --file src/audit/labels.rs --file src/audit/read.rs
+              --file src/avatars.rs --file src/query.rs)
+          fi
+          expected=$(cargo mutants "${options[@]}" --list | wc -l)
+          test "$expected" -gt 0
+          cargo mutants "${options[@]}" --output "$RUNNER_TEMP"
+          jq -ser --argjson expected "$expected" --arg part "$PART" --arg sha "$GITHUB_SHA" '
+            select(length == 1) | .[0] |
+            select(.total_mutants == $expected and
+              .missed == 0 and .timeout == 0 and
+              all((.caught, .unviable); type == "number" and floor == .) and
+              .caught > 0 and .unviable >= 0 and .caught + .unviable == $expected) |
+            "\($part) at \($sha) — \(.caught) caught, \(.unviable) unviable, \($expected) expected"
+          ' "$RUNNER_TEMP/mutants.out/outcomes.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    name: Lint + Type-check + Test + Build
+    if: always()
+    needs: [application, behavior]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the results
+        env:
+          APPLICATION: ${{ needs.application.result }}
+          BEHAVIOR: ${{ needs.behavior.result }}
+        run: |
+          set -euo pipefail
+          test "$APPLICATION" = success
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) test "$BEHAVIOR" = success ;;
+            push) test "$BEHAVIOR" = skipped ;;
+            *) exit 1 ;;
+          esac

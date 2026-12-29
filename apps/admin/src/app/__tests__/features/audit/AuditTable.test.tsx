@@ -117,19 +117,17 @@ describe('AuditTable identifiers', () => {
   // `String`, and `fromRow` casts it unchecked - so a kind this build has no word
   // for is reachable from the database. Indexing the label map alone rendered
   // nothing at all for such a row, which on the audit register is a silent drop.
-  it('shows an unknown target kind as its raw value rather than nothing', () => {
-    render(
-      <AuditTable
-        events={[
-          event({
-            targetType: 'billing_account' as AuditEvent['targetType'],
-            targetLabel: 'acct-9',
-          }),
-        ]}
-      />
-    );
-    expect(screen.getByText('billing_account')).toBeInTheDocument();
-  });
+  it.each(['billing_account', ...Object.getOwnPropertyNames(Object.prototype)])(
+    'shows the unknown target kind %s as its raw value',
+    (targetType) => {
+      const row = event({
+        targetType: targetType as AuditEvent['targetType'],
+        targetLabel: 'acct-9',
+      });
+      render(<AuditTable events={[row]} />);
+      expect(screen.getByText(targetType)).toBeInTheDocument();
+    }
+  );
 
   it('puts a recorded status enum into words in the Target column', () => {
     render(
@@ -163,4 +161,47 @@ describe('AuditTable identifiers', () => {
     );
     expect(container.textContent ?? '').not.toMatch(/\b[a-z]+_[a-z_]+\b/);
   });
+});
+
+it('keeps time, actor, action and target in the matching columns', () => {
+  const { container } = render(<AuditTable events={EVENTS} />);
+  expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).toEqual([
+    'When',
+    'Actor',
+    'Action',
+    'Target',
+  ]);
+  const rows = container.querySelectorAll('tbody tr');
+  expect(rows).toHaveLength(2);
+  for (const [index, record] of EVENTS.entries()) {
+    const cells = rows[index].querySelectorAll('td');
+    expect(cells).toHaveLength(4);
+    expect(cells[0].querySelector('time')).toHaveAttribute(
+      'datetime',
+      new Date(record.at).toISOString()
+    );
+    expect(cells[1].textContent).toBe(record.actorEmail);
+    expect(cells[2].querySelector('.sr-only')?.textContent).toBe(
+      index === 0 ? 'High risk: ' : 'Info: '
+    );
+    expect(cells[2].querySelectorAll('[aria-hidden=true]')).toHaveLength(index === 0 ? 2 : 1);
+    expect(cells[3]).toHaveTextContent(record.targetLabel ?? record.targetId);
+  }
+});
+
+it('finishes reading the row before using the event identifier', () => {
+  const reads: string[] = [];
+  const record = {
+    ...EVENTS[0],
+    get targetType() {
+      reads.push('kind');
+      return EVENTS[0].targetType;
+    },
+    get id() {
+      reads.push('key');
+      return EVENTS[0].id;
+    },
+  };
+  render(<AuditTable events={[record]} />);
+  expect(reads).toEqual(['kind', 'key']);
 });
