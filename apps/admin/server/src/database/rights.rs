@@ -3,7 +3,6 @@ use super::time::{milliseconds, timestamp};
 use serde::Serialize;
 use superadmin::caseload::{OPEN, known_status};
 use superadmin::deadlines::iso_timestamp;
-use superadmin::subjectworkflow::SECTION_LIMIT;
 use tokio_postgres::Row;
 use tokio_postgres::types::ToSql;
 
@@ -21,7 +20,7 @@ const HISTORY: &str = r#"
     SELECT "id", "type", "status", "notes", "receivedAt", "dueAt", "fulfilledAt"
       FROM "superadmin"."DataRequest"
      WHERE "subjectEmail" = $1
-     ORDER BY "receivedAt" DESC LIMIT $2"#;
+     ORDER BY "receivedAt" DESC, "id" DESC LIMIT $2"#;
 
 const TOTAL: &str = r#"SELECT COUNT(*) FROM "superadmin"."DataRequest""#;
 const ACTIVE: &str = r#"
@@ -65,7 +64,7 @@ pub struct Counts {
     pub overdue: i64,
 }
 
-fn time(row: &Row, name: &str) -> Result<i64, Unavailable> {
+pub(super) fn time(row: &Row, name: &str) -> Result<i64, Unavailable> {
     milliseconds(row.try_get(name)?).ok_or(Unavailable)
 }
 
@@ -119,7 +118,7 @@ pub struct PreviousRequest {
     fulfilled_at: Option<String>,
 }
 
-fn iso(ms: i64) -> Result<String, Unavailable> {
+pub(super) fn iso(ms: i64) -> Result<String, Unavailable> {
     iso_timestamp(ms).ok_or(Unavailable)
 }
 
@@ -139,7 +138,7 @@ impl TryFrom<&Row> for PreviousRequest {
     }
 }
 
-fn address(raw: &str) -> String {
+pub(super) fn address(raw: &str) -> String {
     superadmin::trim(raw).to_lowercase()
 }
 
@@ -175,9 +174,15 @@ impl Database {
         let Some(email) = subject_address(raw) else {
             return Ok(Vec::new());
         };
-        self.query_with(HISTORY, &[&email, &i64::from(SECTION_LIMIT)])
-            .await
-            .map_err(|_| Unavailable)?
+        self.history_for_address(&email).await
+    }
+
+    pub(super) async fn history_for_address(
+        &self,
+        email: &str,
+    ) -> Result<Vec<PreviousRequest>, Unavailable> {
+        self.disclosure_rows(HISTORY, email)
+            .await?
             .iter()
             .map(PreviousRequest::try_from)
             .collect()
@@ -425,10 +430,10 @@ mod tests {
         assert_eq!(
             HISTORY.split_whitespace().collect::<Vec<_>>().join(" "),
             format!(
-                r#"SELECT {columns} FROM "superadmin"."DataRequest" WHERE "subjectEmail" = $1 ORDER BY "receivedAt" DESC LIMIT $2"#
+                r#"SELECT {columns} FROM "superadmin"."DataRequest" WHERE "subjectEmail" = $1 ORDER BY "receivedAt" DESC, "id" DESC LIMIT $2"#
             )
         );
-        assert_eq!(SECTION_LIMIT, 500);
+        assert_eq!(superadmin::subjectworkflow::SECTION_LIMIT, 500);
     }
 
     #[tokio::test]

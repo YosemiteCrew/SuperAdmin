@@ -1,4 +1,6 @@
-use admin_server::{campaigns, consent, contacts, invitations, licenses, notes, rights};
+use admin_server::{
+    campaigns, consent, contacts, disclosure, invitations, licenses, notes, rights,
+};
 use postgres_native_tls::MakeTlsConnector;
 use std::fmt::Debug;
 use tokio_postgres::{Client, Config, Row, config::SslMode};
@@ -7,9 +9,8 @@ use url::Url;
 fn sample(column: &str) -> &'static str {
     match column {
         "at" | "dueAt" | "receivedAt" | "sentAt" | "consentAt" | "fulfilledAt" | "createdAt"
-        | "updatedAt" | "expiresAt" | "issuedAt" | "revokedAt" | "usedAt" => {
-            "timestamp '1970-01-01'"
-        }
+        | "updatedAt" | "submittedAt" | "decisionAt" | "expiresAt" | "issuedAt" | "revokedAt"
+        | "usedAt" => "timestamp '1970-01-01'",
         "newsletterConsent" | "granted" => "true",
         "sentCount" | "failedCount" => "1::integer",
         "audience" => "'admins'::text",
@@ -131,6 +132,50 @@ async fn check_registers(client: &Client) {
     .await;
 }
 
+async fn check_disclosure(client: &Client) {
+    check_fields(
+        client,
+        &[
+            "id",
+            "email",
+            "name",
+            "company",
+            "phone",
+            "newsletterConsent",
+            "consentAt",
+            "consentSource",
+            "createdAt",
+            "requestId",
+            "subject",
+            "message",
+            "sourceUrl",
+            "status",
+            "submittedAt",
+        ],
+        |row| disclosure::read_lead(&[row]),
+        rights::Unavailable,
+    )
+    .await;
+    check_fields(
+        client,
+        &[
+            "id",
+            "consentId",
+            "userId",
+            "createdAt",
+            "category",
+            "granted",
+            "source",
+            "policyVersion",
+            "userAgent",
+            "decisionAt",
+        ],
+        |row| disclosure::read_consent(&[row]),
+        rights::Unavailable,
+    )
+    .await;
+}
+
 async fn check_history(client: &Client) {
     check_fields(
         client,
@@ -210,6 +255,7 @@ pub(super) async fn check(mut url: Url) {
     assert_eq!(mode.get::<_, &str>(0), "on");
     check_registers(&client).await;
     check_history(&client).await;
+    check_disclosure(&client).await;
     drop(client);
     task.await.unwrap().unwrap();
 }

@@ -1023,6 +1023,7 @@ fn the_rights_register_counts_open_requests_before_the_chosen_instant() {
             check_rights_register(db).await;
             check_rights_record(db).await;
             check_subject_history(db).await;
+            storage::disclosure::requests_only(db).await;
         },
     );
 }
@@ -1103,6 +1104,7 @@ fn competing_rights_decisions_preserve_the_recorded_outcome() {
         async |db| {
             competing_updates(db).await;
             reopen_and_close(db).await;
+            storage::disclosure::tied_requests(db).await;
         },
     );
 }
@@ -1204,6 +1206,7 @@ fn the_register_resolves_the_selected_contact_before_counting_due_requests() {
                 .unwrap();
             assert_eq!(missing.subject_email, None);
             assert_eq!(missing.kind, None);
+            storage::disclosure::check(db).await;
         },
     );
 }

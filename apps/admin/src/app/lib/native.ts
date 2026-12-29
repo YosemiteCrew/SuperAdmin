@@ -825,7 +825,11 @@ interface NativeApi {
       where: { email: string };
       include: { events: SubjectPage<'seq'> };
     };
-    requests: SubjectPage<'receivedAt'> & { where: { subjectEmail: string } };
+    requests: {
+      where: { subjectEmail: string };
+      orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }];
+      take: number;
+    };
   } | null;
   subjectExportReport(
     at: string,

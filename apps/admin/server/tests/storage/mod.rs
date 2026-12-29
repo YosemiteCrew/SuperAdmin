@@ -1,3 +1,4 @@
+pub(super) mod disclosure;
 mod records;
 
 use admin_server::Database;
@@ -261,7 +262,7 @@ impl Setup {
             }
         };
         let tables = if matches!(self, Self::RequestRegister) {
-            tables + &contact_tables()
+            tables + &contact_tables() + &consent_tables() + disclosure::DATA
         } else {
             tables
         };
@@ -325,6 +326,15 @@ impl Setup {
                 CREATE SCHEMA superadmin;
                 SET search_path = superadmin;
                 {tables}
+                INSERT INTO "DataRequest"
+                    ("id", "subjectEmail", "type", "status", "receivedAt", "dueAt", "updatedAt")
+                SELECT CASE n WHEN 0 THEN 'a-newest' WHEN 502 THEN 'z-oldest'
+                            ELSE 'tie-' || lpad(n::text, 3, '0') END,
+                       'ties@example.invalid', 'access', 'rejected',
+                       timestamp '1970-01-01' + CASE n WHEN 0 THEN interval '1 millisecond'
+                           WHEN 502 THEN interval '-1 millisecond' ELSE interval '0' END,
+                       timestamp '1970-02-01', timestamp '1970-01-03'
+                  FROM generate_series(0, 502) AS items(n);
                 ALTER TABLE "DataRequest" ADD CONSTRAINT recorded_status CHECK (
                     "handledBy" IN ('first', 'second', 'third')
                     AND "updatedAt" > timestamp '1970-01-03'

@@ -97,6 +97,15 @@ fn order<'a>(cx: &mut FunctionContext<'a>, section: Section) -> JsResult<'a, JsO
     Ok(row!(cx, section.order_key() => cx.string("desc")))
 }
 
+fn request_order<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsArray> {
+    let order_by = JsArray::new(cx, 2);
+    let received = order(cx, Section::Requests)?;
+    let id = row!(cx, "id" => cx.string("desc"));
+    order_by.set(cx, 0, received)?;
+    order_by.set(cx, 1, id)?;
+    Ok(order_by)
+}
+
 #[neon::export]
 fn subject_export_queries<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsValue> {
     if cx.argument::<JsBoolean>(1)?.value(cx) {
@@ -115,7 +124,7 @@ fn subject_export_queries<'a>(cx: &mut FunctionContext<'a>) -> JsResult<'a, JsVa
     );
     let requests = row!(cx,
         "where" => row!(cx, "subjectEmail" => email),
-        "orderBy" => order(cx, Section::Requests)?,
+        "orderBy" => request_order(cx)?,
         "take" => cx.number(SECTION_LIMIT)
     );
     Ok(row!(cx, "lead" => lead, "consent" => consent, "requests" => requests).upcast())

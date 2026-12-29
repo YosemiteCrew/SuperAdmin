@@ -1,6 +1,7 @@
 pub mod campaigns;
 pub mod consent;
 pub mod contacts;
+pub mod disclosure;
 pub mod invitations;
 pub mod licenses;
 pub(crate) mod listing;
