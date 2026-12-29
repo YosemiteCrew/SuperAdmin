@@ -75,7 +75,7 @@ pub fn parse<'a>(input: &'a Value, agent: Option<&'a str>) -> Option<Submission<
     if [Some(consent_id), email.as_deref(), user_id]
         .into_iter()
         .flatten()
-        .any(|v| v == "[erased]" || v.starts_with("[erased]:"))
+        .any(crate::subject::is_erased_key)
     {
         return None;
     }

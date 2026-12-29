@@ -964,6 +964,36 @@ async fn check_rights_register(db: &Database) {
     assert!(db.data_request_counts(i64::MAX).await.is_err());
 }
 
+async fn check_subject_history(db: &Database) {
+    use serde_json::{json, to_value};
+    let (one, three) = tokio::join!(
+        db.request_history("\u{feff} Sender-1@EXAMPLE.INVALID "),
+        db.request_history("sender-3@example.invalid"),
+    );
+    assert_eq!(
+        to_value(one.unwrap()).unwrap(),
+        json!([{
+            "id":"right-1", "type":"access", "status":"fulfilled", "notes":"résumé",
+            "receivedAt":"1969-12-01T00:00:00.000Z", "dueAt":"1969-12-31T23:59:59.998Z",
+            "fulfilledAt":"1969-12-31T23:59:59.999Z"
+        }])
+    );
+    assert_eq!(
+        to_value(three.unwrap()).unwrap(),
+        json!([{
+            "id":"right-3", "type":"custom", "status":"in_progress", "notes":null,
+            "receivedAt":"1969-12-01T00:00:00.000Z", "dueAt":"1970-01-01T00:00:00.000Z",
+            "fulfilledAt":null
+        }])
+    );
+    assert!(
+        db.request_history("absent@example.invalid")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
 async fn check_rights_record(db: &Database) {
     let closed = db.data_request("right-1").await.unwrap().unwrap();
     assert_eq!(closed.request.id, "right-1");
@@ -992,6 +1022,7 @@ fn the_rights_register_counts_open_requests_before_the_chosen_instant() {
         async |db| {
             check_rights_register(db).await;
             check_rights_record(db).await;
+            check_subject_history(db).await;
         },
     );
 }
@@ -1126,7 +1157,16 @@ fn the_register_preserves_receipt_dates_and_rejects_duplicate_ids() {
     in_cluster(
         "the_register_preserves_receipt_dates_and_rejects_duplicate_ids",
         Setup::RightsCreation,
-        async |db| recording_requests(db).await,
+        async |db| {
+            recording_requests(db).await;
+            let mut last = incoming("access", None);
+            last.received_at += 1;
+            db.create_data_request("latest", last).await.unwrap();
+            let rows = db.request_history("request@example.invalid").await.unwrap();
+            let history = serde_json::to_value(rows).unwrap();
+            assert_eq!(history.as_array().unwrap().len(), 5);
+            assert_eq!(history[0]["id"], "latest");
+        },
     );
 }
 

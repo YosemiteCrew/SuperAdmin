@@ -1,6 +1,9 @@
 use super::Database;
 use super::time::{milliseconds, timestamp};
+use serde::Serialize;
 use superadmin::caseload::{OPEN, known_status};
+use superadmin::deadlines::iso_timestamp;
+use superadmin::subjectworkflow::SECTION_LIMIT;
 use tokio_postgres::Row;
 use tokio_postgres::types::ToSql;
 
@@ -13,6 +16,12 @@ const DETAIL: &str = r#"
     SELECT "id", "subjectEmail", "type", "status", "receivedAt", "dueAt",
            "notes", "fulfilledAt", "handledBy", "createdAt", "updatedAt"
       FROM "superadmin"."DataRequest" WHERE "id" = $1"#;
+
+const HISTORY: &str = r#"
+    SELECT "id", "type", "status", "notes", "receivedAt", "dueAt", "fulfilledAt"
+      FROM "superadmin"."DataRequest"
+     WHERE "subjectEmail" = $1
+     ORDER BY "receivedAt" DESC LIMIT $2"#;
 
 const TOTAL: &str = r#"SELECT COUNT(*) FROM "superadmin"."DataRequest""#;
 const ACTIVE: &str = r#"
@@ -75,22 +84,68 @@ impl TryFrom<&Row> for Summary {
     }
 }
 
+fn completed(row: &Row) -> Result<Option<i64>, Unavailable> {
+    let closed: Option<std::time::SystemTime> = row.try_get("fulfilledAt")?;
+    closed
+        .map(|value| milliseconds(value).ok_or(Unavailable))
+        .transpose()
+}
+
 impl TryFrom<&Row> for Detail {
     type Error = Unavailable;
 
     fn try_from(row: &Row) -> Result<Self, Unavailable> {
-        let closed: Option<std::time::SystemTime> = row.try_get("fulfilledAt")?;
         Ok(Self {
             request: Summary::try_from(row)?,
             notes: row.try_get("notes")?,
-            fulfilled_at: closed
-                .map(|value| milliseconds(value).ok_or(Unavailable))
-                .transpose()?,
+            fulfilled_at: completed(row)?,
             handled_by: row.try_get("handledBy")?,
             created_at: time(row, "createdAt")?,
             updated_at: time(row, "updatedAt")?,
         })
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviousRequest {
+    id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    status: String,
+    notes: Option<String>,
+    received_at: String,
+    due_at: String,
+    fulfilled_at: Option<String>,
+}
+
+fn iso(ms: i64) -> Result<String, Unavailable> {
+    iso_timestamp(ms).ok_or(Unavailable)
+}
+
+impl TryFrom<&Row> for PreviousRequest {
+    type Error = Unavailable;
+
+    fn try_from(row: &Row) -> Result<Self, Unavailable> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            kind: row.try_get("type")?,
+            status: row.try_get("status")?,
+            notes: row.try_get("notes")?,
+            received_at: iso(time(row, "receivedAt")?)?,
+            due_at: iso(time(row, "dueAt")?)?,
+            fulfilled_at: completed(row)?.map(iso).transpose()?,
+        })
+    }
+}
+
+fn address(raw: &str) -> String {
+    superadmin::trim(raw).to_lowercase()
+}
+
+fn subject_address(raw: &str) -> Option<String> {
+    let email = address(raw);
+    (!superadmin::subject::is_erased_key(&email)).then_some(email)
 }
 
 fn open_first(
@@ -114,6 +169,18 @@ impl Database {
     pub async fn data_requests(&self) -> Result<Vec<Summary>, Unavailable> {
         let rows = self.query(LIST).await.map_err(|_| Unavailable)?;
         open_first(rows.iter().map(Summary::try_from))
+    }
+
+    pub async fn request_history(&self, raw: &str) -> Result<Vec<PreviousRequest>, Unavailable> {
+        let Some(email) = subject_address(raw) else {
+            return Ok(Vec::new());
+        };
+        self.query_with(HISTORY, &[&email, &i64::from(SECTION_LIMIT)])
+            .await
+            .map_err(|_| Unavailable)?
+            .iter()
+            .map(PreviousRequest::try_from)
+            .collect()
     }
 
     pub async fn data_request(&self, id: &str) -> Result<Option<Detail>, Unavailable> {
@@ -185,7 +252,7 @@ impl<'a> NewRequest<'a> {
             return Err(Unavailable);
         }
         Ok(Receipt {
-            email: superadmin::trim(self.subject_email).to_lowercase(),
+            email: address(self.subject_email),
             notes: self
                 .notes
                 .map(superadmin::trim)
@@ -300,6 +367,69 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disclosure_uses_the_same_address_as_the_saved_request() {
+        for (raw, expected) in [
+            ("\u{feff}Álice@EXAMPLE.invalid \n", "álice@example.invalid"),
+            ("[Erased]more", "[erased]more"),
+            ("[erased]@EXAMPLE.INVALID", "[erased]@example.invalid"),
+            ("\u{85}Case", "\u{85}case"),
+        ] {
+            assert_eq!(subject_address(raw).as_deref(), Some(expected));
+        }
+    }
+
+    #[tokio::test]
+    async fn erased_keys_do_not_read_another_history_even_during_an_outage() {
+        let db = Database::closed_pool();
+        for key in ["[ERASED]", " [erased]:", "[erased]:subject-2\n"] {
+            assert!(matches!(db.request_history(key).await, Ok(rows) if rows.is_empty()));
+        }
+        assert!(matches!(
+            db.request_history("active@example.invalid").await,
+            Err(Unavailable)
+        ));
+    }
+
+    #[test]
+    fn history_uses_the_download_fields_in_display_order() {
+        let row = PreviousRequest {
+            id: "request".into(),
+            kind: "rectification".into(),
+            status: "rejected".into(),
+            notes: Some("東京".into()),
+            received_at: iso(-1).unwrap(),
+            due_at: iso(0).unwrap(),
+            fulfilled_at: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&row).unwrap(),
+            r#"{"id":"request","type":"rectification","status":"rejected","notes":"東京","receivedAt":"1969-12-31T23:59:59.999Z","dueAt":"1970-01-01T00:00:00.000Z","fulfilledAt":null}"#
+        );
+        assert_eq!(iso(i64::MAX), Err(Unavailable));
+    }
+
+    #[test]
+    fn subject_history_reads_only_disclosed_fields_in_a_bounded_query() {
+        use superadmin::subject::{Field, Projection};
+        let columns = Projection::DataRequest
+            .fields()
+            .iter()
+            .map(|field| match field {
+                Field::Value(k) | Field::Date(k, _) | Field::NullableDate(k) => format!(r#""{k}""#),
+                Field::Rows(..) => panic!("unexpected nested field"),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        assert_eq!(
+            HISTORY.split_whitespace().collect::<Vec<_>>().join(" "),
+            format!(
+                r#"SELECT {columns} FROM "superadmin"."DataRequest" WHERE "subjectEmail" = $1 ORDER BY "receivedAt" DESC LIMIT $2"#
+            )
+        );
+        assert_eq!(SECTION_LIMIT, 500);
+    }
 
     #[tokio::test]
     async fn a_closed_pool_never_reports_an_empty_queue_or_a_saved_request() {

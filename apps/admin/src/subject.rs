@@ -15,6 +15,10 @@ pub enum Field {
     Rows(&'static str, Projection),
 }
 
+pub fn is_erased_key(value: &str) -> bool {
+    value == "[erased]" || value.starts_with("[erased]:")
+}
+
 impl Projection {
     pub fn fields(self) -> &'static [Field] {
         use Field::*;

@@ -114,6 +114,21 @@ async fn check_registers(client: &Client) {
         rights::Unavailable,
     )
     .await;
+    check_fields(
+        client,
+        &[
+            "id",
+            "type",
+            "status",
+            "notes",
+            "receivedAt",
+            "dueAt",
+            "fulfilledAt",
+        ],
+        |row| rights::PreviousRequest::try_from(&row),
+        rights::Unavailable,
+    )
+    .await;
 }
 
 async fn check_history(client: &Client) {
