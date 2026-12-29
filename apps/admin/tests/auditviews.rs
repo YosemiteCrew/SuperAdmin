@@ -363,9 +363,76 @@ fn entries_keep_the_four_column_order_and_one_set_of_rows() {
     }
 }
 
+fn rendered_event(
+    level: Option<&str>,
+    timeline: bool,
+    show: bool,
+) -> (Vec<&'static str>, Vec<String>) {
+    use Attribute::{Field, Flag, Text};
+    let mut fields = vec![];
+    let mut hidden = vec![];
+    let mut prefix = 0;
+    let outer = entry(
+        level,
+        timeline,
+        show,
+        &mut |tag, attrs, children: Vec<&'static str>| {
+            if attrs.contains(&("className", Text("sr-only"))) {
+                assert_eq!(children, ["Text", "Text"]);
+                prefix += 1;
+            }
+            if tag == "tr" {
+                assert_eq!(children, ["td"; 4]);
+            }
+            if tag == "li" {
+                assert_eq!(children, ["span", "div"]);
+            }
+            for (name, value) in attrs {
+                match (*name, value) {
+                    (_, Field(key)) => fields.push(*key),
+                    ("className", Text(class)) if attrs.contains(&("aria-hidden", Flag(true))) => {
+                        hidden.push(class.to_string())
+                    }
+                    _ => {}
+                }
+            }
+            Ok::<_, ()>(tag)
+        },
+    )
+    .unwrap();
+    assert_eq!(outer, if timeline { "li" } else { "tr" });
+    assert_eq!(prefix, 1);
+    (fields, hidden)
+}
+
+fn expected_event_fields(timeline: bool, show: bool, has_badge: bool) -> Vec<&'static str> {
+    let mut expected = if timeline {
+        vec![]
+    } else {
+        vec!["iso", "when", "actor"]
+    };
+    expected.extend([
+        "severity",
+        if timeline && show {
+            "description"
+        } else {
+            "label"
+        },
+    ]);
+    if has_badge {
+        expected.push("severity");
+    }
+    if timeline {
+        expected.extend(["actor", "iso", "when"]);
+    } else {
+        expected.extend(["target", "kind"]);
+    }
+    expected.push("id");
+    expected
+}
+
 #[test]
 fn event_layouts_keep_read_order_and_decorate_only_visible_badges() {
-    use Attribute::{Field, Flag, Text};
     for (level, ink, badge) in [
         (None, "ink-faint", None),
         (Some("info"), "ink-faint", None),
@@ -374,41 +441,7 @@ fn event_layouts_keep_read_order_and_decorate_only_visible_badges() {
         (Some("other"), "undefined", None),
     ] {
         for (timeline, show) in [(false, false), (false, true), (true, false), (true, true)] {
-            let mut fields = vec![];
-            let mut hidden = vec![];
-            let mut prefix = 0;
-            let outer = entry(
-                level,
-                timeline,
-                show,
-                &mut |tag, attrs, children: Vec<&'static str>| {
-                    if attrs.contains(&("className", Text("sr-only"))) {
-                        assert_eq!(children, ["Text", "Text"]);
-                        prefix += 1;
-                    }
-                    if tag == "tr" {
-                        assert_eq!(children, ["td"; 4]);
-                    }
-                    if tag == "li" {
-                        assert_eq!(children, ["span", "div"]);
-                    }
-                    for (name, value) in attrs {
-                        match (*name, value) {
-                            (_, Field(key)) => fields.push(*key),
-                            ("className", Text(class))
-                                if attrs.contains(&("aria-hidden", Flag(true))) =>
-                            {
-                                hidden.push(class.to_string())
-                            }
-                            _ => {}
-                        }
-                    }
-                    Ok::<_, ()>(tag)
-                },
-            )
-            .unwrap();
-            assert_eq!(outer, if timeline { "li" } else { "tr" });
-            assert_eq!(prefix, 1);
+            let (fields, hidden) = rendered_event(level, timeline, show);
             assert!(hidden[0].contains(ink));
             assert_eq!(hidden[0].contains("mt-1.5"), timeline);
             assert_eq!(
@@ -419,28 +452,7 @@ fn event_layouts_keep_read_order_and_decorate_only_visible_badges() {
             if let Some(color) = badge {
                 assert!(hidden[1].contains(color));
             }
-            let mut expected = if timeline {
-                vec![]
-            } else {
-                vec!["iso", "when", "actor"]
-            };
-            expected.extend([
-                "severity",
-                if timeline && show {
-                    "description"
-                } else {
-                    "label"
-                },
-            ]);
-            if badge.is_some() {
-                expected.push("severity");
-            }
-            if timeline {
-                expected.extend(["actor", "iso", "when"]);
-            } else {
-                expected.extend(["target", "kind"]);
-            }
-            expected.push("id");
+            let expected = expected_event_fields(timeline, show, badge.is_some());
             assert_eq!(fields, expected);
         }
     }
